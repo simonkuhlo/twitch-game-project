@@ -11,6 +11,7 @@ members = [
     "tg-obs-gateway",
     "tg-overlay",
     "tg-runtime",
+    "tg-twitch-gateway",
     "twitch-game",
 ]
 
@@ -410,6 +411,7 @@ dependencies = [
     { name = "tg-obs-gateway" },
     { name = "tg-overlay" },
     { name = "tg-runtime" },
+    { name = "tg-twitch-gateway" },
 ]
 
 [package.metadata]
@@ -419,6 +421,7 @@ requires-dist = [
     { name = "tg-obs-gateway", editable = "services/obs_gateway" },
     { name = "tg-overlay", editable = "services/overlay" },
     { name = "tg-runtime", editable = "packages/runtime" },
+    { name = "tg-twitch-gateway", editable = "services/twitch_gateway" },
 ]
 
 [[package]]
@@ -469,6 +472,25 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "tg-contracts", editable = "packages/contracts" }]
+
+[[package]]
+name = "tg-twitch-gateway"
+version = "0.1.0"
+source = { editable = "services/twitch_gateway" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "tg-contracts" },
+    { name = "tg-runtime" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2", specifier = ">=2.18" },
+    { name = "tg-contracts", editable = "packages/contracts" },
+    { name = "tg-runtime", editable = "packages/runtime" },
+    { name = "websockets", specifier = ">=15" },
+]
 
 [[package]]
 name = "truststore"

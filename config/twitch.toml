@@ -1,0 +1,10 @@
+# Connection to Twitch: channel point rewards, redemptions and chat commands.
+# Setup (Twitch app, first login, testing with the Twitch CLI): docs/guide/twitch.md
+#
+# Put your app's client ID and `enabled = true` into config/twitch.local.toml (git-ignored):
+#   enabled = true
+#   client_id = "..."
+enabled = false
+command_prefix = "!"
+token_file = "data/twitch-token.json"
+reconnect_seconds = 5

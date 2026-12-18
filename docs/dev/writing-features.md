@@ -126,6 +126,8 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 
 Handlers are `async` functions. If one raises, the error is logged and the system continues.
 
+If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; publish `SendChatMessage(text=..., reply_to_message_id=event.chat_message_id)` to answer in a thread.
+
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
 
 If a feature needs something the context doesn't offer, extend the generic API in `tg_runtime` / `tg_contracts`. Never import a service or another feature.

@@ -30,6 +30,6 @@ Use that URL as a Browser Source in OBS.
 
 - `packages/contracts` (`tg_contracts`): messages shared by everything
 - `packages/runtime` (`tg_runtime`): bus, service lifecycle, settings, feature API
-- `services/`: game host, overlay, manager (later: OBS and Twitch gateways)
+- `services/`: game host, overlay, OBS gateway, Twitch gateway, manager
 - `features/`: one self-contained package per feature (currently `looter`)
 - `config/`: the configuration you edit; `assets/`: overrides for feature assets

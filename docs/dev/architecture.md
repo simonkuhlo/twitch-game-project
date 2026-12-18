@@ -9,8 +9,9 @@ features/looter ──────┐
                       ▼
 services/game ────► packages/runtime ──► packages/contracts
 services/overlay ─────┘ ▲ ▲
-services/obs_gateway ───┘ │
-services/manager ─────────┘  (+ imports the services above)
+services/obs_gateway ───┘ │ ▲
+services/twitch_gateway ──┘ │
+services/manager ───────────┘  (+ imports the services above)
 ```
 
 | Package | Import name | Role |
@@ -19,6 +20,7 @@ services/manager ─────────┘  (+ imports the services above)
 | `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
+| `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
 | `services/overlay` | `tg_overlay` | Web server for the OBS overlay |
 | `services/manager` | `tg_manager` | Composition root and the `tgame` command |
 | `features/<key>` | `tg_feature_<key>` | One feature each |
@@ -46,14 +48,14 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 
 | Message | Kind | Published by | Handled by | Purpose |
 |---------|------|--------------|------------|---------|
-| `ActionTriggered` | Event | dev console (later: Twitch gateway) | game host | A viewer triggered `action` (e.g. `looter.open_chest`). Carries `viewer`, `source`, optional `user_input` and `redemption_id` |
+| `ActionTriggered` | Event | Twitch gateway, dev console | game host | A viewer triggered `action` (e.g. `looter.open_chest`). Carries `viewer`, `source` (`channel_points`, `chat_command`, `dev`), optional `user_input`, `redemption_id` (channel points) and `chat_message_id` (chat commands) |
 | `SceneChanged` | Event | OBS gateway, dev console (`scene`) | game host | The live scene is now `scene`. Also published when only *reporting* the current scene |
 | `CurrentSceneRequested` | Event | game host (on start) | OBS gateway | "Tell me the current scene"; answered with `SceneChanged` if OBS is connected |
-| `ScenarioChanged` | Event | game host | *(Twitch gateway, M3)* | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
-| `CurrentScenarioRequested` | Event | *(Twitch gateway, M3)* | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
+| `ScenarioChanged` | Event | game host | Twitch gateway | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
+| `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `looter.item_found`) with `data` |
-| `CompleteRedemption` | Command | features | *(Twitch gateway, M3)* | Fulfill or cancel (refund) a channel point redemption |
-| `SendChatMessage` | Command | *(features, M4)* | *(Twitch gateway, M3)* | Write to chat |
+| `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
+| `SendChatMessage` | Command | features | Twitch gateway | Write to chat as the broadcaster, optionally as a reply to `reply_to_message_id` |
 | `ServiceStateChanged` | Event | supervisor | *(manager UI, M5)* | A service is now `running`, `stopping`, `stopped` or `failed` |
 
 The `...Requested` events exist because services start one after another: whoever starts later asks for the current state instead of relying on having seen the last change. This way the start order doesn't matter.
@@ -116,6 +118,37 @@ Added only if `obs.toml` has `enabled = true`.
 - The `connected` event is set while a session is established.
 - Protocol reference: [obs-websocket protocol.md](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md).
 
+### Twitch gateway (`tg_twitch_gateway.TwitchGateway`, name `twitch`)
+
+Added only if `twitch.toml` has `enabled = true` (which requires `client_id`). Like the OBS gateway, it is our own small client: `httpx2` for HTTP and `websockets` for EventSub, no Twitch library. User docs: [Twitch](../guide/twitch.md).
+
+| Module | Role |
+|--------|------|
+| `auth.py` | `TwitchAuth`: **Device Code Flow** login (`POST /oauth2/device`, then poll `POST /oauth2/token` until the user confirms; no client secret, no redirect server), token storage (`TokenStore`, JSON in `token_file`), refresh (`grant_type=refresh_token`; refresh tokens of public clients are single-use, so the new pair is saved at once and a lock prevents concurrent refreshes), `validate()` on start and hourly as Twitch requires. Required scopes are the `SCOPES` constant; a stored token lacking one triggers a new login |
+| `helix.py` | `Helix`: the API calls we use (custom rewards, redemption status, chat messages, EventSub subscriptions). Sends `Client-Id` and `Authorization: Bearer`, and on a 401 refreshes the token and retries once. Errors become `TwitchApiError` |
+| `eventsub.py` | `run_session()`: one **EventSub WebSocket** connection. Waits for `session_welcome`, calls back to subscribe (Twitch closes sessions without subscriptions after 10 s), then handles `notification`, `session_keepalive` (no message for keepalive timeout + 5 s → `EventSubClosed`), `session_reconnect` (open the new URL, wait for its welcome, close the old one; subscriptions carry over) and `revocation`. Skips message ids it has already seen |
+| `rewards.py` | `plan_sync()`: a pure function comparing wanted (action, trigger) pairs with the rewards our client ID owns, matched by case-insensitive title. Produces `Create`, `Update` (differs or disabled), `Keep` and `Disable` steps. Rewards are never deleted |
+| `service.py` | `TwitchGateway`, wiring it together |
+
+`run()`:
+
+1. Subscribes to `ScenarioChanged`, `CompleteRedemption` and `SendChatMessage`.
+2. Signs in (may wait for the streamer to confirm the device code), then publishes `CurrentScenarioRequested`.
+3. Runs the EventSub loop (reconnecting after `reconnect_seconds`, subscribing to `channel.channel_points_custom_reward_redemption.add` and `channel.chat.message` for the broadcaster on every new session; a rejected subscription is logged and the others stay, only if all are rejected does the session fail) next to the hourly validation. If either ends with an error, the service fails.
+4. On stop, disables all rewards it owns (best effort, 5 s limit).
+
+While running:
+
+- **`ScenarioChanged`**: remembers chat command → action from the bindings, then syncs rewards under a lock, using the most recent bindings: one `GET` of our rewards, then a `POST`/`PATCH` per step. It remembers reward id → action, also for rewards it later disables, so a redemption that slips in during a scenario switch still reaches the game host, which refunds it.
+- **Redemption notification** of a known reward with status `unfulfilled`: remembers redemption id → reward id (the API needs both to complete it) and publishes `ActionTriggered(source="channel_points")`. Rewards we don't own are ignored.
+- **Chat notification** starting with `command_prefix`: the first word (case-insensitive) is looked up in the current chat commands; the rest becomes `user_input`. Publishes `ActionTriggered(source="chat_command", chat_message_id=...)`.
+- Notifications are handled in background tasks, so a slow action never delays reading the socket past the keepalive deadline.
+- **`CompleteRedemption`** → `PATCH .../redemptions` with `FULFILLED` or `CANCELED` (refund). **`SendChatMessage`** → `POST /chat/messages` with the broadcaster as sender.
+
+`listening` is set while EventSub is connected and subscribed. Tests (`services/twitch_gateway/tests`) replace the network with `httpx2.MockTransport` (a fake Helix and OAuth server) and a local `websockets` server playing EventSub.
+
+References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/), [Device Code Flow](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#device-code-grant-flow), [Helix reference](https://dev.twitch.tv/docs/api/reference/).
+
 ### Overlay (`tg_overlay.OverlayService`, name `overlay`)
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
@@ -142,7 +175,7 @@ Feature configuration (`tg_runtime.features`):
    2. `discover_features()` finds all installed features through the `tgame.features` entry point group.
    3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
    4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
-   5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings), in that order.
+   5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings) and `TwitchGateway` (with `twitch.toml` settings), in that order.
 2. Any `ConfigError` so far: print it, exit code 2.
 3. `asyncio.run(...)`: `supervisor.start_all()`, then wait forever (or run the dev console).
 4. Ctrl+C or `quit`: `supervisor.stop_all()`.
