@@ -56,7 +56,7 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 
 ### Configuration and assets
 
-- **Format:** TOML files in `config/`, loaded with `pydantic-settings`. Layers, lowest to highest priority: defaults shipped inside each feature/service, then `config/*.toml`, then environment variables (`TGAME_...`).
+- **Format:** TOML files in `config/`, loaded by a small loader in `tg_runtime.settings` and validated with Pydantic. Layers, lowest to highest priority: defaults shipped inside each feature/service, then `config/*.toml`, then environment variables (`TGAME_...`).
 - **Files:** `config/app.toml` (services, enabled features), `config/scenarios.toml`, `config/features/<feature>.toml`, `config/overlay.toml` (cue → template/assets).
 - **Assets:** each feature ships default assets and templates. A top-level `assets/` folder overrides them by matching path, so swapping an animation means dropping in a file.
 - **Secrets and runtime data** (Twitch tokens, the SQLite database) live in `data/`, which is git-ignored. They never go into config files.
@@ -84,7 +84,10 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 11 | Configuration-driven, feature-modular design (see Design principles) | Features can be added, changed and removed without touching infrastructure; streamers can customize without code. |
 | 12 | Scenarios are pure config; actions and their handlers live in feature packages | Recombining actions into scenarios needs no code. |
 | 13 | Feature discovery via entry points, enabled in config | Adding a package is enough to make it available; nothing central lists features in code. |
-| 14 | TOML + `pydantic-settings`, layered defaults → files → env vars | TOML is readable and in the stdlib; Pydantic gives validation and a schema for the manager UI. |
+| 14 | TOML + Pydantic, layered defaults → files → env vars, with a small own loader | TOML is readable and in the stdlib; Pydantic gives validation and a schema for the manager UI. `pydantic-settings` was dropped in M1: per-feature sections with shipped defaults were simpler to express in ~100 lines of our own code. |
+| 16 | Services implement a single `async run()` that runs until cancelled; the `Supervisor` runs each as an asyncio task | Setup and cleanup sit together in one function (`try`/`finally`); a crash ends the task and is reported as `failed`. |
+| 17 | The manager is the composition root: it is the only package that imports services | Something has to wire the system together; keeping it in one place keeps every other package independent. |
+| 18 | Installing a feature = one line in the root `pyproject.toml` (plus its `[tool.uv.sources]` entry); enabling it = `config/app.toml` | uv only installs workspace members that something depends on. This is the single central registration point. |
 | 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
 
 ## Repository layout
@@ -95,7 +98,8 @@ packages/                 shared libraries, no feature knowledge
   contracts/  tg_contracts   message base types and generic messages (actions, triggers, cues, scenes)
   runtime/    tg_runtime     bus, service lifecycle, settings loading, feature API + registry
 services/                 infrastructure, no feature knowledge (from milestone 1)
-  game/  overlay/  obs_gateway/  twitch_gateway/  manager/
+  game/  overlay/  obs_gateway/  twitch_gateway/
+  manager/                   composition root and the `tgame` command (UI in M5)
 features/                 one package per feature, self-contained
   looter/                    actions, handlers, settings model, default config, cue templates, assets
 config/                   the streamer-editable configuration (TOML)
