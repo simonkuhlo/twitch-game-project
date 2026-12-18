@@ -7,4 +7,9 @@
 enabled = false
 command_prefix = "!"
 token_file = "data/twitch-token.json"
-reconnect_seconds = 5
+# Redemptions found waiting in the reward queue that the game never received (redeemed
+# while it was down or disconnected): "process", "refund" or "ignore" (leave them there).
+pending_redemptions = "process"
+# If Twitch isn't reachable: retry after 2 s, then wait twice as long each time, up to 60 s.
+reconnect_seconds = 2
+reconnect_max_seconds = 60

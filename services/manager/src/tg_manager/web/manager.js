@@ -121,7 +121,8 @@ function renderState(s) {
     const action = active ? "stop" : "start";
     return h("tr", {},
       h("td", {}, h("strong", {}, service.name),
-        service.error ? h("div", { class: "error" }, service.error) : null),
+        service.error ? h("div", { class: "error" }, service.error) : null,
+        ...service.connections.map(connectionLine)),
       h("td", {}, h("span", { class: `pill ${service.state}` }, service.state)),
       h("td", {}, h("button", {
         class: "small",
@@ -142,6 +143,13 @@ function renderState(s) {
         ? s.scenario.actions.map((a) => h("span", { class: "chip" }, a))
         : [h("span", { class: "muted" }, "no actions available")])));
   }
+}
+
+function connectionLine(c) {
+  const parts = [`${c.target}: ${c.state}`];
+  if (c.detail) parts.push(`(${c.detail})`);
+  if (c.retry_in_seconds != null) parts.push(`next attempt ${clock(Date.parse(c.created_at) / 1000 + c.retry_in_seconds)}`);
+  return h("div", { class: `connection ${c.state}` }, parts.join(" "));
 }
 
 // --- events and log ---------------------------------------------------------------
@@ -173,7 +181,9 @@ function addMessage(entry) {
 function addLog(entry) {
   const li = h("li", { class: entry.level, "data-level": LEVELS[entry.level] ?? 20 },
     h("span", { class: "time" }, clock(entry.time)),
-    `${entry.level.padEnd(8)}`, h("span", { class: "logger" }, `${entry.logger}: `), entry.text);
+    `${entry.level.padEnd(8)}`, h("span", { class: "logger" }, `${entry.logger}: `), entry.text,
+    ...Object.entries(entry.fields ?? {}).map(([key, value]) =>
+      h("span", { class: "log-field" }, ` ${key}=${value}`)));
   li.hidden = Number(li.dataset.level) < Number($("#log-level").value);
   prepend($("#log"), li, false);
 }

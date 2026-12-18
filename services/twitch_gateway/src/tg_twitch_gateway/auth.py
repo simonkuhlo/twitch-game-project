@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 VALIDATE_INTERVAL_SECONDS = 3600
+VALIDATE_RETRY_SECONDS = 60
 UNAUTHORIZED = 401
 
 type LoginNeeded = Callable[[str, str], Awaitable[None]]
@@ -169,13 +170,23 @@ class TwitchAuth:
             logger.info("Renewed the Twitch access token")
 
     async def keep_validating(self) -> None:
-        """Validate hourly, as Twitch requires. Raises when the login was revoked."""
+        """Validate hourly, as Twitch requires. Raises when the login was revoked.
+
+        Network trouble is not a revoked login: then it tries again a minute later.
+        """
+        delay = VALIDATE_INTERVAL_SECONDS
         while True:
-            await asyncio.sleep(VALIDATE_INTERVAL_SECONDS)
-            if await self.validate() is None:
-                await self.refresh(self.access_token)
+            await asyncio.sleep(delay)
+            try:
                 if await self.validate() is None:
-                    raise TwitchAuthError("The Twitch login was revoked")
+                    await self.refresh(self.access_token)
+                    if await self.validate() is None:
+                        raise TwitchAuthError("The Twitch login was revoked")
+            except (httpx2.TransportError, httpx2.HTTPStatusError) as error:
+                logger.warning("Can't validate the Twitch login (%s); retrying in 60s", error)
+                delay = VALIDATE_RETRY_SECONDS
+            else:
+                delay = VALIDATE_INTERVAL_SECONDS
 
     async def _device_flow(self) -> Token:
         response = await self._http.post(

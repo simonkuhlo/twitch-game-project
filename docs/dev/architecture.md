@@ -17,7 +17,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API, feature storage |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API, feature storage, structured logging, reconnect backoff |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
@@ -31,6 +31,16 @@ Rules (also in [CLAUDE.md](../../CLAUDE.md)):
 - Only `tg_manager` imports services, because it wires them together. It never imports features; it discovers them.
 - `packages/` and `services/` never mention a specific feature.
 
+**These rules are checked** by [import-linter](https://import-linter.readthedocs.io/): `uv run lint-imports` builds the import graph of every package listed in `[tool.importlinter]` in the root `pyproject.toml` and checks three contracts:
+
+| Contract | Type | What it says |
+|----------|------|--------------|
+| Infrastructure layers | `layers` | `tg_manager` > `tg_game` \| `tg_overlay` \| `tg_obs_gateway` \| `tg_twitch_gateway` > `tg_runtime` > `tg_contracts`. A layer may import the layers below it, never above. The `\|` makes the services *independent* siblings: they may not import each other |
+| Features use only tg_runtime and tg_contracts | `forbidden` | No feature imports the manager or a service |
+| Features don't import each other | `independence` | Every pair of features is unrelated |
+
+A violation fails with the offending import chain, e.g. `tg_obs_gateway.service -> tg_overlay (l.12)`. Tests live outside the packages (`tests/` folders), so import-linter doesn't see them; the rule holds there too. Because import-linter only checks packages it is told about, each feature is listed by name in `root_packages` and the two feature contracts, and `services/manager/tests/test_boundaries.py` fails if an installed feature is missing there.
+
 The repository is a **uv workspace**: every folder with a `pyproject.toml` under `packages/`, `services/` and `features/` is its own installable package. They share one lock file (`uv.lock`) and one virtual environment (`.venv`). The root `pyproject.toml` depends on `tg-manager` and on every feature, which is what makes `uv sync` install them.
 
 ## Messages and the bus
@@ -38,7 +48,8 @@ The repository is a **uv workspace**: every folder with a `pyproject.toml` under
 Components communicate only by publishing messages on the **bus** (`tg_runtime.bus`).
 
 - **Messages** are immutable Pydantic models deriving from `Event` (something happened, past tense) or `Command` (please do something, imperative). Each gets a `message_id` (UUID) and a `created_at` timestamp (UTC).
-- **`bus.publish(message)`** delivers the message to every handler subscribed to its class **or any base class**, and waits until all of them have finished. Handlers run concurrently. A handler that raises is logged and doesn't affect the publisher or other handlers.
+- **`bus.publish(message)`** delivers the message to every handler subscribed to its class **or any base class**, and waits until all of them have finished. Handlers run concurrently, each as its own task. A handler that raises is logged and doesn't affect the publisher or other handlers.
+- **Each handler runs in its subscriber's context.** `subscribe()` takes a snapshot of the current [`contextvars`](https://docs.python.org/3/library/contextvars.html) context, and `publish()` runs the handler's task in a copy of it (`asyncio.create_task(..., context=...)`). Without this, a handler would inherit the *publisher's* context, and the game host's log lines while handling a Twitch event would claim `service=twitch` (see [Logging](#logging)).
 - **`bus.subscribe(MessageType, handler)`** returns a `Subscription`; `subscription.cancel()` ends it.
 - **Commands have exactly one handler.** A second subscription to the same concrete command type raises `DuplicateCommandHandlerError`, and publishing a command nobody handles logs a warning. To *observe* commands without handling them (e.g. in tests or an event log), subscribe to the `Command` base class.
 
@@ -59,6 +70,7 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `ServiceStateChanged` | Event | supervisor | manager | A service is now `running`, `stopping`, `stopped` or `failed` (with `error`) |
 | `OperatorPromptRaised` | Event | Twitch gateway (device code login) | manager | A service needs the streamer to do something: `key` (e.g. `twitch.login`), `service`, `text`, optional `url`. Shown as a banner until cleared; raising the same `key` again replaces it |
 | `OperatorPromptCleared` | Event | Twitch gateway | manager | Prompt `key` is done (login confirmed, failed or the service stopped) |
+| `ConnectionStateChanged` | Event | `ConnectionMonitor` in the OBS and Twitch gateways | manager | `service`'s connection to `target` (e.g. `OBS at ws://127.0.0.1:4455`) is now `connected` or `disconnected` (with `detail` and `retry_in_seconds`). Published on every change and every failed attempt. Informational: services reconnect by themselves |
 
 The manager additionally observes *every* message by subscribing to the `Message` base class, for its event log.
 
@@ -94,6 +106,27 @@ The `Supervisor` runs each service's `run()` as an **asyncio task**:
 
 Cancelling a task raises `CancelledError` at whatever the service is currently `await`ing, which is why cleanup goes in `finally`. If `run()` raises, the service becomes `failed`, and the error is logged and published in `ServiceStateChanged`. Other services are unaffected, and a failed service can be started again. If `run()` returns on its own, the service becomes `stopped`.
 
+The supervisor's task first calls `bind_log_context(service=name)`, so every line the service logs carries its name (see [Logging](#logging)).
+
+### Reconnecting (`tg_runtime.reconnect`)
+
+Services that talk to the outside (OBS, Twitch) must survive the other side going away. A failure that a retry can cure (connection refused or closed, timeouts, Twitch 5xx) never ends `run()`; only problems a retry can't fix (wrong password, revoked login, missing permission) do, which makes the service `failed`.
+
+- **`Backoff(initial, maximum)`**: exponential backoff. `next_delay()` returns `initial`, then doubles (capped at `maximum`), with ±10 % random jitter so clients that failed together don't retry in lockstep. `reset()` after a success.
+- **`ConnectionMonitor(bus, service, target, backoff)`**: used in a reconnect loop. `await connected()` publishes `ConnectionStateChanged(state="connected")` and resets the backoff; `await failed(detail)` publishes `disconnected` with the delay, logs (one warning per outage, then DEBUG lines per attempt, and `Reconnected to ... after Ns` at the end) and then sleeps the delay.
+
+```python
+while True:
+    try:
+        async with connect(...) as connection:
+            await monitor.connected()
+            await use(connection)  # returns or raises when the connection ends
+        detail = "closed by the other side"
+    except (OSError, ConnectionClosed) as error:
+        detail = str(error)
+    await monitor.failed(detail)  # waits before the next attempt
+```
+
 ### Game host (`tg_game.GameHost`, name `game`)
 
 It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` by the manager, see `tg_game.scenarios`). On start:
@@ -106,7 +139,7 @@ It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` 
 While running:
 
 - **`SceneChanged`**: it looks up the scenario for the scene (or the fallback). If that differs from the active one, it switches and publishes `ScenarioChanged`.
-- **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs.
+- **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs inside `log_context(action=..., viewer=..., redemption=...)`. If the handler raises, the error is logged and a channel point redemption is refunded (if the handler had completed it already, the Twitch gateway ignores the second completion).
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
 
 `GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
@@ -121,8 +154,8 @@ Added only if `obs.toml` has `enabled = true`.
 
 - `protocol.py` is a minimal **obs-websocket v5** client built on the `websockets` library, with no OBS-specific dependency. Messages are JSON `{"op": <opcode>, "d": {...}}`. The handshake goes: server *Hello* (op 0, with an auth challenge if a password is set), then client *Identify* (op 1: RPC version, `eventSubscriptions` bit flags, auth response), then server *Identified* (op 2). The auth response is `base64(sha256(base64(sha256(password + salt)) + challenge))`, so the password itself is never sent. A wrong password makes OBS close the connection with code 4009.
 - The gateway subscribes only to the *Scenes* event category (`1 << 2`). It reacts to the `CurrentProgramSceneChanged` event (op 5). After connecting, and on every `CurrentSceneRequested`, it sends a `GetCurrentProgramScene` request (op 6) and reports the answer (op 7). Both become `SceneChanged`.
-- `run()` loops: connect, run the session, and on connection errors wait `reconnect_seconds` and retry, logging once per outage. Authentication problems (`ObsAuthError`) are not retried; they fail the service.
-- The `connected` event is set while a session is established.
+- `run()` loops: connect, run the session, and when it ends or fails, `ConnectionMonitor.failed()` waits with backoff (`reconnect_seconds` doubling up to `reconnect_max_seconds`) before the next attempt. After a reconnect it asks for the current scene again, so a scene switch made while disconnected is picked up. Authentication problems (`ObsAuthError`) are not retried; they fail the service.
+- The `connected` event is set while a session is established (for tests; the UI uses `ConnectionStateChanged`).
 - Protocol reference: [obs-websocket protocol.md](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md).
 
 ### Twitch gateway (`tg_twitch_gateway.TwitchGateway`, name `twitch`)
@@ -135,22 +168,36 @@ Added only if `twitch.toml` has `enabled = true` (which requires `client_id`). L
 | `helix.py` | `Helix`: the API calls we use (custom rewards, redemption status, chat messages, EventSub subscriptions). Sends `Client-Id` and `Authorization: Bearer`, and on a 401 refreshes the token and retries once. Errors become `TwitchApiError` |
 | `eventsub.py` | `run_session()`: one **EventSub WebSocket** connection. Waits for `session_welcome`, calls back to subscribe (Twitch closes sessions without subscriptions after 10 s), then handles `notification`, `session_keepalive` (no message for keepalive timeout + 5 s → `EventSubClosed`), `session_reconnect` (open the new URL, wait for its welcome, close the old one; subscriptions carry over) and `revocation`. Skips message ids it has already seen |
 | `rewards.py` | `plan_sync()`: a pure function comparing wanted (action, trigger) pairs with the rewards our client ID owns, matched by case-insensitive title. Produces `Create`, `Update` (differs or disabled), `Keep` and `Disable` steps. Rewards are never deleted |
+| `ledger.py` | `Ledger`: the gateway's SQLite database (`state_file`, via the same `FeatureStorage` features use). Table `rewards` (reward id → action, for every reward we ever created) and table `redemptions` (id, reward id, state, outcome, time). See below |
 | `service.py` | `TwitchGateway`, wiring it together |
 
 `run()`:
 
 1. Subscribes to `ScenarioChanged`, `CompleteRedemption` and `SendChatMessage`.
-2. Signs in, then publishes `CurrentScenarioRequested`. If a device code login is needed, `TwitchAuth` calls back with the URL and code, and the gateway publishes `OperatorPromptRaised(key="twitch.login")`; when sign-in ends (confirmed, failed or cancelled) it publishes `OperatorPromptCleared`.
-3. Runs the EventSub loop (reconnecting after `reconnect_seconds`, subscribing to `channel.channel_points_custom_reward_redemption.add` and `channel.chat.message` for the broadcaster on every new session; a rejected subscription is logged and the others stay, only if all are rejected does the session fail) next to the hourly validation. If either ends with an error, the service fails.
-4. On stop, disables all rewards it owns (best effort, 5 s limit).
+2. Opens the ledger, loads the reward → action table from it and forgets finished redemptions older than `redemption_history_days`.
+3. Signs in, retrying with backoff while Twitch can't be reached. If a device code login is needed, `TwitchAuth` calls back with the URL and code, and the gateway publishes `OperatorPromptRaised(key="twitch.login")`; when sign-in ends (confirmed, failed or cancelled) it publishes `OperatorPromptCleared`. Then it publishes `CurrentScenarioRequested`.
+4. Runs the EventSub loop next to the hourly validation (which retries after a minute on network errors). Each session subscribes to `channel.channel_points_custom_reward_redemption.add` and `channel.chat.message` for the broadcaster (a rejected subscription is logged and the others stay; only if all are rejected does the session fail), then syncs the rewards, reports `connected` and starts the **catch-up** in the background. Network errors and Twitch 5xx go to `ConnectionMonitor.failed()` (backoff); other API errors and a revoked login fail the service.
+5. On stop, disables all rewards it owns (best effort, 5 s limit).
 
 While running:
 
-- **`ScenarioChanged`**: remembers chat command → action from the bindings, then syncs rewards under a lock, using the most recent bindings: one `GET` of our rewards, then a `POST`/`PATCH` per step. It remembers reward id → action, also for rewards it later disables, so a redemption that slips in during a scenario switch still reaches the game host, which refunds it.
-- **Redemption notification** of a known reward with status `unfulfilled`: remembers redemption id → reward id (the API needs both to complete it) and publishes `ActionTriggered(source="channel_points")`. Rewards we don't own are ignored.
+- **`ScenarioChanged`**: remembers chat command → action from the bindings, then syncs rewards under a lock, using the most recent bindings: one `GET` of our rewards, then a `POST`/`PATCH` per step. It remembers reward id → action (in memory and in the ledger), also for rewards it later disables, so a redemption that slips in during a scenario switch still reaches the game host, which refunds it.
+- **Redemption notification** of a known reward with status `unfulfilled`: `ledger.claim()` inserts the redemption as `triggered` unless it is already there (`INSERT ... ON CONFLICT DO NOTHING`, one statement, so of two concurrent deliveries exactly one wins), and only the winner publishes `ActionTriggered(source="channel_points")`. Rewards we don't own are ignored.
 - **Chat notification** starting with `command_prefix`: the first word (case-insensitive) is looked up in the current chat commands; the rest becomes `user_input`. Publishes `ActionTriggered(source="chat_command", chat_message_id=...)`.
 - Notifications are handled in background tasks, so a slow action never delays reading the socket past the keepalive deadline.
-- **`CompleteRedemption`** → `PATCH .../redemptions` with `FULFILLED` or `CANCELED` (refund). **`SendChatMessage`** → `POST /chat/messages` with the broadcaster as sender.
+- **`CompleteRedemption`**: `ledger.owe()` records the outcome (state `owed`) and returns the previous entry: if that was already `owed` or `done`, this is a second completion and is ignored. Then `PATCH .../redemptions` with `FULFILLED` or `CANCELED` (refund); the reward id comes from the ledger, so this works after a restart too. On success, or on a 4xx that no retry can fix (e.g. completed by hand meanwhile), the entry becomes `done`. On network errors, 429 or 5xx it stays `owed`.
+- **Catch-up** (after every new EventSub session, one at a time): send every `owed` outcome; then, for each of our rewards, list the redemptions waiting in the queue (`GET .../redemptions?status=UNFULFILLED`, paginated). Those not in the ledger were missed (EventSub doesn't replay events from while we were disconnected) and are handled as `pending_redemptions` says: `process` claims them and publishes `ActionTriggered` like a notification, `refund` claims and cancels them, `ignore` records them as `ignored`. Those in the ledger as `triggered` are being handled or were interrupted by a crash; they are never triggered again.
+- **`SendChatMessage`** → `POST /chat/messages` with the broadcaster as sender. Fails (logged) while offline; chat isn't queued.
+
+Redemption states in the ledger:
+
+```
+             claim()                owe()                Twitch confirmed
+ (unknown) ──────────► triggered ──────────► owed ──────────────────────► done
+     │                                         ▲  network error: stays owed,
+     │ pending_redemptions = ignore            │  sent again by the next catch-up
+     └──────────────────► ignored ─────────────┘
+```
 
 `listening` is set while EventSub is connected and subscribed. Tests (`services/twitch_gateway/tests`) replace the network with `httpx2.MockTransport` (a fake Helix and OAuth server) and a local `websockets` server playing EventSub.
 
@@ -186,7 +233,8 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | Module | Role |
 |--------|------|
 | `system.py` | `build_system()` (see below) and `config_sections()`: the list of editable config files (`ConfigSection`: key, title, model, shipped defaults), ending with one per *installed* feature |
-| `manager.py` | `Manager`: holds the current `System`, builds it, starts and stops it, feeds the UI. `ManagerSettings` (`manager.toml`). `UiLogHandler` forwards log records to the UI |
+| `manager.py` | `Manager`: holds the current `System`, builds it, starts and stops it, feeds the UI. `ManagerSettings` and `LogSettings` (`manager.toml`). `UiLogHandler` forwards log records to the UI |
+| `logs.py` | Where log lines go: console handler (`setup_console`) and the rotating JSON-lines file (`apply_settings`) |
 | `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file |
 | `web.py` | `create_app()` (FastAPI routes) and `WebServer` (uvicorn in the same event loop) |
 | `web/` | The page: `index.html`, `manager.css`, `manager.js` (state, event log, settings tab) and `form.js` (form from JSON schema) |
@@ -198,9 +246,9 @@ The manager is not a supervised service: it hosts the system and must outlive it
 
 | `type` | Sent when | Content |
 |--------|-----------|---------|
-| `state` | Build, `ServiceStateChanged`, `ScenarioChanged`, prompts, settings saved | `system` (`built`, `config_error`, `config_changed`), `services` (`name`, `state`, `error`), `scenario` (`name`, `actions`), `prompts` |
+| `state` | Build, `ServiceStateChanged`, `ConnectionStateChanged`, `ScenarioChanged`, prompts, settings saved | `system` (`built`, `config_error`, `config_changed`), `services` (`name`, `state`, `error`, `connections`: the last `ConnectionStateChanged` per target while the service runs), `scenario` (`name`, `actions`), `prompts` |
 | `message` | Any bus message | `kind` (`event`/`command`), `name` (class name), `time`, `data` (`model_dump(mode="json")` without id and timestamp) |
-| `log` | Any log record of level INFO or above (DEBUG with `-v`) | `time`, `level`, `logger`, `text` |
+| `log` | Any log record of level INFO or above | `time`, `level`, `logger`, `text`, `fields` |
 
 Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` puts updates into all of them without waiting, and a page whose queue is full misses updates instead of slowing down the bus. The WebSocket handler waits for whichever comes first, a queued update or the page disconnecting (only reading notices a disconnect). `UiLogHandler` may be called from other threads (feature storage, stdin reader), so it hands records to the event loop with `call_soon_threadsafe`.
 
@@ -216,9 +264,20 @@ Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` put
 
 **Protection.** The API changes files and stops services, and any web page open in the same browser could send requests to `127.0.0.1`. So: non-GET requests need an `X-Tgame` header (a cross-origin page can't add one without a CORS preflight, which the server never approves); the WebSocket refuses connections whose `Origin` isn't the manager's own host; and `TrustedHostMiddleware` rejects Host headers other than loopback names (against DNS rebinding), unless `host` is set to a non-loopback address.
 
+## Logging
+
+Plain stdlib `logging`, plus **fields**: key/value pairs next to the message, so lines can be filtered by service, action, viewer or redemption (`tg_runtime.logs`).
+
+- **Log context.** `log_context(**fields)` is a context manager that adds fields to a [`ContextVar`](https://docs.python.org/3/library/contextvars.html) for the duration of a `with` block; `bind_log_context(**fields)` adds them for the rest of the current task. A `ContextVar` follows the code across `await`s, and each asyncio task starts with a *copy* of its creator's context, so fields set in a task don't leak into others. The supervisor binds `service`, the game host wraps action handlers in `action`/`viewer`/`redemption`, the Twitch gateway adds `redemption`, and `ConnectionMonitor` adds `target`.
+- **Per call.** `logger.info("...", extra=log_fields(key=value))` adds fields to one line.
+- **Formatting.** `ContextFilter` (attached to every handler) copies the context onto each record when it is logged. `ConsoleFormatter` appends `key=value` to the usual line; `JsonFormatter` writes `{"time", "level", "logger", "message", "fields", "exception"}` per line. `None` values are left out.
+- **Handlers** (set up by the manager, `tg_manager.logs`): the console (`level`, or DEBUG with `-v`), a `RotatingFileHandler` with `JsonFormatter` (`[log]` in `manager.toml`), and `UiLogHandler` (INFO and up, with `fields`).
+
+Messages stay readable sentences with `%s` placeholders; fields are for what you'd filter on.
+
 ## Startup sequence (`tgame run`)
 
-1. Load `manager.toml` (`ManagerSettings`). Invalid: print the error, exit code 2.
+1. Log to the console (`logs.setup_console`), load `manager.toml` (`ManagerSettings`; invalid: print the error, exit code 2), then apply its `[log]` settings: console level and log file (`logs.apply_settings`).
 2. Create the `Manager`: discover the installed features and list the config sections.
 3. `asyncio.run(...)`:
    1. Add the `UiLogHandler` to the root logger.
@@ -243,4 +302,6 @@ Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` put
 - Async tests are plain `async def test_...` functions (pytest-asyncio in auto mode).
 - `test_service.py` in the overlay starts the real uvicorn server, because FastAPI's `TestClient` bypasses uvicorn and would miss server-level problems.
 - `services/manager/tests/test_manager.py` does the same for the manager UI, using `httpx2` for HTTP and `websockets` as the page's WebSocket. `test_config_editor.py` saves into temporary config folders, including a round trip through every real section.
-- `services/manager/tests/test_docs.py` checks that the documentation covers all settings and features.
+- `services/manager/tests/test_docs.py` checks that the documentation covers all settings and features; `test_boundaries.py` that every feature is under the import-linter contracts.
+- Reconnect tests run fake servers (`websockets.serve`) that go away and come back on the same port; the Twitch fake can go `offline` (every HTTP request raises `httpx2.ConnectError`).
+- `uv run lint-imports` checks the import rules (see [Packages](#packages-and-allowed-dependencies)).

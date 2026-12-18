@@ -16,6 +16,6 @@ Learning project: a Twitch-driven stream game (Python 3.14, uv workspace). Desig
 - **Documentation is part of every change, forever.** `docs/` describes what the system does *today*. Any change to behaviour, configuration, commands, messages or features updates the matching page in the same commit/PR: user guide in `docs/guide/`, developer docs in `docs/dev/`, each feature's own `features/<key>/README.md` (actions, every setting, every cue and its template data), and the status table in `docs/README.md`. New features get a README and a row in `docs/README.md`. `services/manager/tests/test_docs.py` enforces part of this (settings fields, features, links); the rest is on us. Plans and decisions stay in `docs/mvp-plan.md`.
 
 - Run the system: `uv run tgame check | run | dev` (dev = console to trigger actions; overlay at http://127.0.0.1:8090/?debug).
-- Commands: `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run pyright` (`python -m uv` if `uv` is not on PATH). All must pass before committing.
+- Commands: `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run lint-imports` (`python -m uv` if `uv` is not on PATH). All must pass before committing.
 - One branch and one PR per milestone; the PR body closes its issues and contains the walkthrough.
 - The user wants each milestone built fully and then explained, focusing on technologies new to them (Twitch EventSub, obs-websocket, uv, asyncio architecture), not basic Python.

@@ -21,6 +21,7 @@ from tg_contracts import (
     ChannelPointTrigger,
     ChatCommandTrigger,
     CompleteRedemption,
+    ConnectionStateChanged,
     CurrentScenarioRequested,
     Event,
     OperatorPromptCleared,
@@ -50,6 +51,10 @@ class FakeTwitchApi:
         self.device_polls_until_confirmed = 1
         self.rewards: dict[str, dict[str, Any]] = {}
         self.redemption_updates: list[tuple[str, str, str]] = []
+        self.queue: list[dict[str, Any]] = []
+        """Unfulfilled redemptions, as Helix lists them."""
+        self.offline = False
+        """Every request fails as if the network were down."""
         self.chat_messages: list[dict[str, Any]] = []
         self.subscriptions: list[dict[str, Any]] = []
         self.calls: list[str] = []
@@ -62,6 +67,8 @@ class FakeTwitchApi:
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
+        if self.offline:
+            raise httpx2.ConnectError("network is down", request=request)
         self.calls.append(f"{request.method} {path}")
         if path.startswith("/oauth2/"):
             return self._oauth(path, request)
@@ -149,8 +156,13 @@ class FakeTwitchApi:
                 reward = self.rewards[params["id"]]
                 reward.update(self._reward(reward["id"], {**self._flat(reward), **body}))
                 return httpx2.Response(200, json={"data": [reward]})
+            case "GET", "/helix/channel_points/custom_rewards/redemptions":
+                assert params["status"] == "UNFULFILLED"
+                data = [r for r in self.queue if r["reward"]["id"] == params["reward_id"]]
+                return httpx2.Response(200, json={"data": data, "pagination": {}})
             case "PATCH", "/helix/channel_points/custom_rewards/redemptions":
                 self.redemption_updates.append((params["reward_id"], params["id"], body["status"]))
+                self.queue = [r for r in self.queue if r["id"] != params["id"]]
                 return httpx2.Response(200, json={"data": [{}]})
             case "POST", "/helix/chat/messages":
                 self.chat_messages.append(body)
@@ -272,12 +284,17 @@ def chat_message(text: str, message_id: str = "chat-1") -> dict[str, Any]:
 # --- Tests -----------------------------------------------------------------------
 
 
-def settings(tmp_path: Path, eventsub_url: str = "ws://127.0.0.1:9/ws") -> TwitchSettings:
+def settings(
+    tmp_path: Path, eventsub_url: str = "ws://127.0.0.1:9/ws", **overrides: Any
+) -> TwitchSettings:
     return TwitchSettings(
+        **overrides,
         enabled=True,
         client_id="cid",
         token_file=tmp_path / "token.json",
+        state_file=tmp_path / "twitch.sqlite3",
         reconnect_seconds=0.1,
+        reconnect_max_seconds=0.2,
         auth_url="https://id.test/oauth2",
         api_url="https://api.test/helix",
         eventsub_url=eventsub_url,
@@ -312,7 +329,7 @@ async def wait_for(condition: Callable[[], object]) -> None:
 
 @asynccontextmanager
 async def running_gateway(
-    tmp_path: Path, api: FakeTwitchApi
+    tmp_path: Path, api: FakeTwitchApi, **overrides: Any
 ) -> AsyncGenerator[tuple[InMemoryBus, FakeEventSub, list[ActionTriggered]]]:
     async with eventsub_server() as eventsub:
         bus = InMemoryBus()
@@ -326,7 +343,9 @@ async def running_gateway(
 
         bus.subscribe(ActionTriggered, record)
         bus.subscribe(CurrentScenarioRequested, answer_scenario_request)  # stands in for the game
-        gateway = TwitchGateway(bus, settings(tmp_path, eventsub.url), transport=api.transport)
+        gateway = TwitchGateway(
+            bus, settings(tmp_path, eventsub.url, **overrides), transport=api.transport
+        )
         supervisor = Supervisor(bus)
         supervisor.add(gateway)
         await supervisor.start_all()
@@ -453,9 +472,12 @@ async def test_duplicate_notifications_are_handled_once(tmp_path: Path):
         reward_id = next(iter(api.rewards))
         for _ in range(2):
             await eventsub.notify(REDEMPTION_ADDED, redemption("r-1", reward_id), message_id="same")
+        # Twitch can also resend with a new message id: the ledger catches that one.
+        await eventsub.notify(REDEMPTION_ADDED, redemption("r-1", reward_id), message_id="other")
         await eventsub.notify(CHAT_MESSAGE, chat_message("!inventory"))  # a later marker
         await wait_for(lambda: len(triggered) == 2)
-        assert [e.source for e in triggered] == ["channel_points", "chat_command"]
+        await asyncio.sleep(0.05)
+        assert sorted(e.source for e in triggered) == ["channel_points", "chat_command"]
 
 
 async def test_chat_commands_become_actions(tmp_path: Path):
@@ -522,6 +544,112 @@ async def test_reconnects_and_resubscribes_after_connection_loss(tmp_path: Path)
     async with running_gateway(tmp_path, api) as (_, eventsub, _):
         await eventsub.clients[0].close()
         await wait_for(lambda: eventsub.sessions == 2 and len(api.subscriptions) == 4)
+
+
+# --- Hardening: restarts, missed redemptions, network loss ----------------------------
+
+
+def queued(redemption_id: str, reward_id: str) -> dict[str, Any]:
+    """A redemption as Helix lists it (status in capitals, unlike EventSub)."""
+    return {**redemption(redemption_id, reward_id), "status": "UNFULFILLED"}
+
+
+async def create_reward_once(tmp_path: Path, api: FakeTwitchApi) -> str:
+    """A first run creates the reward and remembers it; returns its id."""
+    async with running_gateway(tmp_path, api):
+        pass
+    return next(iter(api.rewards))
+
+
+async def test_redemption_is_not_handled_again_after_a_restart(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (_, eventsub, triggered):
+        reward_id = next(iter(api.rewards))
+        api.queue.append(queued("r-1", reward_id))
+        await eventsub.notify(REDEMPTION_ADDED, redemption("r-1", reward_id))
+        await wait_for(lambda: triggered)
+    # Stopped before the game completed it: it is still in Twitch's queue.
+
+    async with running_gateway(tmp_path, api) as (bus, _, triggered):
+        await asyncio.sleep(0.1)  # time for the catch-up
+        assert triggered == [], "known redemptions are never triggered twice"
+        await bus.publish(CompleteRedemption(redemption_id="r-1", outcome="fulfilled"))
+        assert api.redemption_updates == [(reward_id, "r-1", "FULFILLED")]
+
+        # A second completion (e.g. a refund after a crash) changes nothing.
+        await bus.publish(CompleteRedemption(redemption_id="r-1", outcome="canceled"))
+        assert len(api.redemption_updates) == 1
+
+
+@pytest.mark.parametrize("policy", ["process", "refund", "ignore"])
+async def test_missed_redemptions_follow_the_pending_setting(tmp_path: Path, policy: str):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    reward_id = await create_reward_once(tmp_path, api)
+    api.queue.append(queued("r-9", reward_id))  # redeemed while the game was down
+
+    async with running_gateway(tmp_path, api, pending_redemptions=policy) as (_, _, triggered):
+        await asyncio.sleep(0.1)
+        match policy:
+            case "process":
+                [event] = triggered
+                assert (event.redemption_id, event.action) == ("r-9", "looter.open_chest")
+                assert event.viewer.login == "alice"
+            case "refund":
+                assert triggered == []
+                assert api.redemption_updates == [(reward_id, "r-9", "CANCELED")]
+            case _:
+                assert triggered == []
+                assert api.redemption_updates == []
+                assert [r["id"] for r in api.queue] == ["r-9"]
+
+
+async def test_outcome_sent_while_offline_is_sent_after_reconnecting(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (bus, eventsub, triggered):
+        reward_id = next(iter(api.rewards))
+        await eventsub.notify(REDEMPTION_ADDED, redemption("r-1", reward_id))
+        await wait_for(lambda: triggered)
+
+        api.offline = True
+        await bus.publish(CompleteRedemption(redemption_id="r-1", outcome="fulfilled"))
+        assert api.redemption_updates == []
+
+        api.offline = False
+        await eventsub.clients[0].close()  # the outage also dropped EventSub
+        await wait_for(lambda: api.redemption_updates == [(reward_id, "r-1", "FULFILLED")])
+
+
+async def test_retries_sign_in_until_twitch_is_reachable(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.offline = True
+    store_token(tmp_path)
+    bus = InMemoryBus()
+    states: list[ConnectionStateChanged] = []
+
+    async def record(event: ConnectionStateChanged) -> None:
+        states.append(event)
+
+    bus.subscribe(ConnectionStateChanged, record)
+    async with eventsub_server() as eventsub:
+        gateway = TwitchGateway(bus, settings(tmp_path, eventsub.url), transport=api.transport)
+        supervisor = Supervisor(bus)
+        supervisor.add(gateway)
+        await supervisor.start_all()
+        try:
+            await wait_for(lambda: len(states) >= 2)
+            assert supervisor.state("twitch") == "running"
+            api.offline = False
+            async with asyncio.timeout(2):
+                await gateway.listening.wait()
+        finally:
+            await supervisor.stop_all()
+
+    assert {s.state for s in states[:-1]} == {"disconnected"}
+    assert "can't sign in" in (states[0].detail or "")
+    assert states[-1].state == "connected"
 
 
 # --- Authentication ----------------------------------------------------------------

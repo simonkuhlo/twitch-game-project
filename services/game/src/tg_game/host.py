@@ -27,6 +27,7 @@ from tg_runtime import (
     FeatureContext,
     LoadedFeature,
     Subscription,
+    log_context,
     run_forever,
 )
 
@@ -129,6 +130,13 @@ class GameHost:
     # --- Actions -----------------------------------------------------------
 
     async def _route(self, event: ActionTriggered) -> None:
+        # Everything logged while handling, also by the feature, carries these fields.
+        with log_context(
+            action=event.action, viewer=event.viewer.login, redemption=event.redemption_id
+        ):
+            await self._route_in_context(event)
+
+    async def _route_in_context(self, event: ActionTriggered) -> None:
         handler = self._handlers.get(event.action)
         if handler is None:
             logger.warning("Ignoring unknown or disabled action %s", event.action)
@@ -144,7 +152,16 @@ class GameHost:
                 )
             return
         logger.info("%s triggered %s", event.viewer.display_name, event.action)
-        await handler(event)
+        try:
+            await handler(event)
+        except Exception:
+            logger.exception("Handler of %s failed", event.action)
+            if event.redemption_id is not None:
+                # Refund, or the redemption would wait in the queue forever. If the handler
+                # completed it before failing, the gateway ignores this second completion.
+                await self._bus.publish(
+                    CompleteRedemption(redemption_id=event.redemption_id, outcome="canceled")
+                )
 
 
 def _name(scenario: Scenario | None) -> str:

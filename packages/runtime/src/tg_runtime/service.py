@@ -12,6 +12,7 @@ from typing import NoReturn, Protocol
 
 from tg_contracts import ServiceState, ServiceStateChanged
 from tg_runtime.bus import EventBus
+from tg_runtime.logs import bind_log_context
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +93,9 @@ class Supervisor:
             await self.stop(name)
 
     async def _run(self, service: Service) -> None:
+        # The task has its own copy of the context: every line the service logs, also in
+        # tasks it creates and bus handlers it subscribes, carries service=<name>.
+        bind_log_context(service=service.name)
         try:
             await service.run()
         except asyncio.CancelledError:

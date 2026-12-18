@@ -1,7 +1,7 @@
 """The OBS gateway: turns OBS scene switches into ``SceneChanged`` events.
 
-It only reads from OBS. If OBS isn't running, it keeps retrying, so OBS and the game can
-be started in any order.
+It only reads from OBS. If OBS isn't running or closes, it keeps retrying with backoff, so
+OBS and the game can be started (and restarted) in any order.
 """
 
 import asyncio
@@ -21,7 +21,7 @@ from tg_obs_gateway.protocol import (
     receive,
     send,
 )
-from tg_runtime import EventBus
+from tg_runtime import Backoff, ConnectionMonitor, EventBus
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,10 @@ class ObsSettings(BaseModel):
     port: int = Field(default=4455, ge=1, le=65535)
     password: SecretStr | None = None
     """Keep it in config/obs.local.toml (git-ignored). SecretStr hides it in logs."""
-    reconnect_seconds: float = Field(default=5.0, ge=0.1)
+    reconnect_seconds: float = Field(default=2.0, ge=0.1)
+    """Wait before the first reconnect attempt; doubles after each failed one."""
+    reconnect_max_seconds: float = Field(default=30.0, ge=0.1)
+    """Longest wait between reconnect attempts."""
 
     @property
     def url(self) -> str:
@@ -53,31 +56,26 @@ class ObsGateway:
         self._settings = settings
         self._connection: ClientConnection | None = None
         self.connected = asyncio.Event()
-        """Set while a session with OBS is established (used by tests and later the UI)."""
+        """Set while a session with OBS is established (used by tests)."""
+        self._monitor = ConnectionMonitor(
+            bus,
+            self.name,
+            f"OBS at {settings.url}",
+            Backoff(settings.reconnect_seconds, settings.reconnect_max_seconds),
+        )
 
     async def run(self) -> None:
         subscription = self._bus.subscribe(CurrentSceneRequested, self._on_scene_requested)
-        reported_unreachable = False
         try:
             while True:
                 try:
                     await self._session()
-                    logger.warning("OBS closed the connection")
+                    detail = "OBS closed the connection"
                 except ObsAuthError:
                     raise  # a wrong password won't fix itself: let the service fail
                 except (OSError, ConnectionClosed, InvalidHandshake, InvalidURI, TimeoutError) as e:
-                    # Log once per outage, not every few seconds.
-                    if not reported_unreachable:
-                        logger.warning(
-                            "OBS not reachable at %s (%s); retrying every %gs",
-                            self._settings.url,
-                            e,
-                            self._settings.reconnect_seconds,
-                        )
-                        reported_unreachable = True
-                else:
-                    reported_unreachable = False
-                await asyncio.sleep(self._settings.reconnect_seconds)
+                    detail = str(e) or type(e).__name__
+                await self._monitor.failed(detail)  # waits before the next attempt
         finally:
             subscription.cancel()
 
@@ -91,6 +89,7 @@ class ObsGateway:
         logger.info("Connected to OBS at %s", self._settings.url)
         self._connection = connection
         self.connected.set()
+        await self._monitor.connected()
         try:
             await self._request_current_scene()
             while True:

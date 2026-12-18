@@ -130,7 +130,8 @@ An action triggered while it isn't available is ignored. If it was a channel poi
 enabled = true
 host = "127.0.0.1"
 port = 4455
-reconnect_seconds = 5
+reconnect_seconds = 2
+reconnect_max_seconds = 30
 ```
 
 Put the password in `config/obs.local.toml`, not in `obs.toml`:
@@ -145,7 +146,8 @@ password = "the password from OBS"
 | `host` | text | `"127.0.0.1"` | Computer OBS runs on |
 | `port` | number 1–65535 | `4455` | obs-websocket port (OBS: *Tools → WebSocket Server Settings*) |
 | `password` | text, or omit | none | obs-websocket password, if authentication is enabled in OBS. It never appears in logs |
-| `reconnect_seconds` | number ≥ 0.1 | `5` | How often to retry while OBS isn't reachable |
+| `reconnect_seconds` | number ≥ 0.1 | `2` | Wait before the first reconnect attempt after OBS became unreachable. The wait doubles after each failed attempt (with a little randomness) |
+| `reconnect_max_seconds` | number ≥ 0.1 | `30` | Longest wait between reconnect attempts |
 
 ## `twitch.toml`
 
@@ -155,7 +157,9 @@ Setup, first login and testing are described in [Twitch](twitch.md).
 enabled = false
 command_prefix = "!"
 token_file = "data/twitch-token.json"
-reconnect_seconds = 5
+pending_redemptions = "process"
+reconnect_seconds = 2
+reconnect_max_seconds = 60
 ```
 
 Turn it on in `config/twitch.local.toml`:
@@ -171,7 +175,11 @@ client_id = "your app's client ID"
 | `client_id` | text, or omit | none | Client ID of your Twitch application (client type *Public*); see [Twitch](twitch.md#1-register-a-twitch-application-once) |
 | `command_prefix` | text, 1–5 characters | `"!"` | What chat commands start with |
 | `token_file` | path | `"data/twitch-token.json"` | Where the login is stored. Relative to the **current directory**. Contains a secret: keep it out of git |
-| `reconnect_seconds` | number ≥ 0.1 | `5` | How long to wait before reconnecting after the EventSub connection drops |
+| `state_file` | path | `"data/twitch.sqlite3"` | Small database remembering which redemptions were handled and which rewards belong to which action, so nothing is handled twice across restarts. Relative to the **current directory** |
+| `pending_redemptions` | `"process"`, `"refund"` or `"ignore"` | `"process"` | What to do with redemptions of the game's rewards found waiting in the Twitch queue that the game never received (redeemed while it was down or disconnected). See [Twitch → Redemptions are handled exactly once](twitch.md#redemptions-are-handled-exactly-once) |
+| `redemption_history_days` | number ≥ 1 | `30` | How long finished redemptions are remembered in `state_file` |
+| `reconnect_seconds` | number ≥ 0.1 | `2` | Wait before the first reconnect attempt when Twitch can't be reached. The wait doubles after each failed attempt |
+| `reconnect_max_seconds` | number ≥ 0.1 | `60` | Longest wait between reconnect attempts |
 | `auth_url` | URL | `"https://id.twitch.tv/oauth2"` | Twitch login server. Only change for testing |
 | `api_url` | URL | `"https://api.twitch.tv/helix"` | Twitch API. Only change for testing |
 | `eventsub_url` | URL | `"wss://eventsub.wss.twitch.tv/ws"` | Where events come from. Set to the [Twitch CLI](twitch.md#testing-without-the-real-channel-twitch-cli) mock server for testing |
@@ -197,6 +205,10 @@ assets_override_dir = "assets"
 host = "127.0.0.1"
 port = 8091
 autostart = true
+
+[log]
+level = "INFO"
+file = "data/logs/tgame.jsonl"
 ```
 
 Read once when `tgame` starts; changes need a restart of `tgame` itself. If this file is invalid, `tgame` doesn't start at all, because without it there is no UI to show the error in.
@@ -207,6 +219,17 @@ Read once when `tgame` starts; changes need a restart of `tgame` itself. If this
 | `port` | number | `8091` | Port of the manager UI: `http://<host>:<port>/` |
 | `autostart` | `true`/`false` | `true` | Start all services when `tgame` starts. With `false`, the manager starts with every service stopped; press **Start** in the UI |
 | `history_size` | number 10–100000 | `500` | How many bus messages and log lines the manager keeps for pages that are opened later |
+| `log` | table | see below | Where log lines go; see [Command line → Logs](cli.md#logs) |
+
+`[log]`:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `level` | `"DEBUG"`, `"INFO"`, `"WARNING"` or `"ERROR"` | `"INFO"` | Lowest level shown in the terminal. `tgame -v` shows `DEBUG` regardless |
+| `file` | path, or `""` | `"data/logs/tgame.jsonl"` | Log file with one JSON object per line. Relative to the **current directory**. `""` turns the file off |
+| `file_level` | like `level` | `"DEBUG"` | Lowest level written to the file |
+| `file_max_mb` | number > 0 | `5` | When the file reaches this size it is renamed to `tgame.jsonl.1` (older ones move up) and a new one is started |
+| `file_backups` | number ≥ 0 | `3` | How many of those old files are kept |
 
 ## Feature files
 

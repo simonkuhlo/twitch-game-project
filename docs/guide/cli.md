@@ -76,10 +76,20 @@ Actions triggered here are marked with source `dev`. They never have a redemptio
 Log lines look like this:
 
 ```
-12:37:07 INFO    tg_game.host: Alice triggered looter.open_chest
+12:37:07 INFO    tg_game.host: Alice triggered looter.open_chest  service=game action=looter.open_chest viewer=alice redemption=0b5c...
 ```
 
-That is: time, level, the module that logged, and the message. Useful ones:
+That is: time, level, the module that logged, the message, and **fields**: `key=value` pairs saying what the line is about. Every line logged by a service carries `service=<name>`; while an action runs, all lines (also the feature's) carry `action`, `viewer` and, for channel points, `redemption`. So searching for one redemption id finds everything that happened to it.
+
+The same lines, including `DEBUG`, also go to a **log file**, `data/logs/tgame.jsonl` by default, as one JSON object per line:
+
+```json
+{"time": "2026-12-18T11:37:07.512+00:00", "level": "INFO", "logger": "tg_game.host", "message": "Alice triggered looter.open_chest", "fields": {"service": "game", "action": "looter.open_chest", "viewer": "alice"}}
+```
+
+Tools can filter it, e.g. in PowerShell: `Get-Content data/logs/tgame.jsonl | ConvertFrom-Json | Where-Object { $_.fields.service -eq "twitch" }`. The file is rotated at 5 MB, keeping 3 old ones. Levels, path and rotation are set in [`manager.toml`'s `[log]`](configuration.md#managertoml).
+
+Useful messages:
 
 | Message | Meaning |
 |---------|---------|
@@ -94,7 +104,9 @@ That is: time, level, the module that logged, and the message. Useful ones:
 | `Ignoring unknown or disabled action ...` | The action key is wrong, or the action is disabled in config |
 | `Ignoring ...: not available in scenario ...` | The action isn't part of the active scenario (or no scenario is active) |
 | `Scene '...' activates scenario ...` | The scenario changed because of a scene switch |
-| `Connected to OBS` / `OBS scene: ...` / `OBS not reachable` | OBS connection; see [OBS](obs.md#problems) |
+| `Connected to OBS` / `OBS scene: ...` | OBS connection; see [OBS](obs.md#problems) |
+| `Lost connection to ...` / `Can't connect to ...` / `Reconnected to ... after ...` | A connection to OBS or Twitch went down or came back. Retried with backoff; see [OBS](obs.md#obs-not-running) and [Twitch](twitch.md#connection-problems) |
+| `Handler of ... failed` | An action crashed; the traceback follows. A channel point redemption is refunded |
 | `No configured cue ...` | A feature asked for a cue that has no `[cues.*]` entry |
 
 `uvicorn.error` is the name of the web server's general logger (overlay and manager UI); its messages are not necessarily errors.
