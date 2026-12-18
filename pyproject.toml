@@ -1,0 +1,58 @@
+[project]
+name = "twitch-game"
+version = "0.1.0"
+description = "Twitch-driven stream game: workspace root"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = ["tg-contracts", "tg-runtime"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+tg-contracts = { workspace = true }
+tg-runtime = { workspace = true }
+
+[dependency-groups]
+dev = ["pyright>=1.1", "pytest>=8", "pytest-asyncio>=1.0", "ruff>=0.14"]
+
+# --- Tooling -------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import sorting
+    "UP",           # modern syntax
+    "B",            # bugbear
+    "ASYNC",        # asyncio pitfalls
+    "ANN",          # missing type annotations
+    "RUF",
+    "SIM",
+    "PT",           # pytest style
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tg_*"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["ANN"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+include = ["packages"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["packages"]
+addopts = ["--import-mode=importlib"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
