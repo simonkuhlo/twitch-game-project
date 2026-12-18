@@ -18,7 +18,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from tg_contracts import PlayCue
 from tg_overlay.cues import AssetResolver, CueMessage, CueResolver
@@ -31,9 +31,15 @@ NO_CACHE = {"Cache-Control": "no-store"}  # so swapped assets show up without a 
 
 
 class OverlaySettings(BaseModel):
+    """``config/overlay.toml``."""
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
+
     host: str = "127.0.0.1"
     port: int = 8090
+    """The OBS Browser Source opens http://<host>:<port>/."""
     assets_override_dir: Path | None = Path("assets")
+    """Files here replace feature assets with the same path."""
 
 
 class Broadcaster:

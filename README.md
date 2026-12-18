@@ -19,10 +19,11 @@ uv run ruff format .    # format
 uv run pyright          # strict type checking
 
 uv run tgame check      # validate config/, list features and actions
-uv run tgame dev        # run everything + a console to trigger actions by hand
-uv run tgame run        # run everything until Ctrl+C
+uv run tgame            # start the manager UI, which runs everything, until Ctrl+C
+uv run tgame dev        # the same + a console to trigger actions by hand
 ```
 
+The manager UI runs at http://127.0.0.1:8091/: services, live events and settings.
 The overlay runs at http://127.0.0.1:8090/ (add `?debug` for a visible background).
 Use that URL as a Browser Source in OBS.
 

@@ -21,7 +21,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, create_model
 
 from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
 from tg_runtime.bus import EventBus, Handler, Subscription
@@ -39,7 +39,7 @@ type ActionHandler = Callable[[ActionTriggered], Awaitable[None]]
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
 
 class ActionConfig(_Strict):
@@ -77,6 +77,18 @@ class FeatureDefinition[S: BaseModel]:
     @property
     def defaults_path(self) -> Path:
         return self.root / "defaults.toml"
+
+    def config_model(self) -> type[BaseModel]:
+        """:class:`FeatureConfig` with ``settings`` typed as this feature's settings model.
+
+        Describes the whole ``config/features/<key>.toml`` in one model, e.g. for a
+        JSON schema. Loading still goes through :meth:`load`.
+        """
+        return create_model(
+            f"{self.key.title()}FeatureConfig",
+            __base__=FeatureConfig,
+            settings=(self.settings_model, ...),
+        )
 
     def load(self, store: ConfigStore) -> LoadedFeature[S]:
         """Merge defaults and config, then validate the generic part and the settings."""

@@ -43,6 +43,7 @@ class Supervisor:
         self._services: dict[str, Service] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._states: dict[str, ServiceState] = {}
+        self._errors: dict[str, str] = {}
 
     def add(self, service: Service) -> None:
         if service.name in self._services:
@@ -57,6 +58,11 @@ class Supervisor:
     def state(self, name: str) -> ServiceState:
         self._require(name)
         return self._states[name]
+
+    def error(self, name: str) -> str | None:
+        """Why the service failed, while its state is ``failed``."""
+        self._require(name)
+        return self._errors.get(name) if self._states[name] == "failed" else None
 
     async def start(self, name: str) -> None:
         service = self._require(name)
@@ -99,6 +105,8 @@ class Supervisor:
 
     async def _set_state(self, name: str, state: ServiceState, error: str | None = None) -> None:
         self._states[name] = state
+        if error is not None:
+            self._errors[name] = error
         logger.info("Service %s: %s", name, state)
         await self._bus.publish(ServiceStateChanged(service=name, state=state, error=error))
 

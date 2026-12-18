@@ -1,0 +1,276 @@
+"""The manager: hosts the system, rebuilds it from config, and feeds the web UI.
+
+The manager outlives the :class:`System` it runs. Starting the whole system builds a new
+one from the configuration files (a new bus, new services), so saved settings take effect
+on the next system start or restart. Starting a single service reuses the current build.
+"""
+
+import asyncio
+import logging
+import os
+import threading
+from collections import deque
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from tg_contracts import (
+    Command,
+    Message,
+    OperatorPromptCleared,
+    OperatorPromptRaised,
+    ScenarioChanged,
+    ServiceStateChanged,
+)
+from tg_manager.config_editor import ConfigEditor, ConfigSection
+from tg_manager.system import System, build_system, config_sections
+from tg_runtime import ConfigError, ConfigStore, FeatureDefinition, Handler, discover_features
+
+logger = logging.getLogger(__name__)
+
+type Update = dict[str, Any]
+"""One JSON message for the UI: ``{"type": "state" | "message" | "log", ...}``."""
+
+
+class ManagerSettings(BaseModel):
+    """``config/manager.toml``. Read once when ``tgame`` starts."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+
+    host: str = "127.0.0.1"
+    """Address of the manager UI. Keep 127.0.0.1 unless you know you need LAN access."""
+    port: int = Field(default=8091, ge=0, le=65535)
+    autostart: bool = True
+    """Start all services when tgame starts. If false, use Start in the UI."""
+    history_size: int = Field(default=500, ge=10, le=100_000)
+    """Bus messages and log lines kept for pages that connect later."""
+
+
+def manager_section() -> ConfigSection:
+    return ConfigSection(
+        key="manager", title="Manager", model=ManagerSettings, applies="restart of tgame"
+    )
+
+
+class Manager:
+    def __init__(
+        self,
+        config_dir: Path,
+        settings: ManagerSettings,
+        *,
+        environ: Mapping[str, str] | None = None,
+        available: Mapping[str, FeatureDefinition[Any]] | None = None,
+    ) -> None:
+        self.settings = settings
+        self._config_dir = config_dir
+        self._environ = os.environ if environ is None else environ
+        self._available = discover_features() if available is None else available
+        self.editor = ConfigEditor(ConfigStore(config_dir, environ=self._environ), self._environ)
+        self.sections: dict[str, ConfigSection] = {
+            section.key: section
+            for section in [*config_sections(self._available), manager_section()]
+        }
+        self.system: System | None = None
+        self.config_error: str | None = None
+        self.config_changed = False
+        """Settings were saved after the current system was built."""
+        self._scenario: Update | None = None
+        self._prompts: dict[str, OperatorPromptRaised] = {}
+        self._history: deque[Update] = deque(maxlen=settings.history_size)
+        self._listeners: set[asyncio.Queue[Update]] = set()
+        self._observers: list[tuple[type[Message], Handler[Any]]] = []
+        self._lock = asyncio.Lock()
+
+    # --- building and running ----------------------------------------------
+
+    def build(self) -> System | None:
+        """Read the configuration and create a new system (not started)."""
+        self._scenario = None
+        self._prompts.clear()
+        try:
+            self.system = build_system(
+                self._config_dir, environ=self._environ, available=self._available
+            )
+        except ConfigError as error:
+            self.system = None
+            self.config_error = str(error)
+            logger.error("Configuration is invalid, nothing started:\n%s", error)
+        else:
+            self.config_error = None
+            self.config_changed = False
+            for message_type, handler in self._standard_observers() + self._observers:
+                self.system.bus.subscribe(message_type, handler)
+        self._publish_state()
+        return self.system
+
+    def check_config(self, config_dir: Path) -> None:
+        """Raise ConfigError if a system can't be built from ``config_dir``."""
+        build_system(config_dir, environ=self._environ, available=self._available)
+
+    async def start_system(self) -> None:
+        """Start every service. If none is running, re-read the configuration first."""
+        async with self._lock:
+            if self.system is None or not self._anything_running(self.system):
+                self.build()
+            if self.system is not None:
+                await self.system.supervisor.start_all()
+
+    async def stop_system(self) -> None:
+        async with self._lock:
+            if self.system is not None:
+                await self.system.supervisor.stop_all()
+
+    async def restart_system(self) -> None:
+        async with self._lock:
+            if self.system is not None:
+                await self.system.supervisor.stop_all()
+            system = self.build()
+            if system is not None:
+                await system.supervisor.start_all()
+
+    async def start_service(self, name: str) -> None:
+        async with self._lock:
+            await self._require_system().supervisor.start(name)
+
+    async def stop_service(self, name: str) -> None:
+        async with self._lock:
+            await self._require_system().supervisor.stop(name)
+
+    def observe[M: Message](self, message_type: type[M], handler: Handler[M]) -> None:
+        """Subscribe ``handler`` on the current system's bus and on every rebuilt one."""
+        self._observers.append((message_type, handler))
+        if self.system is not None:
+            self.system.bus.subscribe(message_type, handler)
+
+    def config_saved(self) -> None:
+        if self.system is not None:
+            self.config_changed = True
+        self._publish_state()
+
+    def _require_system(self) -> System:
+        if self.system is None:
+            raise NoSystemError(self.config_error or "The system is not built")
+        return self.system
+
+    @staticmethod
+    def _anything_running(system: System) -> bool:
+        return any(
+            system.supervisor.state(name) in ("running", "stopping")
+            for name in system.supervisor.names
+        )
+
+    # --- what the UI sees ----------------------------------------------------
+
+    def snapshot(self) -> Update:
+        services: list[Update] = []
+        if self.system is not None:
+            supervisor = self.system.supervisor
+            services = [
+                {"name": n, "state": supervisor.state(n), "error": supervisor.error(n)}
+                for n in supervisor.names
+            ]
+        return {
+            "type": "state",
+            "system": {
+                "built": self.system is not None,
+                "config_error": self.config_error,
+                "config_changed": self.config_changed,
+            },
+            "services": services,
+            "scenario": self._scenario,
+            "prompts": [prompt.model_dump(mode="json") for prompt in self._prompts.values()],
+        }
+
+    @property
+    def history(self) -> list[Update]:
+        return list(self._history)
+
+    def listen(self) -> asyncio.Queue[Update]:
+        """A queue receiving every update from now on. Call :meth:`unlisten` when done."""
+        queue: asyncio.Queue[Update] = asyncio.Queue(maxsize=1000)
+        self._listeners.add(queue)
+        return queue
+
+    def unlisten(self, queue: asyncio.Queue[Update]) -> None:
+        self._listeners.discard(queue)
+
+    def emit(self, update: Update, *, keep: bool = True) -> None:
+        """Send an update to every listener (and keep it for pages that connect later)."""
+        if keep:
+            self._history.append(update)
+        for queue in self._listeners:
+            if not queue.full():  # a page that stopped reading just misses updates
+                queue.put_nowait(update)
+
+    def _publish_state(self) -> None:
+        self.emit(self.snapshot(), keep=False)
+
+    def _standard_observers(self) -> list[tuple[type[Message], Handler[Any]]]:
+        return [
+            (Message, self._on_message),
+            (ServiceStateChanged, self._on_service_state),
+            (ScenarioChanged, self._on_scenario),
+            (OperatorPromptRaised, self._on_prompt_raised),
+            (OperatorPromptCleared, self._on_prompt_cleared),
+        ]
+
+    async def _on_message(self, message: Message) -> None:
+        self.emit(
+            {
+                "type": "message",
+                "kind": "command" if isinstance(message, Command) else "event",
+                "name": type(message).__name__,
+                "time": message.created_at.isoformat(),
+                "data": message.model_dump(mode="json", exclude={"message_id", "created_at"}),
+            }
+        )
+
+    async def _on_service_state(self, _: ServiceStateChanged) -> None:
+        self._publish_state()
+
+    async def _on_scenario(self, event: ScenarioChanged) -> None:
+        self._scenario = {"name": event.scenario, "actions": list(event.actions)}
+        self._publish_state()
+
+    async def _on_prompt_raised(self, event: OperatorPromptRaised) -> None:
+        self._prompts[event.key] = event
+        self._publish_state()
+
+    async def _on_prompt_cleared(self, event: OperatorPromptCleared) -> None:
+        if self._prompts.pop(event.key, None) is not None:
+            self._publish_state()
+
+
+class NoSystemError(RuntimeError):
+    """There is no built system, usually because the configuration is invalid."""
+
+
+class UiLogHandler(logging.Handler):
+    """Forwards log records to the manager UI. Safe to call from any thread."""
+
+    def __init__(self, manager: Manager, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__(logging.INFO)
+        self._manager = manager
+        self._loop = loop
+        self._loop_thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            update: Update = {
+                "type": "log",
+                "time": record.created,
+                "level": record.levelname,
+                "logger": record.name,
+                "text": record.getMessage(),
+            }
+            if record.exc_info and record.exc_info[1] is not None:
+                error = record.exc_info[1]
+                update["text"] += f"\n{type(error).__name__}: {error}"
+            if threading.get_ident() == self._loop_thread:
+                self._manager.emit(update)
+            else:
+                self._loop.call_soon_threadsafe(self._manager.emit, update)
+        except Exception:  # logging must never raise; the loop may be closed at exit
+            self.handleError(record)

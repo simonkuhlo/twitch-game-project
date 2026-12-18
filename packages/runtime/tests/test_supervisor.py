@@ -94,6 +94,7 @@ async def test_crash_is_reported_as_failed(bus: InMemoryBus):
 
     assert supervisor.state("crashing") == "failed"
     assert errors == ["RuntimeError: boom"]
+    assert supervisor.error("crashing") == "RuntimeError: boom"
 
 
 async def test_failed_service_can_be_restarted(bus: InMemoryBus):
@@ -106,6 +107,7 @@ async def test_failed_service_can_be_restarted(bus: InMemoryBus):
     await supervisor.start("crashing")
 
     assert supervisor.state("crashing") == "running"  # until the task runs again
+    assert supervisor.error("crashing") is None, "only failed services report an error"
 
 
 def test_duplicate_and_unknown_names(bus: InMemoryBus):

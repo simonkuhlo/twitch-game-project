@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tgame manager</title>
+  <link rel="stylesheet" href="/static/manager.css">
+  <script src="/static/form.js" defer></script>
+  <script src="/static/manager.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>tgame manager</h1>
+    <span id="system-status" class="pill">…</span>
+    <div class="buttons">
+      <button id="system-start">Start</button>
+      <button id="system-stop">Stop</button>
+      <button id="system-restart">Restart</button>
+    </div>
+    <span id="connection" class="connection" title="Connection to the manager">●</span>
+  </header>
+
+  <div id="banners"></div>
+
+  <main>
+    <aside>
+      <section>
+        <h2>Services</h2>
+        <table id="services"><tbody></tbody></table>
+        <p id="no-services" class="muted" hidden>No services: the system isn't built.</p>
+      </section>
+      <section>
+        <h2>Scenario</h2>
+        <div id="scenario" class="muted">unknown</div>
+      </section>
+    </aside>
+
+    <section class="panel">
+      <nav class="tabs">
+        <button data-tab="events" class="active">Events</button>
+        <button data-tab="log">Log</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+
+      <div id="tab-events" class="tab">
+        <div class="toolbar">
+          <input id="events-filter" type="search" placeholder="Filter by name or content">
+          <label><input id="events-pause" type="checkbox"> Pause</label>
+          <button id="events-clear">Clear</button>
+        </div>
+        <ol id="events" class="entries"></ol>
+      </div>
+
+      <div id="tab-log" class="tab" hidden>
+        <div class="toolbar">
+          <select id="log-level">
+            <option value="10">Debug and above</option>
+            <option value="20" selected>Info and above</option>
+            <option value="30">Warnings and errors</option>
+            <option value="40">Errors only</option>
+          </select>
+          <button id="log-clear">Clear</button>
+        </div>
+        <ol id="log" class="entries"></ol>
+      </div>
+
+      <div id="tab-settings" class="tab settings" hidden>
+        <ul id="sections"></ul>
+        <div id="section">
+          <p class="muted">Choose a section.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

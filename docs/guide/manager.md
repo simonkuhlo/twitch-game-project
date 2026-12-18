@@ -1,0 +1,88 @@
+# Manager UI
+
+The manager is a web page for operating the system: start and stop services, watch everything that happens, and edit the settings. It starts with `tgame`:
+
+```powershell
+uv run tgame
+```
+
+Then open **http://127.0.0.1:8091/**. (`tgame` alone is short for `tgame run`; `tgame dev` starts the manager too, plus the [dev console](cli.md#tgame-dev).)
+
+The manager keeps running while services are stopped, restarted or failing, so the page always works as long as `tgame` runs. If it can't start at all (the port is taken), `tgame` prints why and exits.
+
+## The header
+
+| Element | Meaning |
+|---------|---------|
+| Status | `running` (all services), `partly running`, `stopped`, `failed` (at least one service crashed), `stopping`, or `config error` (the configuration is invalid, nothing could be built) |
+| **Start** | Start every service that isn't running. If *no* service is running, the configuration files are read again first, so this also applies saved settings |
+| **Stop** | Stop all services, in reverse start order. Twitch rewards are disabled, as when quitting |
+| **Restart** | Stop everything, read the configuration again, start everything |
+| ● (right) | Green while the page is connected to the manager. The page reconnects on its own |
+
+Below the header, banners appear when something needs you:
+
+- **A service asks for something**, e.g. *Twitch login needed: confirm the code ABCD1234* with an **Open** link. Follow it; the banner disappears once the login is confirmed. See [Twitch → Log in](twitch.md#3-log-in-once).
+- **The configuration is invalid**: the error message, the same one `tgame check` prints. Fix it in *Settings* or in the files, then press **Start**.
+- **Settings were saved**: they apply after **Restart now**.
+
+## Services and scenario
+
+The left column lists every service with its state and a **Start**/**Stop** button. A failed service shows its error below its name; the full traceback is in the *Log* tab. Starting or stopping a single service keeps the configuration it was started with.
+
+| Service | What it is |
+|---------|------------|
+| `game` | Runs the features, decides the active scenario |
+| `overlay` | The overlay web page for OBS |
+| `obs` | Connection to OBS (only if enabled in `obs.toml`) |
+| `twitch` | Connection to Twitch (only if enabled) |
+
+Stopping `game` means no action runs; stopping `twitch` disables the rewards. Handy for a break without quitting.
+
+*Scenario* shows the active scenario and the actions it offers right now.
+
+## Events
+
+Every message on the bus, newest first: events (something happened, e.g. `ActionTriggered`, `SceneChanged`) and commands (something should happen, e.g. `PlayCue`, `SendChatMessage`). Click an entry to see all its data. The [message catalogue](../dev/architecture.md#message-catalogue) explains each one.
+
+- **Filter** matches the message name and its content, e.g. a viewer name.
+- **Pause** stops the list from moving while you read; entries are kept and shown when you unpause.
+- The page keeps the last 1000 entries. A newly opened page gets the last `history_size` messages and log lines from the manager.
+
+## Log
+
+The same log lines as in the terminal, filtered by level. Warnings are yellow, errors red. Debug lines only exist with `tgame -v`.
+
+## Settings
+
+One page per configuration file: `app`, `scenarios`, `overlay`, `obs`, `twitch`, one per installed feature (`features/<key>`), and `manager`. The form is generated from the settings models in the code, so new features and new settings show up here without changes to the manager. The help texts below the keys come from the code as well.
+
+The form shows the **effective** values: defaults, the config file, the local file and environment variables combined, as the system would use them.
+
+### What *Save* does
+
+1. Only the values you **changed** are written. Defaults you didn't touch stay out of the file.
+2. They are written to **`config/<section>.toml`** (e.g. `config/obs.toml`, `config/features/looter.toml`). Comments and formatting of everything else in the file are kept.
+3. Before anything is written, the new values are checked, first the page itself (with the error shown next to the field) and then the whole system, e.g. that the `fallback` scenario still exists. If either fails, the file stays unchanged.
+4. Changes **apply after a restart** of the system (banner **Restart now**, or **Restart** in the header). Changes to the `manager` page apply when `tgame` itself is restarted.
+
+### What the UI doesn't write
+
+- **Values from a local file or environment variable** are shown greyed out with *Set in obs.local.toml* (or the variable name). They would win over `config/<section>.toml` anyway, so change them where they are set.
+- **Secrets** (the OBS password) are never shown and never written by the UI. Put them in the `.local.toml` file by hand; see [Configuration](configuration.md#files). That also keeps them out of git.
+
+### Things to know
+
+- **Lists are saved as a whole.** Changing one item of the looter's item list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items.
+- **Clearing an optional value** (unticking *set*) removes the key from the file, so the default applies again. TOML has no "empty" value.
+- **Removing an entry that comes from the defaults** (e.g. a rarity the looter ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
+- If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident.
+- Overlay templates and images are not settings; they are read live, see [Overlay](overlay.md).
+
+## Security
+
+The manager can stop the system and write config files, so by default it only listens on `127.0.0.1` (this computer). It also refuses requests that other web pages in your browser might send to it. If you set `host = "0.0.0.0"` in `manager.toml` to open it from another computer, anyone on your network can operate it: only do that on a network you trust.
+
+## Settings of the manager itself
+
+`config/manager.toml`, read once when `tgame` starts; see [Configuration](configuration.md#managertoml).

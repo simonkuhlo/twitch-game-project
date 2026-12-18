@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -30,6 +31,9 @@ logger = logging.getLogger(__name__)
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 VALIDATE_INTERVAL_SECONDS = 3600
 UNAUTHORIZED = 401
+
+type LoginNeeded = Callable[[str, str], Awaitable[None]]
+"""Called with the verification URL and the user code when the streamer has to log in."""
 
 
 class TwitchAuthError(Exception):
@@ -82,7 +86,13 @@ class TokenStore:
 class TwitchAuth:
     """Owns the current token. Helix calls ask it for the token and to refresh it."""
 
-    def __init__(self, http: httpx2.AsyncClient, settings: TwitchSettings) -> None:
+    def __init__(
+        self,
+        http: httpx2.AsyncClient,
+        settings: TwitchSettings,
+        *,
+        on_login_needed: LoginNeeded | None = None,
+    ) -> None:
         if settings.client_id is None:
             raise ValueError("client_id is required")
         self.client_id = settings.client_id
@@ -91,6 +101,7 @@ class TwitchAuth:
         self._store = TokenStore(settings.token_file)
         self._token: Token | None = None
         self._refresh_lock = asyncio.Lock()
+        self._on_login_needed = on_login_needed
 
     @property
     def access_token(self) -> str:
@@ -183,6 +194,8 @@ class TwitchAuth:
             device["verification_uri"],
             device["user_code"],
         )
+        if self._on_login_needed is not None:
+            await self._on_login_needed(device["verification_uri"], device["user_code"])
 
         while True:
             await asyncio.sleep(interval)

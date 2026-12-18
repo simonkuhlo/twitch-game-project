@@ -66,7 +66,7 @@ and keeps retrying quietly. Once OBS is up, it connects and reports the current 
 | `Service obs failed` + `OBS rejected the password` | Wrong password. Copy it again from *Show Connect Info* |
 | Scene switches are logged, but no scenario changes | The scene name isn't listed in `scenarios.toml`, or is spelled differently there |
 
-After a password failure the OBS connection stays off until you restart the system. Retrying with a wrong password would just fail again.
+After a password failure the OBS connection stays off (the `obs` service shows *failed* in the [manager UI](manager.md)) until you start it again. Fix the password in `config/obs.local.toml` first, then **Restart** the system so it is read. Retrying with a wrong password would just fail again.
 
 ## Testing without OBS
 

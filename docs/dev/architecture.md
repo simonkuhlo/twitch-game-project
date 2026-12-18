@@ -22,7 +22,7 @@ services/manager ───────────┘  (+ imports the services a
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
 | `services/overlay` | `tg_overlay` | Web server for the OBS overlay |
-| `services/manager` | `tg_manager` | Composition root and the `tgame` command |
+| `services/manager` | `tg_manager` | Composition root, the `tgame` command and the manager web UI |
 | `features/<key>` | `tg_feature_<key>` | One feature each |
 
 Rules (also in [CLAUDE.md](../../CLAUDE.md)):
@@ -56,7 +56,11 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `looter.item_found`) with `data` |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
 | `SendChatMessage` | Command | features | Twitch gateway | Write to chat as the broadcaster, optionally as a reply to `reply_to_message_id` |
-| `ServiceStateChanged` | Event | supervisor | *(manager UI, M5)* | A service is now `running`, `stopping`, `stopped` or `failed` |
+| `ServiceStateChanged` | Event | supervisor | manager | A service is now `running`, `stopping`, `stopped` or `failed` (with `error`) |
+| `OperatorPromptRaised` | Event | Twitch gateway (device code login) | manager | A service needs the streamer to do something: `key` (e.g. `twitch.login`), `service`, `text`, optional `url`. Shown as a banner until cleared; raising the same `key` again replaces it |
+| `OperatorPromptCleared` | Event | Twitch gateway | manager | Prompt `key` is done (login confirmed, failed or the service stopped) |
+
+The manager additionally observes *every* message by subscribing to the `Message` base class, for its event log.
 
 The `...Requested` events exist because services start one after another: whoever starts later asks for the current state instead of relying on having seen the last change. This way the start order doesn't matter.
 
@@ -86,6 +90,7 @@ The `Supervisor` runs each service's `run()` as an **asyncio task**:
 | `start(name)` / `start_all()` | Create the task. State → `running`. No-op if already running |
 | `stop(name)` / `stop_all()` | Cancel the task and wait for its cleanup. State → `stopping` → `stopped`. `stop_all` goes in reverse order |
 | `state(name)` | `stopped`, `running`, `stopping` or `failed` |
+| `error(name)` | The error text while the state is `failed`, else `None` |
 
 Cancelling a task raises `CancelledError` at whatever the service is currently `await`ing, which is why cleanup goes in `finally`. If `run()` raises, the service becomes `failed`, and the error is logged and published in `ServiceStateChanged`. Other services are unaffected, and a failed service can be started again. If `run()` returns on its own, the service becomes `stopped`.
 
@@ -135,7 +140,7 @@ Added only if `twitch.toml` has `enabled = true` (which requires `client_id`). L
 `run()`:
 
 1. Subscribes to `ScenarioChanged`, `CompleteRedemption` and `SendChatMessage`.
-2. Signs in (may wait for the streamer to confirm the device code), then publishes `CurrentScenarioRequested`.
+2. Signs in, then publishes `CurrentScenarioRequested`. If a device code login is needed, `TwitchAuth` calls back with the URL and code, and the gateway publishes `OperatorPromptRaised(key="twitch.login")`; when sign-in ends (confirmed, failed or cancelled) it publishes `OperatorPromptCleared`.
 3. Runs the EventSub loop (reconnecting after `reconnect_seconds`, subscribing to `channel.channel_points_custom_reward_redemption.add` and `channel.chat.message` for the broadcaster on every new session; a rejected subscription is logged and the others stay, only if all are rejected does the session fail) next to the hourly validation. If either ends with an error, the service fails.
 4. On stop, disables all rewards it owns (best effort, 5 s limit).
 
@@ -170,21 +175,72 @@ Feature configuration (`tg_runtime.features`):
 3. `settings` is then validated with the feature's own `settings_model`.
 4. The result is a `LoadedFeature`.
 
+`FeatureDefinition.config_model()` builds (with Pydantic's `create_model`) a subclass of `FeatureConfig` whose `settings` field has the feature's settings model as its type. It describes a whole feature file in one model; the manager uses it for the settings form's JSON schema and for validating edits.
+
+Settings models set `use_attribute_docstrings=True`, so the docstring below a field becomes its `description` in the JSON schema, which the settings form shows as help text.
+
+### Manager (`tg_manager`)
+
+The manager is not a supervised service: it hosts the system and must outlive it.
+
+| Module | Role |
+|--------|------|
+| `system.py` | `build_system()` (see below) and `config_sections()`: the list of editable config files (`ConfigSection`: key, title, model, shipped defaults), ending with one per *installed* feature |
+| `manager.py` | `Manager`: holds the current `System`, builds it, starts and stops it, feeds the UI. `ManagerSettings` (`manager.toml`). `UiLogHandler` forwards log records to the UI |
+| `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file |
+| `web.py` | `create_app()` (FastAPI routes) and `WebServer` (uvicorn in the same event loop) |
+| `web/` | The page: `index.html`, `manager.css`, `manager.js` (state, event log, settings tab) and `form.js` (form from JSON schema) |
+| `cli.py` | The `tgame` command |
+
+**Rebuilding.** `Manager.build()` calls `build_system()` and keeps the result, or `None` plus the `ConfigError` text if the configuration is invalid. Each build has a **new bus**, so the manager re-subscribes its observers on every build (`Manager.observe()` lets others, like the dev console, do the same). `start_system()` rebuilds only when no service is running; `restart_system()` stops, rebuilds and starts. Starting a single service reuses the current build, because services take their settings in their constructor. An `asyncio.Lock` serializes these operations, so two clicks can't interleave a stop and a start.
+
+**What the UI receives.** One WebSocket (`/ws`) per page. On connect it gets `{"type": "history", "entries": [...]}` (the last `history_size` messages and log lines, a `deque`) and a `state` snapshot. Then live updates:
+
+| `type` | Sent when | Content |
+|--------|-----------|---------|
+| `state` | Build, `ServiceStateChanged`, `ScenarioChanged`, prompts, settings saved | `system` (`built`, `config_error`, `config_changed`), `services` (`name`, `state`, `error`), `scenario` (`name`, `actions`), `prompts` |
+| `message` | Any bus message | `kind` (`event`/`command`), `name` (class name), `time`, `data` (`model_dump(mode="json")` without id and timestamp) |
+| `log` | Any log record of level INFO or above (DEBUG with `-v`) | `time`, `level`, `logger`, `text` |
+
+Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` puts updates into all of them without waiting, and a page whose queue is full misses updates instead of slowing down the bus. The WebSocket handler waits for whichever comes first, a queued update or the page disconnecting (only reading notices a disconnect). `UiLogHandler` may be called from other threads (feature storage, stdin reader), so it hands records to the event loop with `call_soon_threadsafe`.
+
+**HTTP API.** `GET /api/state`; `POST /api/system/{start,stop,restart}`; `POST /api/services/{name}/{start,stop}`; `GET /api/config` (sections); `GET /api/config/{section}` (schema, effective value, overrides, secrets, version); `PUT /api/config/{section}` with `{"value", "version"}` → `200` with the changed paths and the new view, `422` with `errors: [{path, message}]`, or `409` if the file changed meanwhile.
+
+**Saving settings** (`ConfigEditor`):
+
+1. `view()` validates the merged layers with the section's model and dumps them as JSON (`SecretStr` comes out masked). It lists *overrides* (leaf paths set in the local file or by environment variables), *secrets* (paths of `SecretStr` fields) and a *version* (hash of the file and local file).
+2. `save()` compares the edited value with the current view (`diff()`: tables key by key, lists as a whole) and refuses changes to overridden or secret paths.
+3. It applies the changes to the file with **tomlkit**, a TOML library that keeps comments and formatting (the stdlib `tomllib` can only read). Setting `None` deletes a key. Lists and new tables are written in their minimal form (`model_dump(exclude_defaults=True)`), which is safe because lists replace lower layers entirely and a table is only written whole when its key is new.
+4. It validates the merged result with the section model (errors with their paths go back to the form), then copies the config folder to a temporary directory, writes the new file there and runs `build_system()` on it, which catches errors between sections.
+5. Only then it replaces the real file (write to a temporary file, then `replace`, so nothing ever reads half a file).
+
+**Protection.** The API changes files and stops services, and any web page open in the same browser could send requests to `127.0.0.1`. So: non-GET requests need an `X-Tgame` header (a cross-origin page can't add one without a CORS preflight, which the server never approves); the WebSocket refuses connections whose `Origin` isn't the manager's own host; and `TrustedHostMiddleware` rejects Host headers other than loopback names (against DNS rebinding), unless `host` is set to a non-loopback address.
+
 ## Startup sequence (`tgame run`)
 
-1. `tg_manager.build_system(config_dir)`:
-   1. Load `app.toml` (`AppSettings`: enabled features, `storage.data_dir`).
-   2. `discover_features()` finds all installed features through the `tgame.features` entry point group.
-   3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
-   4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
-   5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings) and `TwitchGateway` (with `twitch.toml` settings), in that order.
-2. Any `ConfigError` so far: print it, exit code 2.
-3. `asyncio.run(...)`: `supervisor.start_all()`, then wait forever (or run the dev console).
-4. Ctrl+C or `quit`: `supervisor.stop_all()`.
+1. Load `manager.toml` (`ManagerSettings`). Invalid: print the error, exit code 2.
+2. Create the `Manager`: discover the installed features and list the config sections.
+3. `asyncio.run(...)`:
+   1. Add the `UiLogHandler` to the root logger.
+   2. Bind the UI port and start uvicorn (`WebServer.running()`). Port taken: `OSError`, exit code 1.
+   3. `manager.start_system()` (or only `manager.build()` with `autostart = false`), which calls `build_system()` (below). A `ConfigError` is logged and shown in the UI; the manager keeps running.
+   4. Wait forever (or run the dev console).
+4. Ctrl+C or `quit`: `manager.stop_system()` (`supervisor.stop_all()`), then the UI server shuts down.
+
+`build_system(config_dir)`:
+
+1. Load `app.toml` (`AppSettings`: enabled features, `storage.data_dir`).
+2. Take the installed features: `discover_features()` finds them through the `tgame.features` entry point group (the manager does this once and passes them in).
+3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
+4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
+5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings) and `TwitchGateway` (with `twitch.toml` settings), in that order. Nothing is started: no port, connection or database is opened, which is why the settings editor can use it as a check.
+
+`tgame check` only runs `build_system()` and prints a summary (exit code 2 on a `ConfigError`).
 
 ## Testing
 
 - `uv run pytest` runs all tests under `packages/`, `services/` and `features/`. Each package keeps its tests in its own `tests/` folder.
 - Async tests are plain `async def test_...` functions (pytest-asyncio in auto mode).
 - `test_service.py` in the overlay starts the real uvicorn server, because FastAPI's `TestClient` bypasses uvicorn and would miss server-level problems.
+- `services/manager/tests/test_manager.py` does the same for the manager UI, using `httpx2` for HTTP and `websockets` as the page's WebSocket. `test_config_editor.py` saves into temporary config folders, including a round trip through every real section.
 - `services/manager/tests/test_docs.py` checks that the documentation covers all settings and features.

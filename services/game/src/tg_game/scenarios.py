@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 class ScenarioConfig(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     scenes: list[str] = []
     """Scene names (exact, case-sensitive) that activate this scenario."""
@@ -33,7 +33,7 @@ class ScenarioConfig(BaseModel):
 class ScenariosSettings(BaseModel):
     """``config/scenarios.toml``."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     fallback: str | None = None
     """Scenario used when the current scene belongs to no scenario, or no scene is known yet."""

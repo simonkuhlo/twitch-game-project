@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from tg_contracts import ChannelPointTrigger, ChatCommandTrigger
 from tg_game import ScenarioConfig, ScenariosSettings
+from tg_manager.manager import ManagerSettings
 from tg_manager.system import AppSettings, FeaturesSection, StorageSection
 from tg_obs_gateway import ObsSettings
 from tg_overlay import OverlaySettings
@@ -45,6 +46,7 @@ def fields(model: type[BaseModel]) -> list[str]:
         AppSettings,
         FeaturesSection,
         StorageSection,
+        ManagerSettings,
         OverlaySettings,
         ObsSettings,
         TwitchSettings,

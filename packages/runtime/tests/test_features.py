@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from tg_contracts import ChannelPointTrigger, PlayCue
 from tg_runtime import (
@@ -54,6 +54,16 @@ def test_defaults_are_loaded_and_validated(tmp_path: Path, config_dir: Path):
     assert loaded.settings == DemoSettings(greeting="hello")
     assert loaded.config.actions["wave"].triggers == (ChannelPointTrigger(title="Wave", cost=10),)
     assert loaded.config.cues["waved"].duration_ms == 4000
+
+
+def test_config_model_types_the_settings(tmp_path: Path):
+    model = make_feature(tmp_path).config_model()
+    schema = model.model_json_schema()
+
+    assert set(schema["properties"]) == {"settings", "actions", "cues"}
+    assert schema["$defs"]["DemoSettings"]["properties"]["greeting"]["default"] == "hi"
+    with pytest.raises(ValidationError):
+        model.model_validate({"settings": {"greeting": 5}})
 
 
 def test_config_file_overrides_defaults(tmp_path: Path, config_dir: Path):

@@ -2,7 +2,9 @@
 
 All configuration is in TOML files in the `config/` folder. TOML is an INI-like format: `key = value`, `[table]` headers, `"strings"`, numbers, `true`/`false`, `[lists]` and `{ inline = "tables" }`. See [toml.io](https://toml.io/en/v1.0.0) for the full syntax.
 
-Configuration is read **once at startup**. After editing, restart the system (`Ctrl+C`, then `tgame run` again). Run `tgame check` to validate without starting. Overlay templates and images are the exception: they are read live; see [Overlay](overlay.md).
+You can edit the files by hand or in the [manager UI](manager.md#settings), which writes the same files.
+
+Configuration is read **when the system starts**. After editing, press **Restart** in the manager UI (or quit `tgame` with `Ctrl+C` and start it again). Run `tgame check` to validate without starting. Overlay templates and images are the exception: they are read live; see [Overlay](overlay.md). `manager.toml` is read only when `tgame` itself starts.
 
 ## Files
 
@@ -13,6 +15,7 @@ Configuration is read **once at startup**. After editing, restart the system (`C
 | [`config/obs.toml`](#obstoml) | Connection to OBS |
 | [`config/twitch.toml`](#twitchtoml) | Connection to Twitch |
 | [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
+| [`config/manager.toml`](#managertoml) | The manager UI's address, and whether services start automatically |
 | [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
 
 Every file is optional; a missing file means "use the defaults".
@@ -54,7 +57,7 @@ Environment variables are meant for temporary overrides. Keep normal settings in
 
 ## Errors
 
-Invalid configuration stops startup with a message like:
+Invalid configuration stops the system from starting. `tgame check` prints the message and exits; `tgame run` and `tgame dev` keep the manager UI running and show it there, so you can fix it in the UI and press **Start**. The message looks like:
 
 ```
 Invalid configuration in config\overlay.toml (or overlay.local.toml, TGAME_OVERLAY__* variables):
@@ -187,6 +190,23 @@ assets_override_dir = "assets"
 | `host` | text | `"127.0.0.1"` | Network address the overlay server listens on. `127.0.0.1` means only this computer can reach it, which is what OBS on the same machine needs. Use `"0.0.0.0"` only if OBS runs on another computer |
 | `port` | number | `8090` | Port of the overlay page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
+
+## `manager.toml`
+
+```toml
+host = "127.0.0.1"
+port = 8091
+autostart = true
+```
+
+Read once when `tgame` starts; changes need a restart of `tgame` itself. If this file is invalid, `tgame` doesn't start at all, because without it there is no UI to show the error in.
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `host` | text | `"127.0.0.1"` | Network address of the [manager UI](manager.md). Keep `127.0.0.1` (only this computer); see [Manager → Security](manager.md#security) before changing it |
+| `port` | number | `8091` | Port of the manager UI: `http://<host>:<port>/` |
+| `autostart` | `true`/`false` | `true` | Start all services when `tgame` starts. With `false`, the manager starts with every service stopped; press **Start** in the UI |
+| `history_size` | number 10–100000 | `500` | How many bus messages and log lines the manager keeps for pages that are opened later |
 
 ## Feature files
 

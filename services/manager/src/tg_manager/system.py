@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from tg_game import GameHost, ScenariosSettings, ScenarioTable
+from tg_manager.config_editor import ConfigSection
 from tg_obs_gateway import ObsGateway, ObsSettings
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
@@ -24,19 +25,21 @@ from tg_runtime import (
     discover_features,
     load_features,
 )
+from tg_runtime.settings import read_toml
 from tg_twitch_gateway import TwitchGateway, TwitchSettings
 
 logger = logging.getLogger(__name__)
 
 
 class FeaturesSection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     enabled: list[str] = []
+    """Installed features to activate, in this order."""
 
 
 class StorageSection(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     data_dir: Path = Path("data")
     """Feature databases go here (``<data_dir>/<feature>.sqlite3``). Relative to the cwd."""
@@ -45,10 +48,30 @@ class StorageSection(BaseModel):
 class AppSettings(BaseModel):
     """``config/app.toml``."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     features: FeaturesSection = FeaturesSection()
     storage: StorageSection = StorageSection()
+
+
+def config_sections(available: Mapping[str, FeatureDefinition[Any]]) -> list[ConfigSection]:
+    """Every configuration file :func:`build_system` reads, for the settings UI."""
+    return [
+        ConfigSection(key="app", title="App", model=AppSettings),
+        ConfigSection(key="scenarios", title="Scenarios", model=ScenariosSettings),
+        ConfigSection(key="overlay", title="Overlay", model=OverlaySettings),
+        ConfigSection(key="obs", title="OBS", model=ObsSettings),
+        ConfigSection(key="twitch", title="Twitch", model=TwitchSettings),
+        *(
+            ConfigSection(
+                key=f"features/{key}",
+                title=f"Feature: {key}",
+                model=feature.config_model(),
+                defaults=read_toml(feature.defaults_path),
+            )
+            for key, feature in sorted(available.items())
+        ),
+    ]
 
 
 @dataclass(frozen=True)

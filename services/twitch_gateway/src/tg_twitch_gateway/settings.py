@@ -15,7 +15,7 @@ SCOPES = (
 
 
 class TwitchSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     enabled: bool = False
     client_id: str | None = None
