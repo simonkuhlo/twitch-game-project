@@ -1,0 +1,19 @@
+[project]
+name = "tg-manager"
+version = "0.1.0"
+description = "Composition root: builds the system from config, starts and stops it"
+requires-python = ">=3.14"
+dependencies = ["tg-contracts", "tg-runtime", "tg-game", "tg-overlay"]
+
+[project.scripts]
+tgame = "tg_manager.cli:main"
+
+[tool.uv.sources]
+tg-contracts = { workspace = true }
+tg-runtime = { workspace = true }
+tg-game = { workspace = true }
+tg-overlay = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"

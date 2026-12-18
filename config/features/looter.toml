@@ -1,0 +1,14 @@
+# Looter feature. Everything here overrides the feature's shipped defaults.toml
+# (features/looter/src/tg_feature_looter/defaults.toml); remove a line to use the default.
+
+[settings]
+placeholder_item = "Mysterious Pebble"
+
+[actions.open_chest]
+triggers = [
+  { kind = "channel_points", title = "Open chest", cost = 500, prompt = "Open a chest and find a random item!" },
+]
+
+[cues.item_found]
+template = "cues/item_found.html"
+duration_ms = 5000

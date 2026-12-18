@@ -1,0 +1,14 @@
+# Defaults shipped with the looter feature.
+# Override any of these in config/features/looter.toml (or TGAME_FEATURES__LOOTER__* variables).
+
+[settings]
+placeholder_item = "Mysterious Pebble"
+
+[actions.open_chest]
+triggers = [
+  { kind = "channel_points", title = "Open chest", cost = 500, prompt = "Open a chest and find a random item!" },
+]
+
+[cues.item_found]
+template = "cues/item_found.html"  # relative to this feature's assets/ folder
+duration_ms = 5000

@@ -1,0 +1,199 @@
+"""The feature API: how a feature package plugs into the system.
+
+A feature package exposes one :class:`FeatureDefinition` and announces it through the
+``tgame.features`` entry point group in its ``pyproject.toml``::
+
+    [project.entry-points."tgame.features"]
+    looter = "tg_feature_looter:feature"
+
+Every feature has one config file, ``config/features/<key>.toml``, layered on top of the
+``defaults.toml`` shipped in the feature package. Its structure is the same for all features::
+
+    [settings]            # feature-specific, validated by the feature's settings model
+    [actions.<name>]      # which triggers start the action (generic, see ActionConfig)
+    [cues.<name>]         # overlay template and timing (generic, see CueConfig)
+"""
+
+import logging
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
+from importlib.metadata import entry_points
+from pathlib import Path
+from typing import Any, cast
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
+from tg_runtime.bus import EventBus, Handler, Subscription
+from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
+
+logger = logging.getLogger(__name__)
+
+ENTRY_POINT_GROUP = "tgame.features"
+
+type ActionHandler = Callable[[ActionTriggered], Awaitable[None]]
+
+
+# --- Generic per-feature configuration -----------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ActionConfig(_Strict):
+    enabled: bool = True
+    triggers: tuple[TriggerSpec, ...] = ()
+
+
+class CueConfig(_Strict):
+    template: str
+    """Path of the HTML template, relative to the feature's ``assets/`` folder."""
+    duration_ms: int = Field(default=4000, ge=0)
+
+
+class FeatureConfig(_Strict):
+    settings: dict[str, Any] = {}
+    actions: dict[str, ActionConfig] = {}
+    cues: dict[str, CueConfig] = {}
+
+
+# --- Definition and loaded state -----------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class FeatureDefinition[S: BaseModel]:
+    """What a feature package exports. Pure description, no side effects."""
+
+    key: str
+    """Short unique name, also the prefix of all its action and cue keys."""
+    root: Path
+    """The feature package directory; ``defaults.toml`` and ``assets/`` live here."""
+    settings_model: type[S]
+    setup: Callable[[FeatureContext[S]], None]
+    """Called once when the game host starts: register action handlers here."""
+
+    @property
+    def defaults_path(self) -> Path:
+        return self.root / "defaults.toml"
+
+    def load(self, store: ConfigStore) -> LoadedFeature[S]:
+        """Merge defaults and config, then validate the generic part and the settings."""
+        section = f"features/{self.key}"
+        source = store.describe(section)
+        raw = store.raw(section, defaults=read_toml(self.defaults_path))
+        config = validate(FeatureConfig, raw, source=source)
+        settings = validate(self.settings_model, config.settings, source=f"[settings] of {source}")
+        return LoadedFeature(definition=self, settings=settings, config=config)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoadedFeature[S: BaseModel]:
+    definition: FeatureDefinition[S]
+    settings: S
+    config: FeatureConfig
+
+    @property
+    def key(self) -> str:
+        return self.definition.key
+
+    @property
+    def assets_dir(self) -> Path:
+        return self.definition.root / "assets"
+
+    def qualify(self, name: str) -> str:
+        """``open_chest`` → ``looter.open_chest``."""
+        return f"{self.key}.{name}"
+
+
+# --- What a feature sees -------------------------------------------------
+
+
+class FeatureContext[S: BaseModel]:
+    """Passed to ``FeatureDefinition.setup``. Everything a feature may use."""
+
+    def __init__(self, feature: LoadedFeature[S], bus: EventBus) -> None:
+        self._feature = feature
+        self._bus = bus
+        self._handlers: dict[str, ActionHandler] = {}
+        self._subscriptions: list[Subscription] = []
+
+    @property
+    def key(self) -> str:
+        return self._feature.key
+
+    @property
+    def settings(self) -> S:
+        return self._feature.settings
+
+    @property
+    def handlers(self) -> Mapping[str, ActionHandler]:
+        """Registered handlers by fully qualified action key."""
+        return self._handlers
+
+    def action(self, name: str, handler: ActionHandler) -> None:
+        """Register the handler for action ``name``. Its triggers come from config."""
+        if name not in self._feature.config.actions:
+            raise ConfigError(
+                f"Feature {self.key!r} registers action {name!r}, but it has no "
+                f"[actions.{name}] entry in its defaults.toml or config"
+            )
+        self._handlers[self._feature.qualify(name)] = handler
+
+    async def play_cue(self, name: str, /, **data: JsonValue) -> None:
+        """Ask the overlay to play one of this feature's cues."""
+        if name not in self._feature.config.cues:
+            raise ConfigError(f"Feature {self.key!r} has no cue {name!r} configured")
+        await self._bus.publish(PlayCue(cue=self._feature.qualify(name), data=data))
+
+    async def publish(self, message: Message) -> None:
+        await self._bus.publish(message)
+
+    def subscribe[M: Message](self, message_type: type[M], handler: Handler[M]) -> None:
+        """Like ``EventBus.subscribe``, but cancelled automatically when the host stops."""
+        self._subscriptions.append(self._bus.subscribe(message_type, handler))
+
+    def close(self) -> None:
+        """Called by the host on shutdown. Features don't call this."""
+        for subscription in self._subscriptions:
+            subscription.cancel()
+        self._subscriptions.clear()
+
+
+# --- Discovery -----------------------------------------------------------
+
+
+def discover_features() -> dict[str, FeatureDefinition[Any]]:
+    """All feature definitions installed in the environment, by key."""
+    found: dict[str, FeatureDefinition[Any]] = {}
+    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+        definition: object = entry_point.load()
+        if not isinstance(definition, FeatureDefinition):
+            raise TypeError(f"Entry point {entry_point.value} is not a FeatureDefinition")
+        # The settings type of a discovered feature is only known to the feature itself.
+        feature = cast(FeatureDefinition[Any], definition)
+        if feature.key != entry_point.name:
+            raise ValueError(
+                f"Entry point name {entry_point.name!r} differs from feature key {feature.key!r}"
+            )
+        found[feature.key] = feature
+    return found
+
+
+def load_features(
+    store: ConfigStore,
+    enabled: Iterable[str],
+    available: Mapping[str, FeatureDefinition[Any]],
+) -> list[LoadedFeature[Any]]:
+    """Load and validate the enabled features, in the order given."""
+    loaded: list[LoadedFeature[Any]] = []
+    for key in enabled:
+        definition = available.get(key)
+        if definition is None:
+            raise ConfigError(
+                f"Feature {key!r} is enabled but not installed. "
+                f"Installed features: {', '.join(sorted(available)) or 'none'}"
+            )
+        loaded.append(definition.load(store))
+        logger.info("Loaded feature %s", key)
+    return loaded
