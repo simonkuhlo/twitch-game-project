@@ -17,6 +17,7 @@ uv run pytest           # tests
 uv run ruff check .     # lint
 uv run ruff format .    # format
 uv run pyright          # strict type checking
+uv run lint-imports     # architecture rules: who may import whom
 
 uv run tgame check      # validate config/, list features and actions
 uv run tgame            # start the manager UI, which runs everything, until Ctrl+C

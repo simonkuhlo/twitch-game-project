@@ -1,6 +1,6 @@
 # Writing a feature
 
-A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except two registration lines in the root `pyproject.toml` and enabling it in `config/app.toml`.
+A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except registering it in the root `pyproject.toml` (installation and import rules) and enabling it in `config/app.toml`.
 
 The [looter](../../features/looter/) is the reference example; copy it as a starting point.
 
@@ -130,7 +130,11 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
 
-Handlers are `async` functions. If one raises, the error is logged and the system continues.
+Handlers are `async` functions. If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
+
+**Logging:** use `logging.getLogger(__name__)`. Lines logged while an action handler runs automatically carry `service=game`, `action`, `viewer` and `redemption` as fields, so you don't need to repeat them in the message. To add your own, `logger.info("Rolled %s", item, extra=log_fields(rarity=rarity))` (`from tg_runtime import log_fields`). See [Architecture → Logging](architecture.md#logging).
+
+**Redemptions are delivered once.** The Twitch gateway makes sure the same redemption never triggers your handler twice, also across restarts, so handlers don't need their own duplicate check.
 
 If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; publish `SendChatMessage(text=..., reply_to_message_id=event.chat_message_id)` to answer in a thread.
 
@@ -172,10 +176,11 @@ If a feature needs something the context doesn't offer, extend the generic API i
 ## 6. Register, install, enable
 
 1. Root `pyproject.toml`: add `"tg-feature-duel"` to `dependencies` and `tg-feature-duel = { workspace = true }` to `[tool.uv.sources]`.
-2. `uv sync`
-3. `config/app.toml`: add `"duel"` to `features.enabled`.
-4. `uv run tgame check` should list the feature and its actions.
-5. `uv run tgame dev`, then `challenge SomeViewer`. The manager UI (http://127.0.0.1:8091/) shows the action and the cue in its *Events* tab, and the feature's settings under *Settings*.
+2. Same file, `[tool.importlinter]`: add `"tg_feature_duel"` to `root_packages`, to `source_modules` of the *forbidden* contract and to `modules` of the *independence* contract. Then `uv run lint-imports` checks that the feature imports only `tg_runtime` and `tg_contracts`. `test_boundaries.py` fails if you forget one.
+3. `uv sync`
+4. `config/app.toml`: add `"duel"` to `features.enabled`.
+5. `uv run tgame check` should list the feature and its actions.
+6. `uv run tgame dev`, then `challenge SomeViewer`. The manager UI (http://127.0.0.1:8091/) shows the action and the cue in its *Events* tab, and the feature's settings under *Settings*.
 
 ## 7. Document and test
 
@@ -187,4 +192,4 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## Removing a feature
 
-Remove it from `config/app.toml` to disable it. To uninstall it, also remove its two lines from the root `pyproject.toml`, its row in `docs/README.md`, and its folder, then run `uv sync`.
+Remove it from `config/app.toml` to disable it. To uninstall it, also remove its lines from the root `pyproject.toml` (dependency, source and the three `[tool.importlinter]` entries), its row in `docs/README.md`, and its folder, then run `uv sync`.

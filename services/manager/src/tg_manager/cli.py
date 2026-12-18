@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage, Viewer
+from tg_manager import logs
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.system import System, build_system
 from tg_manager.web import WebServer
@@ -39,11 +40,7 @@ def main() -> None:
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
-    )
+    logs.setup_console(verbose=args.verbose)
     try:
         if args.command == "check":
             _print_summary(build_system(args.config))
@@ -54,6 +51,7 @@ def main() -> None:
     except ConfigError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
+    logs.apply_settings(settings.log, verbose=args.verbose)
 
     manager = Manager(args.config, settings)
     try:

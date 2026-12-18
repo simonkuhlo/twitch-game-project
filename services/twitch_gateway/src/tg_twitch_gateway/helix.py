@@ -59,6 +59,24 @@ class SentMessage(BaseModel):
 type RedemptionStatus = Literal["FULFILLED", "CANCELED"]
 
 
+class RedeemedReward(BaseModel):
+    id: str
+
+
+class Redemption(BaseModel):
+    """A redemption as Helix lists it (only the fields we use)."""
+
+    id: str
+    user_id: str
+    user_login: str
+    user_name: str
+    user_input: str = ""
+    status: str
+    """``UNFULFILLED``, ``FULFILLED`` or ``CANCELED``."""
+    redeemed_at: str
+    reward: RedeemedReward
+
+
 class Helix:
     def __init__(self, http: httpx2.AsyncClient, auth: TwitchAuth, api_url: str) -> None:
         self._http = http
@@ -134,6 +152,30 @@ class Helix:
             params={"broadcaster_id": broadcaster_id, "reward_id": reward_id, "id": redemption_id},
             json={"status": status},
         )
+
+    async def get_unfulfilled_redemptions(
+        self, broadcaster_id: str, reward_id: str
+    ) -> list[Redemption]:
+        """Redemptions of one of our rewards still waiting in the queue, oldest first."""
+        found: list[Redemption] = []
+        cursor: str | None = None
+        while True:
+            params = {
+                "broadcaster_id": broadcaster_id,
+                "reward_id": reward_id,
+                "status": "UNFULFILLED",
+                "sort": "OLDEST",
+                "first": "50",
+            }
+            if cursor:
+                params["after"] = cursor
+            body = await self.request(
+                "GET", "/channel_points/custom_rewards/redemptions", params=params
+            )
+            found.extend(Redemption.model_validate(item) for item in body["data"])
+            cursor = body.get("pagination", {}).get("cursor")
+            if not cursor or not body["data"]:
+                return found
 
     # --- Chat ------------------------------------------------------------------
 

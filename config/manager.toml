@@ -5,3 +5,9 @@ port = 8091
 
 # Start all services when tgame starts. false: start them from the UI.
 autostart = true
+
+# Log lines go to the terminal and, as JSON (one object per line), to a rotating file.
+# All settings: docs/guide/configuration.md#managertoml
+[log]
+level = "INFO"
+file = "data/logs/tgame.jsonl"

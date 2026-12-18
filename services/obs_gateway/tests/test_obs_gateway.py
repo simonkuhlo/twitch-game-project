@@ -10,7 +10,7 @@ import pytest
 from pydantic import SecretStr
 from websockets.asyncio.server import ServerConnection, serve
 
-from tg_contracts import CurrentSceneRequested, SceneChanged
+from tg_contracts import ConnectionStateChanged, CurrentSceneRequested, SceneChanged
 from tg_obs_gateway import ObsGateway, ObsSettings
 from tg_obs_gateway.protocol import AUTHENTICATION_FAILED, auth_response
 from tg_runtime import InMemoryBus, Supervisor
@@ -78,6 +78,7 @@ async def running(
             port=port,
             password=SecretStr(password) if password else None,
             reconnect_seconds=0.1,
+            reconnect_max_seconds=0.2,
         )
         gateway = ObsGateway(bus, settings)
         supervisor = Supervisor(bus)
@@ -135,7 +136,14 @@ async def test_retries_until_obs_is_reachable():
         port = server.sockets[0].getsockname()[1]
     # The server is closed now: the port is (very likely) free and refuses connections.
     bus = InMemoryBus()
-    gateway = ObsGateway(bus, ObsSettings(port=port, reconnect_seconds=0.1))
+    states: list[ConnectionStateChanged] = []
+
+    async def record(event: ConnectionStateChanged) -> None:
+        states.append(event)
+
+    bus.subscribe(ConnectionStateChanged, record)
+    settings = ObsSettings(port=port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
+    gateway = ObsGateway(bus, settings)
     supervisor = Supervisor(bus)
     supervisor.add(gateway)
     await supervisor.start_all()
@@ -147,6 +155,50 @@ async def test_retries_until_obs_is_reachable():
             await asyncio.wait_for(gateway.connected.wait(), timeout=2)
     finally:
         await supervisor.stop_all()
+
+    # (How many attempts fail first depends on the OS: Windows takes ~2 s to refuse one.)
+    first_success = next(i for i, s in enumerate(states) if s.state == "connected")
+    failures, success = states[:first_success], states[first_success]
+    assert all(f.state == "disconnected" and f.retry_in_seconds is not None for f in failures)
+    assert success.service == "obs"
+    assert success.target == f"OBS at ws://127.0.0.1:{port}"
+
+
+async def test_reconnects_when_obs_restarts():
+    obs = FakeObs(scene="Lobby")
+    async with serve(obs.handle, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        bus = InMemoryBus()
+        scenes: list[str] = []
+        states: list[str] = []
+
+        async def record_scene(event: SceneChanged) -> None:
+            scenes.append(event.scene)
+
+        async def record_state(event: ConnectionStateChanged) -> None:
+            states.append(event.state)
+
+        bus.subscribe(SceneChanged, record_scene)
+        bus.subscribe(ConnectionStateChanged, record_state)
+        settings = ObsSettings(port=port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
+        gateway = ObsGateway(bus, settings)
+        supervisor = Supervisor(bus)
+        supervisor.add(gateway)
+        await supervisor.start_all()
+        await until(lambda: scenes == ["Lobby"])
+
+    # OBS quit (the server closed its connections); it comes back with another scene.
+    await until(lambda: not gateway.connected.is_set())
+    obs.scene = "Game"
+    try:
+        async with serve(obs.handle, "127.0.0.1", port):
+            await until(lambda: scenes == ["Lobby", "Game"])
+    finally:
+        await supervisor.stop_all()
+
+    assert supervisor.state("obs") == "stopped"  # never failed
+    assert states[:2] == ["connected", "disconnected"]
+    assert "connected" in states[2:]
 
 
 def test_password_is_hidden_in_repr():

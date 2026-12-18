@@ -12,6 +12,7 @@ import websockets
 from websockets.exceptions import InvalidStatus
 
 from tg_contracts import (
+    ConnectionStateChanged,
     Event,
     OperatorPromptCleared,
     OperatorPromptRaised,
@@ -132,6 +133,34 @@ async def test_operator_prompts_are_shown_until_cleared(manager: Manager):
 
     await bus.publish(OperatorPromptCleared(key="x.login"))
     assert manager.snapshot()["prompts"] == []
+
+
+async def test_connection_states_are_shown_while_the_service_runs(manager: Manager):
+    await manager.start_system()
+    assert manager.system is not None
+    await manager.system.bus.publish(
+        ConnectionStateChanged(
+            service="overlay",
+            target="Somewhere",
+            state="disconnected",
+            detail="refused",
+            retry_in_seconds=2,
+        )
+    )
+
+    def connections() -> dict[str, list[dict[str, Any]]]:
+        return {s["name"]: s["connections"] for s in manager.snapshot()["services"]}
+
+    [connection] = connections()["overlay"]
+    assert (connection["target"], connection["state"], connection["detail"]) == (
+        "Somewhere",
+        "disconnected",
+        "refused",
+    )
+    assert connection["retry_in_seconds"] == 2
+
+    await manager.stop_service("overlay")
+    assert connections()["overlay"] == []
 
 
 # --- web ----------------------------------------------------------------------------

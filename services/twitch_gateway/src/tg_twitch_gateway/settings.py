@@ -1,7 +1,7 @@
 """``config/twitch.toml``."""
 
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,7 +23,18 @@ class TwitchSettings(BaseModel):
     command_prefix: str = Field(default="!", min_length=1, max_length=5)
     token_file: Path = Path("data/twitch-token.json")
     """Where the login is stored. Relative paths are relative to the current directory."""
-    reconnect_seconds: float = Field(default=5.0, ge=0.1)
+    state_file: Path = Path("data/twitch.sqlite3")
+    """Remembers handled redemptions and this app's rewards across restarts."""
+    pending_redemptions: Literal["process", "refund", "ignore"] = "process"
+    """What to do with redemptions of our rewards found waiting in Twitch's queue that this
+    system never received (redeemed while it was down or disconnected): ``process`` them like
+    new ones, ``refund`` them, or ``ignore`` them (they stay in the queue)."""
+    redemption_history_days: int = Field(default=30, ge=1)
+    """How long finished redemptions are remembered."""
+    reconnect_seconds: float = Field(default=2.0, ge=0.1)
+    """Wait before the first reconnect attempt; doubles after each failed one."""
+    reconnect_max_seconds: float = Field(default=60.0, ge=0.1)
+    """Longest wait between reconnect attempts."""
 
     # Endpoints. Only changed for testing, e.g. against the Twitch CLI mock server.
     auth_url: str = "https://id.twitch.tv/oauth2"

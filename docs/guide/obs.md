@@ -49,19 +49,19 @@ The scene that counts is the **program** scene, the one that is live. In Studio 
 
 ## OBS not running?
 
-OBS and the game can be started in any order. While OBS isn't reachable, the gateway logs once:
+OBS and the game can be started in any order, and OBS can be closed and reopened while the game runs. While OBS isn't reachable, the gateway logs once:
 
 ```
-WARNING tg_obs_gateway.service: OBS not reachable at ws://127.0.0.1:4455 (...); retrying every 5s
+WARNING tg_runtime.reconnect: Can't connect to OBS at ws://127.0.0.1:4455 (...); retrying with backoff up to 30s  service=obs target="OBS at ws://127.0.0.1:4455"
 ```
 
-and keeps retrying quietly. Once OBS is up, it connects and reports the current scene. Until then the `fallback` scenario applies, if you configured one.
+(`Lost connection to OBS ...` if it was connected before) and keeps retrying quietly: first after `reconnect_seconds`, then twice as long each time, up to `reconnect_max_seconds`. The [manager UI](manager.md#services-and-scenario) shows the connection under the `obs` service, with the time of the next attempt. Once OBS is up, the gateway connects, logs `Reconnected to OBS ... after 42s`, and reports the current scene. Until then the `fallback` scenario applies, if you configured one.
 
 ## Problems
 
 | Log message | Cause and fix |
 |-------------|---------------|
-| `OBS not reachable ...` (keeps happening while OBS is open) | WebSocket server not enabled, or wrong `host`/`port` |
+| `Can't connect to OBS ...` (while OBS is open) | WebSocket server not enabled, or wrong `host`/`port` |
 | `Service obs failed` + `OBS requires a password` | Authentication is on in OBS: add `password` to `config/obs.local.toml` |
 | `Service obs failed` + `OBS rejected the password` | Wrong password. Copy it again from *Show Connect Info* |
 | Scene switches are logged, but no scenario changes | The scene name isn't listed in `scenarios.toml`, or is spelled differently there |

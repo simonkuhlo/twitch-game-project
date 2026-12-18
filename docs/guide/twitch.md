@@ -64,7 +64,29 @@ The app asks for these permissions:
 - Rewards are matched to triggers by **title**, ignoring capitalization. If you change a reward's cost or prompt in the config, the existing reward is updated on the next scenario change or restart. If you change its title, a new reward is created and the old one stays disabled. Delete it in the Twitch dashboard if you don't need it anymore.
 - Change rewards **only in the config**, not in the Twitch dashboard. The gateway overwrites dashboard changes with the config values.
 - When the system stops, all of its rewards are disabled, so nobody can redeem them while the game isn't running.
-- Redemptions wait in your reward queue until the action marks them fulfilled or canceled. If the game crashes in between, you can refund them by hand in the Twitch reward queue.
+- Redemptions wait in your reward queue until the action marks them fulfilled or canceled (refunded). If an action fails with an error, the redemption is refunded.
+
+## Redemptions are handled exactly once
+
+Twitch may deliver the same redemption twice, it doesn't resend what happened while the game was disconnected, and the game can crash at any moment. So the gateway writes down every redemption in `data/twitch.sqlite3` (setting `state_file`) before handing it to the game, and after it knows the outcome:
+
+- **A redemption is never triggered twice**, also not after a restart. A second delivery is ignored.
+- **An outcome that couldn't be sent** (network down) is kept and sent after the next reconnect or start.
+- **After every connect** (start, reconnect) the gateway looks at the reward queue. Redemptions of the game's rewards waiting there that it never received (redeemed while it was down or disconnected) are handled as `pending_redemptions` says:
+
+| `pending_redemptions` | What happens |
+|-----------------------|--------------|
+| `"process"` (default) | Handled like new redemptions, in the scenario that is active now. If their action isn't available in it, they are refunded |
+| `"refund"` | Refunded: the viewers get their points back |
+| `"ignore"` | Left in the queue for you to fulfil or refund by hand in the Twitch dashboard. Logged once |
+
+- A redemption the game received but never finished (the game crashed *during* the action) is **not** run again, since part of it may have happened already. It stays in the queue; fulfil or refund it by hand.
+
+Missed **chat commands** are not caught up: chat is live, a reply minutes later would only confuse.
+
+## Connection problems
+
+The gateway survives network outages and Twitch hiccups without a restart. It reconnects with backoff (first after `reconnect_seconds`, doubling up to `reconnect_max_seconds`), subscribes again, re-syncs the rewards and catches up on redemptions as described above. This also applies when Twitch can't be reached at start: the service keeps trying instead of failing. The [manager UI](manager.md#services-and-scenario) shows the connection under the `twitch` service.
 
 ## Testing without the real channel: Twitch CLI
 
@@ -107,8 +129,11 @@ Remove the two `eventsub_*` lines again to go back to the real channel.
 | `Can't read channel point rewards (403 ...)` | Channel points need an Affiliate or Partner channel |
 | `... wasn't created by this app` | A reward with the same title already exists, created by hand or by another app. Rename or delete it, or change the `title` in the config |
 | `Can't subscribe to <type>, ... won't work` | Twitch (or the mock server) rejected one event type. The rest keeps working. On the real channel, a missing permission is the usual cause: delete `data/twitch-token.json` and log in again |
-| `EventSub connection lost ...; reconnecting` | Network problem. The gateway retries every `reconnect_seconds` and subscribes again |
-| `Unknown redemption ...` | The game restarted between redemption and fulfilment. Refund the redemption by hand in the Twitch reward queue |
+| `Lost connection to Twitch ...` / `Can't connect to Twitch ...` | Network problem. The gateway retries with backoff; see [Connection problems](#connection-problems) |
+| `Found redemption ... in the queue: ...` | A redemption that was missed while the game was away; handled as `pending_redemptions` says |
+| `Can't reach Twitch ...; ... is sent later` | The outcome of a redemption couldn't be sent; it is sent after the next reconnect |
+| `Unknown redemption ...` | A completion for a redemption the gateway never saw (or forgot after `redemption_history_days`). Nothing to do |
+| `Could not mark redemption ...` | Twitch refused the outcome, usually because the redemption was already fulfilled or refunded by hand |
 
 ## Turning it off
 

@@ -2,7 +2,9 @@
 enabled = true
 host = "127.0.0.1"
 port = 4455
-reconnect_seconds = 5
+# If OBS isn't reachable: retry after 2 s, then wait twice as long each time, up to 30 s.
+reconnect_seconds = 2
+reconnect_max_seconds = 30
 
 # Don't put the password here: create config/obs.local.toml (git-ignored) with
 #   password = "..."

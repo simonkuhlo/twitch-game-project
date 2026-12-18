@@ -55,6 +55,8 @@ def make_feature(tmp_path: Path, register: bool = True) -> LoadedFeature[NoSetti
             raise AssertionError("disabled actions must not run")
 
         async def dance(event: ActionTriggered) -> None:
+            if event.user_input == "trip":
+                raise RuntimeError("tripped")
             await ctx.play_cue("waved", viewer="dancer")
 
         if register:
@@ -77,12 +79,15 @@ LOBBY_AND_STAGE = ScenariosSettings(
 EVERYTHING = ScenariosSettings(fallback="all", scenarios={"all": ScenarioConfig(actions=["*"])})
 
 
-def trigger(action: str, redemption_id: str | None = None) -> ActionTriggered:
+def trigger(
+    action: str, redemption_id: str | None = None, user_input: str | None = None
+) -> ActionTriggered:
     return ActionTriggered(
         action=action,
         viewer=Viewer(id="1", login="alice", display_name="Alice"),
         source="dev",
         redemption_id=redemption_id,
+        user_input=user_input,
     )
 
 
@@ -175,6 +180,17 @@ async def test_actions_outside_the_scenario_are_ignored_and_refunded(tmp_path: P
     assert recorder.of(PlayCue) == []
     [refund] = recorder.of(CompleteRedemption)
     assert (refund.redemption_id, refund.outcome) == ("r-1", "canceled")
+
+
+async def test_failing_handlers_refund_the_redemption(tmp_path: Path):
+    bus, recorder, supervisor = await start(tmp_path, EVERYTHING)
+
+    await bus.publish(trigger("demo.dance", user_input="trip"))  # nothing to refund
+    await bus.publish(trigger("demo.dance", redemption_id="r-2", user_input="trip"))
+    await supervisor.stop_all()
+
+    [refund] = recorder.of(CompleteRedemption)
+    assert (refund.redemption_id, refund.outcome) == ("r-2", "canceled")
 
 
 async def test_answers_scenario_requests(tmp_path: Path):

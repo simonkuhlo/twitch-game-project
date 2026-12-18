@@ -18,6 +18,17 @@ from tg_runtime.features import (
     discover_features,
     load_features,
 )
+from tg_runtime.logs import (
+    ConsoleFormatter,
+    ContextFilter,
+    JsonFormatter,
+    LogValue,
+    bind_log_context,
+    log_context,
+    log_fields,
+    record_fields,
+)
+from tg_runtime.reconnect import Backoff, ConnectionMonitor
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
 from tg_runtime.storage import FeatureStorage
@@ -25,8 +36,12 @@ from tg_runtime.storage import FeatureStorage
 __all__ = [
     "ActionConfig",
     "ActionHandler",
+    "Backoff",
     "ConfigError",
     "ConfigStore",
+    "ConnectionMonitor",
+    "ConsoleFormatter",
+    "ContextFilter",
     "CueConfig",
     "DuplicateCommandHandlerError",
     "EventBus",
@@ -36,12 +51,18 @@ __all__ = [
     "FeatureStorage",
     "Handler",
     "InMemoryBus",
+    "JsonFormatter",
     "LoadedFeature",
+    "LogValue",
     "Service",
     "Subscription",
     "Supervisor",
     "UnknownServiceError",
+    "bind_log_context",
     "discover_features",
     "load_features",
+    "log_context",
+    "log_fields",
+    "record_fields",
     "run_forever",
 ]

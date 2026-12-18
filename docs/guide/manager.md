@@ -39,6 +39,8 @@ The left column lists every service with its state and a **Start**/**Stop** butt
 
 Stopping `game` means no action runs; stopping `twitch` disables the rewards. Handy for a break without quitting.
 
+Services that connect to something outside (`obs`, `twitch`) show their connection below their name: green *connected*, or yellow *disconnected* with the reason and the time of the next attempt. They reconnect on their own, waiting a bit longer after each failed attempt; a disconnected service stays *running*. Only problems that a retry can't fix (a wrong OBS password, a revoked Twitch login) make a service *failed*.
+
 *Scenario* shows the active scenario and the actions it offers right now.
 
 ## Events
@@ -51,7 +53,7 @@ Every message on the bus, newest first: events (something happened, e.g. `Action
 
 ## Log
 
-The same log lines as in the terminal, filtered by level. Warnings are yellow, errors red. Debug lines only exist with `tgame -v`.
+The same log lines as in the terminal (from `INFO` up), filtered by level, with their fields (`service=twitch redemption=...`) in grey. Warnings are yellow, errors red. Debug lines are only in the terminal (with `tgame -v`) and in the [log file](cli.md#logs).
 
 ## Settings
 

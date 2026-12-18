@@ -12,12 +12,13 @@ import threading
 from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tg_contracts import (
     Command,
+    ConnectionStateChanged,
     Message,
     OperatorPromptCleared,
     OperatorPromptRaised,
@@ -26,12 +27,46 @@ from tg_contracts import (
 )
 from tg_manager.config_editor import ConfigEditor, ConfigSection
 from tg_manager.system import System, build_system, config_sections
-from tg_runtime import ConfigError, ConfigStore, FeatureDefinition, Handler, discover_features
+from tg_runtime import (
+    ConfigError,
+    ConfigStore,
+    ContextFilter,
+    FeatureDefinition,
+    Handler,
+    discover_features,
+    record_fields,
+)
 
 logger = logging.getLogger(__name__)
 
 type Update = dict[str, Any]
 """One JSON message for the UI: ``{"type": "state" | "message" | "log", ...}``."""
+
+
+type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+
+
+class LogSettings(BaseModel):
+    """``[log]`` in ``config/manager.toml``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+
+    level: LogLevel = "INFO"
+    """Lowest level shown in the console. ``tgame -v`` shows DEBUG regardless."""
+    file: Path | None = Path("data/logs/tgame.jsonl")
+    """Log file, one JSON object per line. Relative to the current directory. Remove the
+    line (or set it to an empty string) to log only to the console."""
+    file_level: LogLevel = "DEBUG"
+    """Lowest level written to the file."""
+    file_max_mb: float = Field(default=5, gt=0)
+    """Size at which the file is rotated (``tgame.jsonl`` becomes ``tgame.jsonl.1``)."""
+    file_backups: int = Field(default=3, ge=0)
+    """How many rotated files to keep."""
+
+    @field_validator("file", mode="before")
+    @classmethod
+    def _empty_means_none(cls, value: object) -> object:
+        return None if value == "" else value
 
 
 class ManagerSettings(BaseModel):
@@ -46,6 +81,7 @@ class ManagerSettings(BaseModel):
     """Start all services when tgame starts. If false, use Start in the UI."""
     history_size: int = Field(default=500, ge=10, le=100_000)
     """Bus messages and log lines kept for pages that connect later."""
+    log: LogSettings = LogSettings()
 
 
 def manager_section() -> ConfigSection:
@@ -78,6 +114,7 @@ class Manager:
         """Settings were saved after the current system was built."""
         self._scenario: Update | None = None
         self._prompts: dict[str, OperatorPromptRaised] = {}
+        self._connections: dict[tuple[str, str], ConnectionStateChanged] = {}
         self._history: deque[Update] = deque(maxlen=settings.history_size)
         self._listeners: set[asyncio.Queue[Update]] = set()
         self._observers: list[tuple[type[Message], Handler[Any]]] = []
@@ -89,6 +126,7 @@ class Manager:
         """Read the configuration and create a new system (not started)."""
         self._scenario = None
         self._prompts.clear()
+        self._connections.clear()
         try:
             self.system = build_system(
                 self._config_dir, environ=self._environ, available=self._available
@@ -168,7 +206,19 @@ class Manager:
         if self.system is not None:
             supervisor = self.system.supervisor
             services = [
-                {"name": n, "state": supervisor.state(n), "error": supervisor.error(n)}
+                {
+                    "name": n,
+                    "state": supervisor.state(n),
+                    "error": supervisor.error(n),
+                    "connections": [
+                        c.model_dump(
+                            mode="json",
+                            include={"target", "state", "detail", "retry_in_seconds", "created_at"},
+                        )
+                        for (service, _), c in self._connections.items()
+                        if service == n
+                    ],
+                }
                 for n in supervisor.names
             ]
         return {
@@ -211,6 +261,7 @@ class Manager:
         return [
             (Message, self._on_message),
             (ServiceStateChanged, self._on_service_state),
+            (ConnectionStateChanged, self._on_connection_state),
             (ScenarioChanged, self._on_scenario),
             (OperatorPromptRaised, self._on_prompt_raised),
             (OperatorPromptCleared, self._on_prompt_cleared),
@@ -227,7 +278,14 @@ class Manager:
             }
         )
 
-    async def _on_service_state(self, _: ServiceStateChanged) -> None:
+    async def _on_service_state(self, event: ServiceStateChanged) -> None:
+        if event.state != "running":  # its connections are gone with it
+            for key in [k for k in self._connections if k[0] == event.service]:
+                del self._connections[key]
+        self._publish_state()
+
+    async def _on_connection_state(self, event: ConnectionStateChanged) -> None:
+        self._connections[event.service, event.target] = event
         self._publish_state()
 
     async def _on_scenario(self, event: ScenarioChanged) -> None:
@@ -252,6 +310,7 @@ class UiLogHandler(logging.Handler):
 
     def __init__(self, manager: Manager, loop: asyncio.AbstractEventLoop) -> None:
         super().__init__(logging.INFO)
+        self.addFilter(ContextFilter())
         self._manager = manager
         self._loop = loop
         self._loop_thread = threading.get_ident()
@@ -264,6 +323,7 @@ class UiLogHandler(logging.Handler):
                 "level": record.levelname,
                 "logger": record.name,
                 "text": record.getMessage(),
+                "fields": record_fields(record),
             }
             if record.exc_info and record.exc_info[1] is not None:
                 error = record.exc_info[1]

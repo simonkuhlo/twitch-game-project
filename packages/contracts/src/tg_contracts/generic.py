@@ -109,6 +109,26 @@ class ServiceStateChanged(Event):
     error: str | None = None
 
 
+type ConnectionState = Literal["connected", "disconnected"]
+
+
+class ConnectionStateChanged(Event):
+    """A service's connection to an outside system came up or went down.
+
+    Published on every change and on every failed retry, so the operator sees when the next
+    attempt is due. Services reconnect on their own; nobody has to react to this.
+    """
+
+    service: str
+    target: str
+    """What the connection goes to, for humans, e.g. ``OBS at ws://127.0.0.1:4455``."""
+    state: ConnectionState
+    detail: str | None = None
+    """Why it is disconnected."""
+    retry_in_seconds: float | None = None
+    """When the next attempt is due; ``None`` while connected or if it won't retry."""
+
+
 class OperatorPromptRaised(Event):
     """A service needs the operator (the streamer) to do something, e.g. confirm a login.
 

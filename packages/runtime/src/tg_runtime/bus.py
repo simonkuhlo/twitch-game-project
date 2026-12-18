@@ -6,6 +6,7 @@ could be added later without changing any service.
 """
 
 import asyncio
+import contextvars
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol, cast
@@ -45,56 +46,76 @@ class DuplicateCommandHandlerError(Exception):
     """Raised when a second handler subscribes to the same concrete command type."""
 
 
+class _Entry:
+    """One subscription: the handler and the context it runs in."""
+
+    def __init__(self, handler: Handler[Message], context: contextvars.Context) -> None:
+        self.handler = handler
+        self.context = context
+
+
 class _InMemorySubscription:
-    def __init__(
-        self, bus: InMemoryBus, message_type: type[Message], handler: Handler[Message]
-    ) -> None:
+    def __init__(self, bus: InMemoryBus, message_type: type[Message], entry: _Entry) -> None:
         self._bus = bus
         self._message_type = message_type
-        self._handler = handler
+        self._entry = entry
 
     def cancel(self) -> None:
-        self._bus._remove(self._message_type, self._handler)  # pyright: ignore[reportPrivateUsage]
+        self._bus._remove(self._message_type, self._entry)  # pyright: ignore[reportPrivateUsage]
 
 
 class InMemoryBus:
-    """Single-process bus. Handlers for one message run concurrently and are awaited."""
+    """Single-process bus. Handlers for one message run concurrently and are awaited.
+
+    Each handler runs as a task in a copy of the :mod:`contextvars` context its subscriber
+    had when subscribing, not in the publisher's. So a handler's log lines carry its own
+    service's log context (see :mod:`tg_runtime.logs`), not the publisher's.
+    """
 
     def __init__(self) -> None:
-        self._handlers: dict[type[Message], list[Handler[Message]]] = {}
+        self._entries: dict[type[Message], list[_Entry]] = {}
 
     async def publish(self, message: Message) -> None:
-        handlers = [
-            handler
+        entries = [
+            entry
             for message_type in type(message).__mro__
-            for handler in self._handlers.get(message_type, [])
+            for entry in self._entries.get(message_type, [])
         ]
-        if not handlers and isinstance(message, Command):
+        if not entries and isinstance(message, Command):
             logger.warning("No handler for command %s", type(message).__name__)
 
-        results = await asyncio.gather(*(h(message) for h in handlers), return_exceptions=True)
-        for handler, result in zip(handlers, results, strict=True):
+        tasks = [
+            asyncio.create_task(_call(entry.handler, message), context=entry.context.copy())
+            for entry in entries
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for entry, result in zip(entries, results, strict=True):
             if isinstance(result, Exception):
                 logger.error(
                     "Handler %r failed on %s",
-                    handler,
+                    entry.handler,
                     type(message).__name__,
                     exc_info=result,
                 )
 
     def subscribe[M: Message](self, message_type: type[M], handler: Handler[M]) -> Subscription:
-        handlers = self._handlers.setdefault(message_type, [])
+        entries = self._entries.setdefault(message_type, [])
         is_concrete_command = issubclass(message_type, Command) and message_type is not Command
-        if is_concrete_command and handlers:
+        if is_concrete_command and entries:
             raise DuplicateCommandHandlerError(
                 f"{message_type.__name__} already has a handler; commands have exactly one"
             )
         # Safe: publish only passes instances of message_type (or subclasses) to this handler.
         erased = cast(Handler[Message], handler)
-        handlers.append(erased)
-        return _InMemorySubscription(self, message_type, erased)
+        entry = _Entry(erased, contextvars.copy_context())
+        entries.append(entry)
+        return _InMemorySubscription(self, message_type, entry)
 
-    def _remove(self, message_type: type[Message], handler: Handler[Message]) -> None:
-        handlers = self._handlers.get(message_type, [])
-        if handler in handlers:
-            handlers.remove(handler)
+    def _remove(self, message_type: type[Message], entry: _Entry) -> None:
+        entries = self._entries.get(message_type, [])
+        if entry in entries:
+            entries.remove(entry)
+
+
+async def _call(handler: Handler[Message], message: Message) -> None:
+    await handler(message)  # create_task needs a coroutine; a handler returns any awaitable

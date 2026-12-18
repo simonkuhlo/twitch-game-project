@@ -118,7 +118,10 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 #log .WARNING { color: var(--warn); }
 #log .ERROR, #log .CRITICAL { color: var(--bad); }
 #log .DEBUG { color: var(--muted); }
-#log .logger { color: var(--muted); }
+#log .logger, #log .log-field { color: var(--muted); }
+.connection { font-size: 12.5px; color: var(--muted); }
+.connection.connected { color: var(--ok); }
+.connection.disconnected { color: var(--warn); }
 
 /* --- settings ----------------------------------------------------------- */
 .settings { flex-direction: row; }

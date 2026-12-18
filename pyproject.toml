@@ -21,7 +21,14 @@ tg-manager = { workspace = true }
 tg-feature-looter = { workspace = true }
 
 [dependency-groups]
-dev = ["httpx2", "pyright>=1.1", "pytest>=8", "pytest-asyncio>=1.0", "ruff>=0.14"]
+dev = [
+    "httpx2",
+    "import-linter>=2.18",
+    "pyright>=1.1",
+    "pytest>=8",
+    "pytest-asyncio>=1.0",
+    "ruff>=0.14",
+]
 
 # --- Tooling -------------------------------------------------------------
 
@@ -47,6 +54,53 @@ known-first-party = ["tg_*"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["ANN"]
+
+# Architecture rules, checked by `uv run lint-imports` (docs/dev/architecture.md).
+# Every workspace package is listed in root_packages; a new feature adds its module there
+# and to the two feature contracts (services/manager/tests/test_boundaries.py checks this).
+[tool.importlinter]
+root_packages = [
+    "tg_contracts",
+    "tg_runtime",
+    "tg_game",
+    "tg_overlay",
+    "tg_obs_gateway",
+    "tg_twitch_gateway",
+    "tg_manager",
+    # Features
+    "tg_feature_looter",
+]
+
+[[tool.importlinter.contracts]]
+name = "Infrastructure layers: manager > services (independent) > runtime > contracts"
+type = "layers"
+layers = [
+    "tg_manager",
+    "tg_game | tg_overlay | tg_obs_gateway | tg_twitch_gateway",
+    "tg_runtime",
+    "tg_contracts",
+]
+
+[[tool.importlinter.contracts]]
+name = "Features use only tg_runtime and tg_contracts"
+type = "forbidden"
+source_modules = [
+    "tg_feature_looter",
+]
+forbidden_modules = [
+    "tg_manager",
+    "tg_game",
+    "tg_overlay",
+    "tg_obs_gateway",
+    "tg_twitch_gateway",
+]
+
+[[tool.importlinter.contracts]]
+name = "Features don't import each other"
+type = "independence"
+modules = [
+    "tg_feature_looter",
+]
 
 [tool.pyright]
 typeCheckingMode = "strict"

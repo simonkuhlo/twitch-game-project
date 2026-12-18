@@ -9,6 +9,12 @@ It translates in both directions and contains no game logic:
 - ``CompleteRedemption`` / ``SendChatMessage`` → Helix API calls.
 
 It knows actions only as opaque keys from the bindings; it has never heard of any feature.
+
+Hardening: connection losses are retried with backoff (``ConnectionStateChanged`` tells the
+manager). Every redemption goes through the :class:`~tg_twitch_gateway.ledger.Ledger`, so it
+is handled once even if Twitch sends it twice or we restart halfway. After each (re)connect
+the gateway sends outcomes Twitch hasn't confirmed and catches up on redemptions that
+waited in the queue while it was away (``pending_redemptions``).
 """
 
 import asyncio
@@ -33,10 +39,11 @@ from tg_contracts import (
     SendChatMessage,
     Viewer,
 )
-from tg_runtime import EventBus
+from tg_runtime import Backoff, ConnectionMonitor, EventBus, log_context
 from tg_twitch_gateway.auth import TwitchAuth, TwitchUser
 from tg_twitch_gateway.eventsub import EventSubClosed, Notification, run_session
-from tg_twitch_gateway.helix import Helix, TwitchApiError
+from tg_twitch_gateway.helix import Helix, Redemption, TwitchApiError
+from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome
 from tg_twitch_gateway.rewards import (
     Create,
     Disable,
@@ -55,6 +62,15 @@ CHAT_MESSAGE = "channel.chat.message"
 LOGIN_PROMPT = "twitch.login"
 SUBSCRIPTIONS = {REDEMPTION_ADDED: "redemptions", CHAT_MESSAGE: "chat commands"}
 """EventSub types we subscribe to (all version 1), and what depends on each."""
+NETWORK_ERRORS = (
+    OSError,
+    EventSubClosed,
+    ConnectionClosed,
+    InvalidHandshake,
+    InvalidURI,
+    httpx2.TransportError,
+)
+"""Errors that a reconnect can cure."""
 
 
 # --- Notification payloads (only the fields we use) ----------------------------
@@ -106,13 +122,19 @@ class TwitchGateway:
         self._user: TwitchUser | None = None
         self._bindings: tuple[ActionTriggerBinding, ...] | None = None
         self._chat_commands: dict[str, str] = {}  # command → action
-        self._reward_actions: dict[str, str] = {}  # reward id → action
-        self._redemptions: dict[str, str] = {}  # open redemption id → reward id
+        self._reward_actions: dict[str, str] = {}  # reward id → action (also from the ledger)
+        self._ledger: Ledger | None = None
         self._sync_lock = asyncio.Lock()
+        self._catch_up_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
-        self._reported_unreachable = False
+        self._monitor = ConnectionMonitor(
+            bus,
+            self.name,
+            "Twitch",
+            Backoff(settings.reconnect_seconds, settings.reconnect_max_seconds),
+        )
         self.listening = asyncio.Event()
-        """Set while EventSub is connected and subscribed (used by tests and later the UI)."""
+        """Set while EventSub is connected and subscribed (used by tests)."""
 
     async def _ask_for_login(self, url: str, code: str) -> None:
         await self._bus.publish(
@@ -130,17 +152,18 @@ class TwitchGateway:
             self._bus.subscribe(CompleteRedemption, self._on_complete_redemption),
             self._bus.subscribe(SendChatMessage, self._on_send_chat_message),
         ]
+        ledger = self._ledger = Ledger(self._settings.state_file)
         try:
+            self._reward_actions = await ledger.reward_actions()
+            forgotten = await ledger.forget_older_than(self._settings.redemption_history_days)
+            if forgotten:
+                logger.debug("Forgot %d old redemptions", forgotten)
             async with httpx2.AsyncClient(timeout=15, transport=self._transport) as http:
                 auth = TwitchAuth(http, self._settings, on_login_needed=self._ask_for_login)
-                try:
-                    self._user = await auth.sign_in()
-                finally:
-                    await self._bus.publish(OperatorPromptCleared(key=LOGIN_PROMPT))
+                self._user = await self._sign_in(auth)
                 self._helix = Helix(http, auth, self._settings.api_url)
                 logger.info("Signed in to Twitch as %s", self._user.login)
                 try:
-                    await self._sync_rewards()  # in case a scenario arrived during login
                     await self._bus.publish(CurrentScenarioRequested())
                     await _until_first_exits(auth.keep_validating(), self._listen())
                 finally:
@@ -150,9 +173,25 @@ class TwitchGateway:
                 subscription.cancel()
             for task in self._tasks:
                 task.cancel()
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+            await ledger.close()
+            self._ledger = None
             self._helix = None
             self._user = None
             self.listening.clear()
+
+    async def _sign_in(self, auth: TwitchAuth) -> TwitchUser:
+        """Sign in, retrying with backoff while Twitch can't be reached."""
+        while True:
+            try:
+                try:
+                    return await auth.sign_in()
+                finally:
+                    await self._bus.publish(OperatorPromptCleared(key=LOGIN_PROMPT))
+            except (httpx2.TransportError, httpx2.HTTPStatusError) as error:
+                if isinstance(error, httpx2.HTTPStatusError) and error.response.status_code < 500:
+                    raise
+                await self._monitor.failed(f"can't sign in: {error}")
 
     # --- EventSub: Twitch → bus ----------------------------------------------------
 
@@ -162,17 +201,16 @@ class TwitchGateway:
                 await run_session(
                     self._settings.eventsub_url, self._subscribe, self._on_notification
                 )
-            except (OSError, EventSubClosed, ConnectionClosed, InvalidHandshake, InvalidURI) as e:
-                if not self._reported_unreachable:
-                    logger.warning(
-                        "EventSub connection lost (%s); reconnecting every %gs",
-                        e,
-                        self._settings.reconnect_seconds,
-                    )
-                    self._reported_unreachable = True
+                detail = "EventSub session ended"
+            except TwitchApiError as error:
+                if error.status < 500:
+                    raise  # e.g. a missing permission: reconnecting won't help
+                detail = str(error)
+            except NETWORK_ERRORS as error:
+                detail = str(error) or type(error).__name__
             finally:
                 self.listening.clear()
-            await asyncio.sleep(self._settings.reconnect_seconds)
+            await self._monitor.failed(detail)  # waits before the next attempt
 
     async def _subscribe(self, session_id: str) -> None:
         helix, user = self._require()
@@ -199,14 +237,21 @@ class TwitchGateway:
                 active.append(purpose)
         if not active:
             raise TwitchApiError(400, "Twitch accepted none of the EventSub subscriptions")
-        self._reported_unreachable = False
+        # Rewards may be out of date (a scenario change while disconnected, or a failed sync).
+        await self._sync_rewards()
         self.listening.set()
         logger.info("Listening on Twitch for %s", " and ".join(active))
+        await self._monitor.connected()
+        # In the background: the session must keep reading messages meanwhile.
+        self._spawn(self._catch_up())
 
     async def _on_notification(self, notification: Notification) -> None:
         # Handle in the background: a slow game handler must not delay reading the socket,
         # or Twitch's keepalive deadline could pass.
-        task = asyncio.create_task(self._handle(notification))
+        self._spawn(self._handle(notification))
+
+    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -228,7 +273,13 @@ class TwitchGateway:
             return
         if event.status != "unfulfilled":
             return  # already handled (or the reward skips the queue)
-        self._redemptions[event.id] = event.reward.id
+        with log_context(redemption=event.id, action=action):
+            if self._ledger is None or not await self._ledger.claim(event.id, event.reward.id):
+                logger.debug("Redemption %s was already handled", event.id)
+                return
+            await self._trigger(event, action)
+
+    async def _trigger(self, event: RedemptionEvent, action: str) -> None:
         await self._bus.publish(
             ActionTriggered(
                 action=action,
@@ -300,29 +351,42 @@ class TwitchGateway:
                 logger.error("Can't read channel point rewards (%s)%s", error, _hint(error))
                 return
 
+            except httpx2.TransportError as error:
+                logger.warning("Can't reach Twitch to sync rewards (%s); retrying later", error)
+                return
+
             for step in plan_sync(wanted, existing):
                 try:
                     await self._apply(helix, user.user_id, step)
                 except TwitchApiError as error:
                     logger.error("Reward sync step %s failed: %s%s", step, error, _hint(error))
+                except httpx2.TransportError as error:
+                    logger.warning("Reward sync interrupted (%s); retrying later", error)
+                    return
 
     async def _apply(self, helix: Helix, broadcaster_id: str, step: Step) -> None:
         match step:
             case Create(action, trigger):
                 reward = await helix.create_reward(broadcaster_id, reward_fields(trigger))
-                self._reward_actions[reward.id] = action
+                await self._remember_reward(reward.id, action)
                 logger.info("Created reward %r for %s (id %s)", reward.title, action, reward.id)
             case Update(action, trigger, reward_id):
                 reward = await helix.update_reward(
                     broadcaster_id, reward_id, reward_fields(trigger)
                 )
-                self._reward_actions[reward.id] = action
+                await self._remember_reward(reward.id, action)
                 logger.info("Enabled reward %r for %s (id %s)", reward.title, action, reward.id)
             case Keep(action, reward_id):
-                self._reward_actions[reward_id] = action
+                await self._remember_reward(reward_id, action)
             case Disable(reward):
                 await helix.update_reward(broadcaster_id, reward.id, {"is_enabled": False})
                 logger.info("Disabled reward %r", reward.title)
+
+    async def _remember_reward(self, reward_id: str, action: str) -> None:
+        if self._reward_actions.get(reward_id) != action:
+            self._reward_actions[reward_id] = action
+            if self._ledger is not None:
+                await self._ledger.remember_reward(reward_id, action)
 
     async def _disable_rewards_on_exit(self) -> None:
         """Best effort: rewards redeemed while the game isn't running would just pile up."""
@@ -339,29 +403,102 @@ class TwitchGateway:
         except (TwitchApiError, httpx2.HTTPError, TimeoutError) as error:
             logger.warning("Could not disable rewards on shutdown: %s", error)
 
+    # --- Completing redemptions and catching up ------------------------------------
+
     async def _on_complete_redemption(self, command: CompleteRedemption) -> None:
-        if self._helix is None or self._user is None:
-            logger.warning("Not signed in to Twitch: can't complete %s", command.redemption_id)
+        with log_context(redemption=command.redemption_id):
+            await self._complete(command.redemption_id, command.outcome)
+
+    async def _complete(self, redemption_id: str, outcome: Outcome) -> None:
+        if self._ledger is None:
+            logger.warning("Twitch gateway not running: can't complete %s", redemption_id)
             return
-        reward_id = self._redemptions.pop(command.redemption_id, None)
-        if reward_id is None:
-            logger.warning("Unknown redemption %s (from before a restart?)", command.redemption_id)
+        before = await self._ledger.owe(redemption_id, outcome)
+        if before is None:
+            logger.warning("Unknown redemption %s: not ours, or long forgotten", redemption_id)
             return
-        status = "FULFILLED" if command.outcome == "fulfilled" else "CANCELED"
+        if before.state in ("owed", "done"):
+            # e.g. a handler completed it and then failed, and the host refunded it too
+            logger.info(
+                "Redemption %s is already %s; ignoring %s", redemption_id, before.outcome, outcome
+            )
+            return
+        await self._send_outcome(LedgerEntry(redemption_id, before.reward_id, "owed", outcome))
+
+    async def _send_outcome(self, entry: LedgerEntry) -> None:
+        """Tell Twitch; on network trouble keep it owed, to retry after the next reconnect."""
+        if self._helix is None or self._user is None or self._ledger is None:
+            logger.warning("Not connected to Twitch: %s is sent later", entry.redemption_id)
+            return
+        status = "FULFILLED" if entry.outcome == "fulfilled" else "CANCELED"
         try:
             await self._helix.update_redemption(
-                self._user.user_id, reward_id, command.redemption_id, status
+                self._user.user_id, entry.reward_id, entry.redemption_id, status
             )
-        except TwitchApiError as error:
-            logger.error(
-                "Could not mark redemption %s %s: %s", command.redemption_id, status, error
-            )
+        except httpx2.TransportError as error:
+            logger.warning("Can't reach Twitch (%s); %s is sent later", error, entry.redemption_id)
             return
-        logger.info(
-            "Redemption %s %s",
-            command.redemption_id,
-            "fulfilled" if status == "FULFILLED" else "refunded",
-        )
+        except TwitchApiError as error:
+            if error.status >= 500 or error.status == 429:
+                logger.warning("Twitch is busy (%s); %s is sent later", error, entry.redemption_id)
+                return
+            # e.g. someone fulfilled or refunded it by hand meanwhile: retrying won't help
+            logger.error("Could not mark redemption %s %s: %s", entry.redemption_id, status, error)
+        else:
+            logger.info(
+                "Redemption %s %s",
+                entry.redemption_id,
+                "fulfilled" if status == "FULFILLED" else "refunded",
+            )
+        await self._ledger.done(entry.redemption_id)
+
+    async def _catch_up(self) -> None:
+        """Send owed outcomes, then handle redemptions that waited in the queue meanwhile."""
+        async with self._catch_up_lock:
+            if self._helix is None or self._user is None or self._ledger is None:
+                return
+            helix, user, ledger = self._helix, self._user, self._ledger
+            try:
+                for entry in await ledger.owed():
+                    with log_context(redemption=entry.redemption_id):
+                        await self._send_outcome(entry)
+                ours = {reward.id for reward in await helix.get_manageable_rewards(user.user_id)}
+                for reward_id, action in list(self._reward_actions.items()):
+                    if reward_id in ours:
+                        for redemption in await helix.get_unfulfilled_redemptions(
+                            user.user_id, reward_id
+                        ):
+                            with log_context(redemption=redemption.id, action=action):
+                                await self._catch_up_on(redemption, action)
+            except (TwitchApiError, httpx2.TransportError) as error:
+                logger.warning("Catching up on redemptions failed (%s); retrying later", error)
+
+    async def _catch_up_on(self, redemption: Redemption, action: str) -> None:
+        ledger = self._ledger
+        if ledger is None or await ledger.get(redemption.id) is not None:
+            return  # known: handled, being handled, or ignored before
+        missed = f"Found redemption {redemption.id} from {redemption.redeemed_at} in the queue"
+        match self._settings.pending_redemptions:
+            case "process":
+                if await ledger.claim(redemption.id, redemption.reward.id):
+                    logger.info("%s: processing it", missed)
+                    event = RedemptionEvent(
+                        id=redemption.id,
+                        user_id=redemption.user_id,
+                        user_login=redemption.user_login,
+                        user_name=redemption.user_name,
+                        user_input=redemption.user_input,
+                        status="unfulfilled",
+                        reward=_Reward(id=redemption.reward.id),
+                    )
+                    self._spawn(self._trigger(event, action))
+            case "refund":
+                if await ledger.claim(redemption.id, redemption.reward.id):
+                    logger.info("%s: refunding it", missed)
+                    await self._complete(redemption.id, "canceled")
+            case "ignore":
+                if await ledger.claim(redemption.id, redemption.reward.id, state="ignored"):
+                    logger.info("%s: leaving it there (pending_redemptions = ignore)", missed)
 
     async def _on_send_chat_message(self, command: SendChatMessage) -> None:
         if self._helix is None or self._user is None:
@@ -370,7 +507,7 @@ class TwitchGateway:
         me = self._user.user_id
         try:
             await self._helix.send_chat_message(me, me, command.text, command.reply_to_message_id)
-        except TwitchApiError as error:
+        except (TwitchApiError, httpx2.TransportError) as error:
             logger.error("Could not send chat message: %s", error)
 
     def _require(self) -> tuple[Helix, TwitchUser]:

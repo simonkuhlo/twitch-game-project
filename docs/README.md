@@ -26,7 +26,7 @@ Each feature documents itself in its own folder:
 
 | Page | What's in it |
 |------|--------------|
-| [Architecture](dev/architecture.md) | Packages, bus and messages, services and their lifecycle, the manager, startup sequence |
+| [Architecture](dev/architecture.md) | Packages and the import rules, bus and messages, services and their lifecycle, reconnecting, logging, the manager, startup sequence |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
 
 ## Implementation status
@@ -40,6 +40,7 @@ Each feature documents itself in its own folder:
 | Twitch channel points and chat commands | Implemented (M3) |
 | Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4) |
 | Manager web UI: services, live event log, settings editor, single entry point | Implemented (M5) |
+| Reconnects with backoff, connection state in the UI, exactly-once redemptions, structured logging (JSON log file), import rules checked by import-linter | Implemented (M6) |
 
 ## Keeping these docs current
 
