@@ -1,0 +1,10 @@
+# Which OBS scenes activate which scenario, and which actions each scenario offers.
+# Scene names must match OBS exactly (case-sensitive). Action entries can be globs.
+
+# Scenario to use when the current scene belongs to no scenario (or OBS isn't connected).
+# Leave it out to have no actions available then.
+# fallback = "lobby"
+
+[scenarios.lobby]
+scenes = ["Lobby", "Just Chatting"]
+actions = ["looter.*"]

@@ -6,7 +6,8 @@ lowest priority first:
 
 1. ``defaults`` passed in by code (e.g. a feature's shipped ``defaults.toml``)
 2. the section's TOML file in the config directory
-3. environment variables ``TGAME_<SECTION>__<KEY>__<SUBKEY>=value``
+3. ``<section>.local.toml`` next to it: git-ignored, for secrets and machine-specific values
+4. environment variables ``TGAME_<SECTION>__<KEY>__<SUBKEY>=value``
    (``/`` in the section name becomes ``__``; values are parsed as TOML, so
    ``5``, ``true`` and ``["a", "b"]`` keep their types, anything else is a string)
 
@@ -108,9 +109,13 @@ class ConfigStore:
     def env_prefix_of(self, section: str) -> str:
         return f"{self._env_prefix}_{section.replace('/', '__').upper()}__"
 
+    def local_path_of(self, section: str) -> Path:
+        return self.config_dir / f"{section}.local.toml"
+
     def raw(self, section: str, defaults: Mapping[str, Any] | None = None) -> RawConfig:
         """The merged, not yet validated contents of ``section``."""
         merged = deep_merge(defaults or {}, read_toml(self.path_of(section)))
+        merged = deep_merge(merged, read_toml(self.local_path_of(section)))
         return deep_merge(merged, env_overrides(self.env_prefix_of(section), self._environ))
 
     def load[M: BaseModel](
@@ -123,7 +128,10 @@ class ConfigStore:
         return validate(model, self.raw(section, defaults), source=self.describe(section))
 
     def describe(self, section: str) -> str:
-        return f"{self.path_of(section)} (or {self.env_prefix_of(section)}* variables)"
+        return (
+            f"{self.path_of(section)} (or {self.local_path_of(section).name}, "
+            f"{self.env_prefix_of(section)}* variables)"
+        )
 
 
 def validate[M: BaseModel](model: type[M], raw: Mapping[str, Any], *, source: str) -> M:

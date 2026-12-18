@@ -36,7 +36,7 @@ The test for all of this: **adding a new action or scenario should need a new fo
 ```
 
 - **Services talk only through the bus**, using messages defined in `tg_contracts`. A service never imports another service.
-- **Gateways translate and contain no logic.** Outside events become our generic events (`SceneChanged`, `ActionTriggered`), and our generic commands go back out (`SyncTriggers`, `CompleteRedemption`). The Twitch gateway has never heard of chests.
+- **Gateways translate and contain no logic.** Outside events become our generic events (`SceneChanged`, `ActionTriggered`), and our generic messages go back out (`ScenarioChanged`, `CompleteRedemption`). The Twitch gateway has never heard of chests.
 - **The game service is a feature host.** It loads the enabled features, decides which scenario is active, routes triggered actions to the feature that declared them, and provides storage (SQLite) to features.
 - **The overlay** is a small web server that plays *cues*. A feature publishes e.g. `PlayCue("looter.item_found", data)`. The overlay looks the cue up in config to find its template and assets, and pushes it over a WebSocket to the page OBS shows as a Browser Source. OBS itself is only *read* (active scene), not remote-controlled for visuals.
 - **The manager** hosts the process: it owns the bus, starts/stops services and serves the admin UI.
@@ -50,7 +50,7 @@ The test for all of this: **adding a new action or scenario should need a new fo
 | **Cue** | config + asset files | A named piece of overlay presentation: template + assets + timing | `looter.item_found` |
 | **Scenario** | config only | Which OBS scenes activate it and which actions are available while it is active | `lobby`: scenes `["Just Chatting"]`, actions `["looter.*"]` |
 
-How a redemption flows: the game host publishes the triggers of all actions in the active scenario (`SyncTriggers`). The Twitch gateway creates or enables matching rewards and disables the rest. A redemption comes back as `ActionTriggered("looter.open_chest", viewer, ...)`. The game host calls the looter feature's handler, which publishes `PlayCue(...)` and asks for the redemption to be completed.
+How a redemption flows: the game host publishes the active scenario with the triggers of its actions (`ScenarioChanged`). The Twitch gateway creates or enables matching rewards and disables the rest. A redemption comes back as `ActionTriggered("looter.open_chest", viewer, ...)`. The game host calls the looter feature's handler, which publishes `PlayCue(...)` and asks for the redemption to be completed.
 
 Features are discovered through Python **entry points** (group `tgame.features`), so a feature package only has to exist in the workspace and be enabled in config. Features may import `tg_contracts` and `tg_runtime`, never services or other features.
 
@@ -77,7 +77,7 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 4 | Services are in-process components with an explicit `start`/`stop` lifecycle, supervised by the manager | Satisfies "manager can start and stop the system" without needing multiple OS processes. |
 | 5 | Channel points as the main input (channel is partnered), chat commands as secondary | Matches the design. Only rewards created by our own Twitch client ID can be enabled/disabled and fulfilled by us, so the app creates its own rewards. |
 | 6 | Twitch EventSub over WebSocket, library `twitchAPI` | No public URL or webhook server needed for a local app. |
-| 7 | OBS via obs-websocket v5 (built into OBS 28+), library `obsws-python` | Only needed to read scene changes. |
+| 7 | OBS via obs-websocket v5 (built into OBS 28+) | Only needed to read scene changes. Library choice revised in #19. |
 | 8 | Overlay as plain HTML/JS served by FastAPI | No frontend framework to learn for the MVP. |
 | 9 | Tooling: ruff (lint + format), pyright strict, pytest + pytest-asyncio | Fast feedback, consistent style. |
 | 10 | Each milestone is built by Claude and explained afterwards | Learning project: understanding comes from walkthroughs of working code. |
@@ -88,6 +88,10 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 16 | Services implement a single `async run()` that runs until cancelled; the `Supervisor` runs each as an asyncio task | Setup and cleanup sit together in one function (`try`/`finally`); a crash ends the task and is reported as `failed`. |
 | 17 | The manager is the composition root: it is the only package that imports services | Something has to wire the system together; keeping it in one place keeps every other package independent. |
 | 18 | Installing a feature = one line in the root `pyproject.toml` (plus its `[tool.uv.sources]` entry); enabling it = `config/app.toml` | uv only installs workspace members that something depends on. This is the single central registration point. |
+| 19 | Own minimal obs-websocket client (~100 lines on `websockets`) instead of `obsws-python` | `obsws-python` is synchronous with callback threads, which doesn't fit our asyncio services. We need only the handshake, one event and one request, and the protocol is small and well documented, so implementing it is also a good way to learn it. |
+| 20 | `ScenarioChanged` **event** instead of a `SyncTriggers` command; `...Requested` events for current state | Several gateways may react to a scenario change, which suits an event better than a single-handler command. Services that start later ask for the current state, so the start order doesn't matter. |
+| 21 | `<section>.local.toml` config layer (git-ignored) between config file and env vars | Secrets (OBS password, later Twitch credentials) and machine-specific values without environment variables or committing them. |
+| 22 | Scenario action patterns that match nothing are a warning, not an error | Disabling a feature shouldn't force edits to `scenarios.toml`. Real conflicts (a scene in two scenarios, an unknown fallback) remain errors. |
 | 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
 
 ## Repository layout

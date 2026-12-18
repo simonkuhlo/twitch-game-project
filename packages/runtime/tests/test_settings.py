@@ -41,6 +41,14 @@ def test_layers_defaults_then_file_then_env(tmp_path: Path):
     assert settings == Overlay(host="0.0.0.0", port=9100, tags=["default"])
 
 
+def test_local_file_overrides_file_but_not_env(tmp_path: Path):
+    write(tmp_path / "overlay.toml", 'port = 1\nhost = "file"\n')
+    write(tmp_path / "overlay.local.toml", 'port = 2\nhost = "local"\n')
+    store = ConfigStore(tmp_path, environ={"TGAME_OVERLAY__HOST": "env"})
+
+    assert store.load("overlay", Overlay) == Overlay(host="env", port=2)
+
+
 def test_nested_section_maps_to_subfolder_and_env_prefix(tmp_path: Path):
     write(tmp_path / "features" / "demo.toml", "port = 1\n")
     store = ConfigStore(tmp_path, environ={"TGAME_FEATURES__DEMO__HOST": "example"})

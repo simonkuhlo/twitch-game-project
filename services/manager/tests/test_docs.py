@@ -13,7 +13,9 @@ import pytest
 from pydantic import BaseModel
 
 from tg_contracts import ChannelPointTrigger, ChatCommandTrigger
+from tg_game import ScenarioConfig, ScenariosSettings
 from tg_manager.system import AppSettings, FeaturesSection
+from tg_obs_gateway import ObsSettings
 from tg_overlay import OverlaySettings
 from tg_runtime import ActionConfig, CueConfig, FeatureDefinition, discover_features
 from tg_runtime.settings import read_toml
@@ -42,6 +44,9 @@ def fields(model: type[BaseModel]) -> list[str]:
         AppSettings,
         FeaturesSection,
         OverlaySettings,
+        ObsSettings,
+        ScenariosSettings,
+        ScenarioConfig,
         ActionConfig,
         CueConfig,
         ChannelPointTrigger,

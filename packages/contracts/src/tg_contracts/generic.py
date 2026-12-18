@@ -44,12 +44,6 @@ class ActionTriggerBinding(BaseModel):
     trigger: TriggerSpec
 
 
-class SyncTriggers(Command):
-    """Make exactly these triggers available on the platforms; remove/disable all others."""
-
-    bindings: tuple[ActionTriggerBinding, ...]
-
-
 class CompleteRedemption(Command):
     """Fulfill a channel point redemption, or cancel it (which refunds the points)."""
 
@@ -60,6 +54,35 @@ class CompleteRedemption(Command):
 class SendChatMessage(Command):
     text: str
     reply_to_message_id: str | None = None
+
+
+# --- Scenes and scenarios ----------------------------------------------
+
+
+class SceneChanged(Event):
+    """The streaming software switched to another scene (or reports the current one)."""
+
+    scene: str
+
+
+class CurrentSceneRequested(Event):
+    """Someone needs the current scene; a connected scene source answers with SceneChanged."""
+
+
+class ScenarioChanged(Event):
+    """The active scenario changed (or is being reported). ``None``: no scenario is active.
+
+    Gateways make exactly these triggers available on their platform and disable all others.
+    """
+
+    scenario: str | None
+    actions: tuple[str, ...]
+    """Fully qualified keys of all actions available now, with or without triggers."""
+    bindings: tuple[ActionTriggerBinding, ...]
+
+
+class CurrentScenarioRequested(Event):
+    """Someone needs the active scenario; the game host answers with ScenarioChanged."""
 
 
 # --- Presentation --------------------------------------------------------

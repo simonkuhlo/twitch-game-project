@@ -4,8 +4,20 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from tg_contracts import ActionTriggered, PlayCue, Viewer
-from tg_game import GameHost
+from tg_contracts import (
+    ActionTriggered,
+    ChatCommandTrigger,
+    Command,
+    CompleteRedemption,
+    CurrentScenarioRequested,
+    CurrentSceneRequested,
+    Message,
+    PlayCue,
+    ScenarioChanged,
+    SceneChanged,
+    Viewer,
+)
+from tg_game import GameHost, ScenarioConfig, ScenariosSettings, ScenarioTable
 from tg_runtime import (
     ConfigError,
     ConfigStore,
@@ -18,8 +30,10 @@ from tg_runtime import (
 
 DEFAULTS = """
 [actions.wave]
+triggers = [{ kind = "chat_command", command = "wave" }]
 [actions.sleep]
 enabled = false
+[actions.dance]
 
 [cues.waved]
 template = "waved.html"
@@ -40,9 +54,13 @@ def make_feature(tmp_path: Path, register: bool = True) -> LoadedFeature[NoSetti
         async def sleep(event: ActionTriggered) -> None:
             raise AssertionError("disabled actions must not run")
 
+        async def dance(event: ActionTriggered) -> None:
+            await ctx.play_cue("waved", viewer="dancer")
+
         if register:
             ctx.action("wave", wave)
             ctx.action("sleep", sleep)
+            ctx.action("dance", dance)
 
     definition = FeatureDefinition(
         key="demo", root=tmp_path, settings_model=NoSettings, setup=setup
@@ -50,58 +68,138 @@ def make_feature(tmp_path: Path, register: bool = True) -> LoadedFeature[NoSetti
     return definition.load(ConfigStore(tmp_path / "config", environ={}))
 
 
-def trigger(action: str) -> ActionTriggered:
+LOBBY_AND_STAGE = ScenariosSettings(
+    scenarios={
+        "lobby": ScenarioConfig(scenes=["Lobby"], actions=["demo.wave"]),
+        "stage": ScenarioConfig(scenes=["Stage"], actions=["demo.*"]),
+    }
+)
+EVERYTHING = ScenariosSettings(fallback="all", scenarios={"all": ScenarioConfig(actions=["*"])})
+
+
+def trigger(action: str, redemption_id: str | None = None) -> ActionTriggered:
     return ActionTriggered(
         action=action,
         viewer=Viewer(id="1", login="alice", display_name="Alice"),
         source="dev",
+        redemption_id=redemption_id,
     )
 
 
-async def start(bus: InMemoryBus, host: GameHost) -> Supervisor:
-    supervisor = Supervisor(bus)
-    supervisor.add(host)
-    await supervisor.start(host.name)
-    await asyncio.sleep(0)  # let the host task subscribe
-    return supervisor
+class Recorder:
+    """Records every message on the bus (subscribing to the base type never conflicts)."""
+
+    def __init__(self, bus: InMemoryBus) -> None:
+        self.messages: list[Message] = []
+        self.host_ready = asyncio.Event()
+        bus.subscribe(Message, self._record)
+
+    async def _record(self, message: Message) -> None:
+        self.messages.append(message)
+        if isinstance(message, CurrentSceneRequested):  # the host's last startup step
+            self.host_ready.set()
+
+    def of[M: Message](self, message_type: type[M]) -> list[M]:
+        return [m for m in self.messages if isinstance(m, message_type)]
 
 
-async def test_routes_actions_to_feature_handlers(tmp_path: Path):
+async def start(
+    tmp_path: Path, settings: ScenariosSettings, register: bool = True
+) -> tuple[InMemoryBus, Recorder, Supervisor]:
     bus = InMemoryBus()
-    cues: list[PlayCue] = []
+    recorder = Recorder(bus)
 
-    async def record(command: PlayCue) -> None:
-        cues.append(command)
+    async def overlay(command: PlayCue) -> None: ...
 
-    bus.subscribe(PlayCue, record)
-    supervisor = await start(bus, GameHost(bus, [make_feature(tmp_path)]))
+    async def twitch(command: CompleteRedemption) -> None: ...
+
+    bus.subscribe(PlayCue, overlay)
+    bus.subscribe(CompleteRedemption, twitch)
+    feature = make_feature(tmp_path, register)
+    table = ScenarioTable(settings, feature.enabled_actions)
+    supervisor = Supervisor(bus)
+    supervisor.add(GameHost(bus, [feature], table))
+    await supervisor.start_all()
+    if register:
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=1)
+    return bus, recorder, supervisor
+
+
+async def test_routes_actions_of_the_active_scenario(tmp_path: Path):
+    bus, recorder, supervisor = await start(tmp_path, EVERYTHING)
 
     await bus.publish(trigger("demo.wave"))
     await bus.publish(trigger("demo.sleep"))  # disabled: ignored
     await bus.publish(trigger("other.thing"))  # unknown: ignored
-
-    assert [c.data for c in cues] == [{"viewer": "Alice"}]
     await supervisor.stop_all()
+
+    assert [c.data for c in recorder.of(PlayCue)] == [{"viewer": "Alice"}]
+
+
+async def test_announces_fallback_and_asks_for_the_scene_on_start(tmp_path: Path):
+    _, recorder, supervisor = await start(tmp_path, EVERYTHING)
+    await supervisor.stop_all()
+
+    [scenario] = recorder.of(ScenarioChanged)
+    assert scenario.scenario == "all"
+    assert scenario.actions == ("demo.wave", "demo.dance")
+    assert [b.action for b in scenario.bindings] == ["demo.wave"]
+    assert scenario.bindings[0].trigger == ChatCommandTrigger(command="wave")
+    assert len(recorder.of(CurrentSceneRequested)) == 1
+
+
+async def test_scene_changes_switch_scenarios(tmp_path: Path):
+    bus, recorder, supervisor = await start(tmp_path, LOBBY_AND_STAGE)
+
+    await bus.publish(SceneChanged(scene="Lobby"))
+    await bus.publish(SceneChanged(scene="Lobby"))  # same scenario: no new event
+    await bus.publish(SceneChanged(scene="Stage"))
+    await bus.publish(SceneChanged(scene="Elsewhere"))  # no scenario, no fallback
+    await supervisor.stop_all()
+
+    changes = recorder.of(ScenarioChanged)
+    assert [c.scenario for c in changes] == [None, "lobby", "stage", None]
+    assert changes[1].actions == ("demo.wave",)
+    assert changes[2].actions == ("demo.wave", "demo.dance")
+    assert changes[3].actions == ()
+
+
+async def test_actions_outside_the_scenario_are_ignored_and_refunded(tmp_path: Path):
+    bus, recorder, supervisor = await start(tmp_path, LOBBY_AND_STAGE)
+    await bus.publish(SceneChanged(scene="Lobby"))
+
+    await bus.publish(trigger("demo.dance"))
+    await bus.publish(trigger("demo.dance", redemption_id="r-1"))
+    await supervisor.stop_all()
+
+    assert recorder.of(PlayCue) == []
+    [refund] = recorder.of(CompleteRedemption)
+    assert (refund.redemption_id, refund.outcome) == ("r-1", "canceled")
+
+
+async def test_answers_scenario_requests(tmp_path: Path):
+    bus, recorder, supervisor = await start(tmp_path, LOBBY_AND_STAGE)
+    await bus.publish(SceneChanged(scene="Stage"))
+
+    await bus.publish(CurrentScenarioRequested())
+    await supervisor.stop_all()
+
+    assert [c.scenario for c in recorder.of(ScenarioChanged)] == [None, "stage", "stage"]
 
 
 async def test_stopping_unsubscribes_everything(tmp_path: Path):
-    bus = InMemoryBus()
-    cues: list[PlayCue] = []
-
-    async def record(command: PlayCue) -> None:
-        cues.append(command)
-
-    bus.subscribe(PlayCue, record)
-    supervisor = await start(bus, GameHost(bus, [make_feature(tmp_path)]))
+    bus, recorder, supervisor = await start(tmp_path, EVERYTHING)
     await supervisor.stop_all()
 
     await bus.publish(trigger("demo.wave"))
 
-    assert cues == []
+    assert recorder.of(PlayCue) == []
+    assert not [m for m in recorder.messages if isinstance(m, Command)]
 
 
 async def test_enabled_action_without_handler_fails_startup(tmp_path: Path):
-    host = GameHost(InMemoryBus(), [make_feature(tmp_path, register=False)])
+    feature = make_feature(tmp_path, register=False)
+    host = GameHost(InMemoryBus(), [feature], ScenarioTable(EVERYTHING, feature.enabled_actions))
 
-    with pytest.raises(ConfigError, match=r"without a handler: demo\.wave"):
+    with pytest.raises(ConfigError, match=r"without a handler: demo\.dance, demo\.wave"):
         await host.run()

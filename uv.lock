@@ -8,6 +8,7 @@ members = [
     "tg-feature-looter",
     "tg-game",
     "tg-manager",
+    "tg-obs-gateway",
     "tg-overlay",
     "tg-runtime",
     "twitch-game",
@@ -406,6 +407,7 @@ source = { editable = "services/manager" }
 dependencies = [
     { name = "tg-contracts" },
     { name = "tg-game" },
+    { name = "tg-obs-gateway" },
     { name = "tg-overlay" },
     { name = "tg-runtime" },
 ]
@@ -414,8 +416,26 @@ dependencies = [
 requires-dist = [
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-game", editable = "services/game" },
+    { name = "tg-obs-gateway", editable = "services/obs_gateway" },
     { name = "tg-overlay", editable = "services/overlay" },
     { name = "tg-runtime", editable = "packages/runtime" },
+]
+
+[[package]]
+name = "tg-obs-gateway"
+version = "0.1.0"
+source = { editable = "services/obs_gateway" }
+dependencies = [
+    { name = "tg-contracts" },
+    { name = "tg-runtime" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tg-contracts", editable = "packages/contracts" },
+    { name = "tg-runtime", editable = "packages/runtime" },
+    { name = "websockets", specifier = ">=15" },
 ]
 
 [[package]]

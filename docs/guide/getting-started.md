@@ -29,7 +29,8 @@ Expected output:
 Configuration OK
 Features: looter
 Actions:  looter.open_chest
-Services: game, overlay
+Scenarios: lobby
+Services: game, overlay, obs
 ```
 
 If something is wrong, you get a message naming the file and key instead; see [Configuration → Errors](configuration.md#errors).
@@ -41,8 +42,11 @@ uv run tgame dev
 ```
 
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
-2. In the console, type `open_chest Alice` and press Enter.
-3. A "Alice opened a chest!" cue appears at the bottom of the page for 5 seconds.
+2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
+3. Type `open_chest Alice` and press Enter.
+4. A "Alice opened a chest!" cue appears at the bottom of the page for 5 seconds.
+
+Chests only open while a scenario that includes the looter is active. That's the point of scenarios.
 
 Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands.
 
@@ -60,6 +64,10 @@ Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands
 The page reconnects on its own if the system is restarted, so you don't need to refresh the source in OBS.
 
 The port and address come from `config/overlay.toml`; see [Configuration](configuration.md#overlaytoml).
+
+## Connect OBS
+
+To make the game follow your OBS scenes, set up obs-websocket and map your scenes to scenarios: see [OBS](obs.md).
 
 ## Next steps
 

@@ -5,18 +5,20 @@ The *why* behind these choices is in the [decision log](../mvp-plan.md#decision-
 ## Packages and allowed dependencies
 
 ```
-features/looter ─────┐
-                     ▼
-services/game ──► packages/runtime ──► packages/contracts
-services/overlay ────┘ ▲
-services/manager ──────┘  (+ imports services/game and services/overlay)
+features/looter ──────┐
+                      ▼
+services/game ────► packages/runtime ──► packages/contracts
+services/overlay ─────┘ ▲ ▲
+services/obs_gateway ───┘ │
+services/manager ─────────┘  (+ imports the services above)
 ```
 
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
 | `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API |
-| `services/game` | `tg_game` | Game host: sets up features, routes actions |
+| `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions |
+| `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/overlay` | `tg_overlay` | Web server for the OBS overlay |
 | `services/manager` | `tg_manager` | Composition root and the `tgame` command |
 | `features/<key>` | `tg_feature_<key>` | One feature each |
@@ -45,11 +47,16 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | Message | Kind | Published by | Handled by | Purpose |
 |---------|------|--------------|------------|---------|
 | `ActionTriggered` | Event | dev console (later: Twitch gateway) | game host | A viewer triggered `action` (e.g. `looter.open_chest`). Carries `viewer`, `source`, optional `user_input` and `redemption_id` |
+| `SceneChanged` | Event | OBS gateway, dev console (`scene`) | game host | The live scene is now `scene`. Also published when only *reporting* the current scene |
+| `CurrentSceneRequested` | Event | game host (on start) | OBS gateway | "Tell me the current scene"; answered with `SceneChanged` if OBS is connected |
+| `ScenarioChanged` | Event | game host | *(Twitch gateway, M3)* | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
+| `CurrentScenarioRequested` | Event | *(Twitch gateway, M3)* | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `looter.item_found`) with `data` |
 | `CompleteRedemption` | Command | features | *(Twitch gateway, M3)* | Fulfill or cancel (refund) a channel point redemption |
-| `SyncTriggers` | Command | *(game host, M2)* | *(Twitch gateway, M3)* | Make exactly these triggers available on Twitch |
 | `SendChatMessage` | Command | *(features, M4)* | *(Twitch gateway, M3)* | Write to chat |
 | `ServiceStateChanged` | Event | supervisor | *(manager UI, M5)* | A service is now `running`, `stopping`, `stopped` or `failed` |
+
+The `...Requested` events exist because services start one after another: whoever starts later asks for the current state instead of relying on having seen the last change. This way the start order doesn't matter.
 
 Supporting types: `Viewer` (`id`, `login`, `display_name`), the trigger specs `ChannelPointTrigger` and `ChatCommandTrigger` (union type `TriggerSpec`, see [configuration](../guide/configuration.md#actionsaction)), and `ActionTriggerBinding` (an action key plus a trigger).
 
@@ -82,13 +89,32 @@ Cancelling a task raises `CancelledError` at whatever the service is currently `
 
 ### Game host (`tg_game.GameHost`, name `game`)
 
-On start:
+It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` by the manager, see `tg_game.scenarios`). On start:
 
 1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` and calls the feature's `setup(ctx)`.
 2. It checks that every enabled action has a handler, and fails startup otherwise.
-3. It subscribes to `ActionTriggered` and calls the handler registered for `event.action`. Disabled and unknown actions are logged and ignored.
+3. It subscribes to `ActionTriggered`, `SceneChanged` and `CurrentScenarioRequested`.
+4. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested`.
 
-On stop, it cancels its own subscription and all subscriptions features made through their context.
+While running:
+
+- **`SceneChanged`**: it looks up the scenario for the scene (or the fallback). If that differs from the active one, it switches and publishes `ScenarioChanged`.
+- **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs.
+- **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
+
+`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context.
+
+**`ScenarioTable`** is built once at startup. It expands action patterns with `fnmatch` against the enabled action keys, keeping config order and dropping duplicates. It rejects a scene listed in two scenarios and an undefined fallback (`ConfigError`), and warns about patterns that match nothing. `for_scene(scene)` returns the scenario for an exact scene name, otherwise the fallback.
+
+### OBS gateway (`tg_obs_gateway.ObsGateway`, name `obs`)
+
+Added only if `obs.toml` has `enabled = true`.
+
+- `protocol.py` is a minimal **obs-websocket v5** client built on the `websockets` library, with no OBS-specific dependency. Messages are JSON `{"op": <opcode>, "d": {...}}`. The handshake goes: server *Hello* (op 0, with an auth challenge if a password is set), then client *Identify* (op 1: RPC version, `eventSubscriptions` bit flags, auth response), then server *Identified* (op 2). The auth response is `base64(sha256(base64(sha256(password + salt)) + challenge))`, so the password itself is never sent. A wrong password makes OBS close the connection with code 4009.
+- The gateway subscribes only to the *Scenes* event category (`1 << 2`). It reacts to the `CurrentProgramSceneChanged` event (op 5). After connecting, and on every `CurrentSceneRequested`, it sends a `GetCurrentProgramScene` request (op 6) and reports the answer (op 7). Both become `SceneChanged`.
+- `run()` loops: connect, run the session, and on connection errors wait `reconnect_seconds` and retry, logging once per outage. Authentication problems (`ObsAuthError`) are not retried; they fail the service.
+- The `connected` event is set while a session is established.
+- Protocol reference: [obs-websocket protocol.md](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md).
 
 ### Overlay (`tg_overlay.OverlayService`, name `overlay`)
 
@@ -100,7 +126,7 @@ On stop, it cancels its own subscription and all subscriptions features made thr
 
 ## Configuration loading
 
-`tg_runtime.ConfigStore(config_dir)` reads *sections*: `load("overlay", OverlaySettings)` merges defaults, then `config/overlay.toml`, then `TGAME_OVERLAY__*` variables, and validates the result with the model. Validation errors become a `ConfigError` with a readable message. Details for users are in [Configuration](../guide/configuration.md).
+`tg_runtime.ConfigStore(config_dir)` reads *sections*: `load("overlay", OverlaySettings)` merges defaults, then `config/overlay.toml`, then `config/overlay.local.toml`, then `TGAME_OVERLAY__*` variables, and validates the result with the model. Validation errors become a `ConfigError` with a readable message. Details for users are in [Configuration](../guide/configuration.md).
 
 Feature configuration (`tg_runtime.features`):
 
@@ -115,7 +141,8 @@ Feature configuration (`tg_runtime.features`):
    1. Load `app.toml` (`AppSettings`).
    2. `discover_features()` finds all installed features through the `tgame.features` entry point group.
    3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
-   4. Create the `InMemoryBus` and `Supervisor`, and add `GameHost` and `OverlayService` (with `overlay.toml` settings).
+   4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
+   5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings), in that order.
 2. Any `ConfigError` so far: print it, exit code 2.
 3. `asyncio.run(...)`: `supervisor.start_all()`, then wait forever (or run the dev console).
 4. Ctrl+C or `quit`: `supervisor.stop_all()`.

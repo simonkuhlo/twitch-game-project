@@ -12,7 +12,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from tg_game import GameHost
+from tg_game import GameHost, ScenariosSettings, ScenarioTable
+from tg_obs_gateway import ObsGateway, ObsSettings
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -46,16 +47,13 @@ class System:
     bus: InMemoryBus
     supervisor: Supervisor
     features: list[LoadedFeature[Any]]
+    game: GameHost
+    scenarios: ScenarioTable
 
     @property
     def actions(self) -> list[str]:
         """Fully qualified keys of all enabled actions."""
-        return [
-            feature.qualify(name)
-            for feature in self.features
-            for name, action in feature.config.actions.items()
-            if action.enabled
-        ]
+        return [key for feature in self.features for key in feature.enabled_actions]
 
 
 def build_system(
@@ -73,8 +71,15 @@ def build_system(
         discover_features() if available is None else available,
     )
 
+    actions = [key for feature in features for key in feature.enabled_actions]
+    scenarios = ScenarioTable(store.load("scenarios", ScenariosSettings), actions)
+    obs = store.load("obs", ObsSettings)
+
     bus = InMemoryBus()
     supervisor = Supervisor(bus)
-    supervisor.add(GameHost(bus, features))
+    game = GameHost(bus, features, scenarios)
+    supervisor.add(game)
     supervisor.add(OverlayService(bus, features, store.load("overlay", OverlaySettings)))
-    return System(bus=bus, supervisor=supervisor, features=features)
+    if obs.enabled:
+        supervisor.add(ObsGateway(bus, obs))
+    return System(bus=bus, supervisor=supervisor, features=features, game=game, scenarios=scenarios)

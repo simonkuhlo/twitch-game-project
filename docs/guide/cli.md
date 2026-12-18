@@ -13,7 +13,7 @@ All commands first load and validate the whole configuration. If it is invalid, 
 
 ## `tgame check`
 
-Validates the configuration and prints the enabled features, their enabled actions and the services, then exits. Use it after editing config files.
+Validates the configuration and prints the enabled features, their enabled actions, the scenarios and the services, then exits. Use it after editing config files.
 
 ## `tgame run`
 
@@ -26,7 +26,9 @@ Like `run`, plus an interactive console for triggering actions by hand. Log line
 | Console command | Effect |
 |-----------------|--------|
 | `<action> [viewer] [input...]` | Trigger an action as if a viewer did it |
-| `actions` | List the enabled actions |
+| `scene <name>` | Pretend OBS switched to scene `<name>` (spaces allowed), then show the status |
+| `status` | Show the active scenario and the actions available in it |
+| `actions` | List all enabled actions, available or not |
 | `help` | Show the command list |
 | `quit` or `exit` | Stop everything (Ctrl+C works too) |
 
@@ -36,7 +38,15 @@ Triggering an action:
 - `[viewer]` is the viewer's name. It is used as their display name; the login is the lowercase version. If omitted, `dev_viewer` is used.
 - Everything after the viewer name is passed to the action as the viewer's text input (for actions that take input, like a channel point reward with *requires input*).
 
-Examples:
+Actions only run if the active scenario offers them; see [scenarios](configuration.md#scenariostoml). Without OBS, use `scene` first:
+
+```
+> scene Lobby
+Scenario 'lobby': looter.open_chest
+> open_chest Alice
+```
+
+More examples:
 
 ```
 > open_chest
@@ -58,12 +68,15 @@ That is: time, level, the module that logged, and the message. Useful ones:
 
 | Message | Meaning |
 |---------|---------|
-| `Service <name> is running / stopping / stopped` | Service lifecycle |
+| `Service <name>: running` (or `stopping`, `stopped`, `failed`) | Service lifecycle |
 | `Service <name> failed` | A service crashed; the traceback follows. The other services keep running |
 | `Game host ready with actions: ...` | Features are set up; these actions can be triggered |
 | `Overlay at http://...` | The overlay page's address |
 | `Cue ... played, but no overlay page is connected` | Nobody would see it: open the overlay page or check the OBS Browser Source |
 | `Ignoring unknown or disabled action ...` | The action key is wrong, or the action is disabled in config |
+| `Ignoring ...: not available in scenario ...` | The action isn't part of the active scenario (or no scenario is active) |
+| `Scene '...' activates scenario ...` | The scenario changed because of a scene switch |
+| `Connected to OBS` / `OBS scene: ...` / `OBS not reachable` | OBS connection; see [OBS](obs.md#problems) |
 | `No configured cue ...` | A feature asked for a cue that has no `[cues.*]` entry |
 
 `uvicorn.error` is the name of the web server's general logger; its messages are not necessarily errors.
