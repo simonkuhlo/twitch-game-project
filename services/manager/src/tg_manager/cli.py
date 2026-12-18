@@ -1,8 +1,8 @@
 """The ``tgame`` command.
 
 tgame check   validate the configuration and list features and actions
-tgame run     run the system until Ctrl+C
-tgame dev     run the system with a console for triggering actions by hand
+tgame [run]   start the manager (web UI), which runs the system, until Ctrl+C
+tgame dev     like run, plus a console for triggering actions by hand
 """
 
 import argparse
@@ -14,8 +14,10 @@ import threading
 from pathlib import Path
 
 from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage, Viewer
+from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.system import System, build_system
-from tg_runtime import ConfigError, run_forever
+from tg_manager.web import WebServer
+from tg_runtime import ConfigError, ConfigStore, run_forever
 
 logger = logging.getLogger("tgame")
 
@@ -32,7 +34,7 @@ Commands:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tgame", description="Twitch game system")
-    parser.add_argument("command", choices=["check", "run", "dev"])
+    parser.add_argument("command", nargs="?", default="run", choices=["check", "run", "dev"])
     parser.add_argument("--config", type=Path, default=Path("config"), help="config directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     args = parser.parse_args()
@@ -43,16 +45,23 @@ def main() -> None:
         datefmt="%H:%M:%S",
     )
     try:
-        system = build_system(args.config)
+        if args.command == "check":
+            _print_summary(build_system(args.config))
+            return
+        # Only the manager's own settings must be valid to start: the rest can be fixed
+        # in the UI, so an invalid system config is reported there instead of exiting.
+        settings = ConfigStore(args.config).load("manager", ManagerSettings)
     except ConfigError as error:
         print(error, file=sys.stderr)
         sys.exit(2)
 
-    if args.command == "check":
-        _print_summary(system)
-        return
-    with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_serve(system, dev_console=args.command == "dev"))
+    manager = Manager(args.config, settings)
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            asyncio.run(_serve(manager, dev_console=args.command == "dev"))
+    except OSError as error:  # e.g. the UI port is taken
+        print(f"Can't start the manager UI on {settings.host}:{settings.port}: {error}")
+        sys.exit(1)
 
 
 def _print_summary(system: System) -> None:
@@ -63,18 +72,28 @@ def _print_summary(system: System) -> None:
     print(f"Services: {', '.join(system.supervisor.names)}")
 
 
-async def _serve(system: System, *, dev_console: bool) -> None:
-    await system.supervisor.start_all()
+async def _serve(manager: Manager, *, dev_console: bool) -> None:
+    # Log lines also go to the UI. Removed again at the end, so tests can run this twice.
+    ui_log = UiLogHandler(manager, asyncio.get_running_loop())
+    logging.getLogger().addHandler(ui_log)
     try:
-        if dev_console:
-            await _dev_console(system)
-        else:
-            await run_forever()
+        async with WebServer(manager).running():
+            if manager.settings.autostart:
+                await manager.start_system()
+            else:
+                manager.build()  # so the UI lists the services and shows config errors
+            try:
+                if dev_console:
+                    await _dev_console(manager)
+                else:
+                    await run_forever()
+            finally:
+                await manager.stop_system()
     finally:
-        await system.supervisor.stop_all()
+        logging.getLogger().removeHandler(ui_log)
 
 
-async def _dev_console(system: System) -> None:
+async def _dev_console(manager: Manager) -> None:
     lines = _stdin_lines()
 
     async def show_chat(command: Command) -> None:
@@ -82,7 +101,7 @@ async def _dev_console(system: System) -> None:
         if isinstance(command, SendChatMessage):
             print(f"[chat] {command.text}")
 
-    system.bus.subscribe(Command, show_chat)
+    manager.observe(Command, show_chat)  # also on systems rebuilt from the UI
     await asyncio.sleep(0.5)  # let startup logs print before the prompt
     print(DEV_HELP)
     while True:
@@ -98,6 +117,14 @@ async def _dev_console(system: System) -> None:
                 return
             case ["help"]:
                 print(DEV_HELP)
+                continue
+            case _:
+                pass
+        system = manager.system  # the UI may have rebuilt it since the last command
+        if system is None:
+            print("The system isn't built (invalid configuration?). See the manager UI.")
+            continue
+        match words:
             case ["actions"]:
                 print("\n".join(system.actions) or "No actions enabled")
             case ["status"]:

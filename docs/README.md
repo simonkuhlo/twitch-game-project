@@ -7,6 +7,7 @@ This folder documents **what the system does today**. Plans and decisions for th
 | Page | What's in it |
 |------|--------------|
 | [Getting started](guide/getting-started.md) | Install, first run, adding the overlay to OBS |
+| [Manager UI](guide/manager.md) | The web page for starting and stopping services, the live event log and the settings editor |
 | [Command line](guide/cli.md) | `tgame check`, `run`, `dev` and the dev console |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
@@ -25,7 +26,7 @@ Each feature documents itself in its own folder:
 
 | Page | What's in it |
 |------|--------------|
-| [Architecture](dev/architecture.md) | Packages, bus and messages, services and their lifecycle, startup sequence |
+| [Architecture](dev/architecture.md) | Packages, bus and messages, services and their lifecycle, the manager, startup sequence |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
 
 ## Implementation status
@@ -38,7 +39,7 @@ Each feature documents itself in its own folder:
 | OBS scene → scenario switching | Implemented (M2) |
 | Twitch channel points and chat commands | Implemented (M3) |
 | Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4) |
-| Manager web UI | Planned (M5) |
+| Manager web UI: services, live event log, settings editor, single entry point | Implemented (M5) |
 
 ## Keeping these docs current
 

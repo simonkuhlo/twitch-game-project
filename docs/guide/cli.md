@@ -1,27 +1,35 @@
 # Command line: `tgame`
 
 ```
-uv run tgame {check,run,dev} [--config DIR] [-v]
+uv run tgame [check|run|dev] [--config DIR] [-v]
 ```
+
+Without a command, `tgame` means `tgame run`.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `--config DIR` | `config` | Folder with the configuration files, relative to the current directory |
 | `-v`, `--verbose` | off | Debug logging (very chatty) |
 
-All commands first load and validate the whole configuration. If it is invalid, the error is printed and the command exits with **exit code 2** without starting anything.
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | Finished normally (Ctrl+C or `quit` included) |
+| `1` | The manager UI couldn't start, usually because its port is taken (another `tgame` running?) |
+| `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev` |
 
 ## `tgame check`
 
-Validates the configuration and prints the enabled features, their enabled actions, the scenarios and the services, then exits. Use it after editing config files.
+Validates the whole configuration and prints the enabled features, their enabled actions, the scenarios and the services, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.
 
 ## `tgame run`
 
-Starts all services and runs until you press **Ctrl+C**. On Ctrl+C every service is stopped cleanly, in reverse start order.
+The single entry point for normal use. Starts the [manager UI](manager.md) at http://127.0.0.1:8091/, which then starts all services (unless `autostart = false` in [`manager.toml`](configuration.md#managertoml)). Runs until you press **Ctrl+C**; then every service is stopped cleanly, in reverse start order.
+
+If the configuration is invalid, `run` doesn't exit: the manager keeps running, logs the error and shows it in the UI, where you can fix it and press **Start**. Only an invalid `manager.toml` stops `tgame` right away (exit code 2).
 
 ## `tgame dev`
 
-Like `run`, plus an interactive console for triggering actions by hand. Log lines and the `>` prompt share the terminal, so the prompt may appear between log lines; just keep typing.
+Like `run` (manager UI included), plus an interactive console for triggering actions by hand. The console always works on the current system, also after you restart it from the UI. Log lines and the `>` prompt share the terminal, so the prompt may appear between log lines; just keep typing.
 
 | Console command | Effect |
 |-----------------|--------|
@@ -75,6 +83,9 @@ That is: time, level, the module that logged, and the message. Useful ones:
 
 | Message | Meaning |
 |---------|---------|
+| `Manager UI at http://...` | The manager UI's address |
+| `Configuration is invalid, nothing started` | The error follows; fix it, then press **Start** in the manager UI |
+| `Saved <section>: <keys>` | Settings were saved from the manager UI; they apply after a restart |
 | `Service <name>: running` (or `stopping`, `stopped`, `failed`) | Service lifecycle |
 | `Service <name> failed` | A service crashed; the traceback follows. The other services keep running |
 | `Game host ready with actions: ...` | Features are set up; these actions can be triggered |
@@ -86,4 +97,6 @@ That is: time, level, the module that logged, and the message. Useful ones:
 | `Connected to OBS` / `OBS scene: ...` / `OBS not reachable` | OBS connection; see [OBS](obs.md#problems) |
 | `No configured cue ...` | A feature asked for a cue that has no `[cues.*]` entry |
 
-`uvicorn.error` is the name of the web server's general logger; its messages are not necessarily errors.
+`uvicorn.error` is the name of the web server's general logger (overlay and manager UI); its messages are not necessarily errors.
+
+The same log lines appear in the manager UI's *Log* tab.

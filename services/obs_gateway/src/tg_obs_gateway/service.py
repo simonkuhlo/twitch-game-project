@@ -31,7 +31,7 @@ CURRENT_SCENE_REQUEST = "current-scene"
 class ObsSettings(BaseModel):
     """``config/obs.toml``."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     enabled: bool = True
     host: str = "127.0.0.1"

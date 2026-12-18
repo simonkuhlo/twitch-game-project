@@ -1,0 +1,7 @@
+# The manager UI: http://127.0.0.1:8091/ (see docs/guide/manager.md).
+# Read once when tgame starts.
+host = "127.0.0.1"
+port = 8091
+
+# Start all services when tgame starts. false: start them from the UI.
+autostart = true

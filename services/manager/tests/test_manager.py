@@ -1,0 +1,264 @@
+"""The manager core, and its web API against the real uvicorn server."""
+
+import asyncio
+import json
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+import websockets
+from websockets.exceptions import InvalidStatus
+
+from tg_contracts import (
+    Event,
+    OperatorPromptCleared,
+    OperatorPromptRaised,
+    SceneChanged,
+)
+from tg_manager.manager import Manager, ManagerSettings, Update
+from tg_manager.web import WebServer
+
+
+def write_config(path: Path) -> Path:
+    path.mkdir()
+    (path / "app.toml").write_text('[features]\nenabled = ["looter"]\n', encoding="utf-8")
+    (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
+    (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
+    (path / "scenarios.toml").write_text(
+        'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
+    )
+    return path
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Path:
+    return write_config(tmp_path / "config")
+
+
+@pytest.fixture
+async def manager(config: Path) -> AsyncGenerator[Manager]:
+    manager = Manager(config, ManagerSettings(port=0), environ={})
+    yield manager
+    await manager.stop_system()
+
+
+def states(manager: Manager) -> dict[str, str]:
+    return {s["name"]: s["state"] for s in manager.snapshot()["services"]}
+
+
+async def test_starts_and_stops_the_system(manager: Manager):
+    await manager.start_system()
+    await asyncio.sleep(0.1)
+    assert states(manager) == {"game": "running", "overlay": "running"}
+    assert manager.snapshot()["scenario"] == {
+        "name": "all",
+        "actions": ["looter.open_chest", "looter.show_inventory"],
+    }
+
+    await manager.stop_service("overlay")
+    assert states(manager) == {"game": "running", "overlay": "stopped"}
+
+    await manager.stop_system()
+    assert states(manager) == {"game": "stopped", "overlay": "stopped"}
+
+
+async def test_invalid_config_is_reported_and_can_be_fixed(manager: Manager, config: Path):
+    (config / "app.toml").write_text('[features]\nenabled = ["nope"]\n', encoding="utf-8")
+    await manager.start_system()
+
+    snapshot = manager.snapshot()
+    assert snapshot["system"]["built"] is False
+    assert "'nope' is enabled but not installed" in snapshot["system"]["config_error"]
+    assert snapshot["services"] == []
+
+    (config / "app.toml").write_text('[features]\nenabled = ["looter"]\n', encoding="utf-8")
+    await manager.start_system()
+    assert manager.snapshot()["system"]["config_error"] is None
+    assert states(manager)["game"] == "running"
+
+
+async def test_starting_a_stopped_system_rereads_the_config(manager: Manager, config: Path):
+    await manager.start_system()
+    first = manager.system
+    manager.config_saved()
+    assert manager.snapshot()["system"]["config_changed"] is True
+
+    await manager.start_system()  # already running: same system
+    assert manager.system is first
+
+    await manager.restart_system()
+    assert manager.system is not first
+    assert manager.snapshot()["system"]["config_changed"] is False
+
+
+async def test_bus_messages_reach_listeners_and_history(manager: Manager):
+    manager.build()
+    queue = manager.listen()
+    assert manager.system is not None
+    await manager.system.bus.publish(SceneChanged(scene="Lobby"))
+
+    update = queue.get_nowait()
+    assert update["type"] == "message"
+    assert update["kind"] == "event"
+    assert update["name"] == "SceneChanged"
+    assert update["data"] == {"scene": "Lobby"}
+    assert manager.history[-1] == update
+
+
+async def test_observers_survive_rebuilds(manager: Manager):
+    seen: list[str] = []
+
+    async def record(event: SceneChanged) -> None:
+        seen.append(event.scene)
+
+    manager.build()
+    manager.observe(SceneChanged, record)
+    manager.build()
+    assert manager.system is not None
+    await manager.system.bus.publish(SceneChanged(scene="Lobby"))
+    assert seen == ["Lobby"]
+
+
+async def test_operator_prompts_are_shown_until_cleared(manager: Manager):
+    manager.build()
+    assert manager.system is not None
+    bus = manager.system.bus
+    await bus.publish(
+        OperatorPromptRaised(key="x.login", service="x", text="Log in", url="https://a")
+    )
+    assert [p["text"] for p in manager.snapshot()["prompts"]] == ["Log in"]
+
+    await bus.publish(OperatorPromptCleared(key="x.login"))
+    assert manager.snapshot()["prompts"] == []
+
+
+# --- web ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def server(manager: Manager) -> AsyncGenerator[str]:
+    web = WebServer(manager)
+    async with web.running():
+        yield f"127.0.0.1:{web.bound_port}"
+
+
+@pytest.fixture
+async def client(server: str) -> AsyncGenerator[httpx2.AsyncClient]:
+    async with httpx2.AsyncClient(
+        base_url=f"http://{server}", headers={"X-Tgame": "1"}, timeout=10
+    ) as client:
+        yield client
+
+
+async def test_page_and_static_files_are_served(client: httpx2.AsyncClient):
+    assert "tgame manager" in (await client.get("/")).text
+    for name in ("manager.js", "form.js", "manager.css"):
+        assert (await client.get(f"/static/{name}")).status_code == 200
+
+
+async def test_system_and_services_via_http(client: httpx2.AsyncClient):
+    response = await client.post("/api/system/start")
+    assert response.status_code == 200
+    assert {s["name"] for s in response.json()["services"]} == {"game", "overlay"}
+
+    stopped = (await client.post("/api/services/overlay/stop")).json()
+    assert {s["name"]: s["state"] for s in stopped["services"]}["overlay"] == "stopped"
+    assert (await client.post("/api/services/nope/start")).status_code == 404
+    assert (await client.post("/api/system/explode")).status_code == 422
+
+
+async def test_requests_without_the_header_are_refused(client: httpx2.AsyncClient):
+    response = await client.post("/api/system/stop", headers={"X-Tgame": ""})
+    assert response.status_code == 200, "an empty header still counts"
+    del client.headers["X-Tgame"]
+    assert (await client.post("/api/system/stop")).status_code == 403
+    assert (await client.get("/api/state")).status_code == 200, "reading is fine"
+
+
+async def test_foreign_host_header_is_refused(client: httpx2.AsyncClient):
+    response = await client.get("/api/state", headers={"Host": "evil.example:80"})
+    assert response.status_code == 400
+
+
+async def test_settings_sections_include_discovered_features(client: httpx2.AsyncClient):
+    keys = [s["key"] for s in (await client.get("/api/config")).json()]
+    assert keys[:5] == ["app", "scenarios", "overlay", "obs", "twitch"]
+    assert "features/looter" in keys
+    assert keys[-1] == "manager"
+
+    view = (await client.get("/api/config/features/looter")).json()
+    assert "settings" in view["schema"]["properties"]
+    assert view["value"]["actions"]["open_chest"]["enabled"] is True
+    assert (await client.get("/api/config/nope")).status_code == 404
+
+
+async def test_saving_settings_marks_the_system_as_changed(
+    client: httpx2.AsyncClient, manager: Manager, config: Path
+):
+    await client.post("/api/system/start")
+    view = (await client.get("/api/config/obs")).json()
+    value = {**view["value"], "port": 4456}
+
+    response = await client.put(
+        "/api/config/obs", json={"value": value, "version": view["version"]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["changed"] == [["port"]]
+    assert "port = 4456" in (config / "obs.toml").read_text(encoding="utf-8")
+    assert manager.snapshot()["system"]["config_changed"] is True
+
+    stale = await client.put("/api/config/obs", json={"value": value, "version": view["version"]})
+    assert stale.status_code == 409
+
+
+async def test_invalid_settings_come_back_with_field_errors(client: httpx2.AsyncClient):
+    view = (await client.get("/api/config/scenarios")).json()
+    value = {**view["value"], "fallback": "missing"}
+
+    response = await client.put(
+        "/api/config/scenarios", json={"value": value, "version": view["version"]}
+    )
+
+    assert response.status_code == 422
+    assert "missing" in response.json()["message"]
+
+    view = (await client.get("/api/config/obs")).json()
+    response = await client.put(
+        "/api/config/obs",
+        json={"value": {**view["value"], "port": "x"}, "version": view["version"]},
+    )
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["path"] == ["port"]
+
+
+async def receive(socket: Any, kind: str) -> Update:
+    while True:
+        update: Update = json.loads(await asyncio.wait_for(socket.recv(), timeout=5))
+        if update["type"] == kind:
+            return update
+
+
+async def test_websocket_sends_history_state_and_live_messages(server: str, manager: Manager):
+    await manager.start_system()
+    async with websockets.connect(f"ws://{server}/ws") as socket:
+        history = await receive(socket, "history")
+        assert any(e.get("name") == "ScenarioChanged" for e in history["entries"])
+        assert (await receive(socket, "state"))["system"]["built"] is True
+
+        assert manager.system is not None
+        await manager.system.bus.publish(Demo(note="hi"))
+        message = await receive(socket, "message")
+        assert (message["name"], message["data"]) == ("Demo", {"note": "hi"})
+
+
+async def test_websocket_from_another_site_is_refused(server: str):
+    with pytest.raises(InvalidStatus):
+        async with websockets.connect(f"ws://{server}/ws", origin="http://evil.example"):  # pyright: ignore[reportArgumentType]
+            pass
+
+
+class Demo(Event):
+    note: str

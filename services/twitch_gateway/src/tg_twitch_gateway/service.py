@@ -27,6 +27,8 @@ from tg_contracts import (
     ChatCommandTrigger,
     CompleteRedemption,
     CurrentScenarioRequested,
+    OperatorPromptCleared,
+    OperatorPromptRaised,
     ScenarioChanged,
     SendChatMessage,
     Viewer,
@@ -50,6 +52,7 @@ logger = logging.getLogger(__name__)
 
 REDEMPTION_ADDED = "channel.channel_points_custom_reward_redemption.add"
 CHAT_MESSAGE = "channel.chat.message"
+LOGIN_PROMPT = "twitch.login"
 SUBSCRIPTIONS = {REDEMPTION_ADDED: "redemptions", CHAT_MESSAGE: "chat commands"}
 """EventSub types we subscribe to (all version 1), and what depends on each."""
 
@@ -111,6 +114,16 @@ class TwitchGateway:
         self.listening = asyncio.Event()
         """Set while EventSub is connected and subscribed (used by tests and later the UI)."""
 
+    async def _ask_for_login(self, url: str, code: str) -> None:
+        await self._bus.publish(
+            OperatorPromptRaised(
+                key=LOGIN_PROMPT,
+                service=self.name,
+                text=f"Twitch login needed: confirm the code {code} (log in as the broadcaster)",
+                url=url,
+            )
+        )
+
     async def run(self) -> None:
         subscriptions = [
             self._bus.subscribe(ScenarioChanged, self._on_scenario_changed),
@@ -119,8 +132,11 @@ class TwitchGateway:
         ]
         try:
             async with httpx2.AsyncClient(timeout=15, transport=self._transport) as http:
-                auth = TwitchAuth(http, self._settings)
-                self._user = await auth.sign_in()
+                auth = TwitchAuth(http, self._settings, on_login_needed=self._ask_for_login)
+                try:
+                    self._user = await auth.sign_in()
+                finally:
+                    await self._bus.publish(OperatorPromptCleared(key=LOGIN_PROMPT))
                 self._helix = Helix(http, auth, self._settings.api_url)
                 logger.info("Signed in to Twitch as %s", self._user.login)
                 try:

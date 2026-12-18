@@ -35,11 +35,21 @@ Services: game, overlay, obs
 
 If something is wrong, you get a message naming the file and key instead; see [Configuration → Errors](configuration.md#errors).
 
+## Start it
+
+```powershell
+uv run tgame
+```
+
+This starts the **manager UI** at http://127.0.0.1:8091/ and all services. Open it in a browser: it shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
+
 ## First run with the dev console
 
 ```powershell
 uv run tgame dev
 ```
+
+`dev` is the same as `tgame` plus a console for triggering actions by hand.
 
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
@@ -49,13 +59,13 @@ uv run tgame dev
 
 Chests only open while a scenario that includes the looter is active. That's the point of scenarios.
 
-Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands.
+Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands. Meanwhile, the manager UI's *Events* tab shows each step as a message: `ActionTriggered`, `PlayCue`, `SendChatMessage`.
 
 The dev console works without Twitch. To let viewers trigger actions with channel points and chat commands, [connect Twitch](twitch.md).
 
 ## Add the overlay to OBS
 
-1. Start the system: `uv run tgame run` (or `dev`).
+1. Start the system: `uv run tgame` (or `tgame dev`).
 2. In OBS, in the scene where the overlay should appear, click **+** under *Sources* → **Browser**.
 3. Set:
    - **URL:** `http://127.0.0.1:8090/` (without `?debug`, so the background stays transparent)

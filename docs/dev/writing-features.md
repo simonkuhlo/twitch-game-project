@@ -58,9 +58,12 @@ from tg_runtime import FeatureContext
 
 
 class DuelSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")  # typos in config become errors
+    # extra="forbid": typos in config become errors.
+    # use_attribute_docstrings: field docstrings become help texts in the manager UI.
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     winner_text: str
+    """Shown when a duel ends. {winner} is replaced by the winner's name."""
 
 
 def setup(ctx: FeatureContext[DuelSettings]) -> None:
@@ -88,6 +91,8 @@ feature = FeatureDefinition(
 ```
 
 Every tunable value (texts, numbers, timings) goes in the settings model, never as a literal in the handler.
+
+The [manager UI](../guide/manager.md#settings) builds its settings form from the model's JSON schema, so the feature gets a settings page (`features/duel`) without any other change. Plain fields, nested models, lists, `dict[str, Model]`, `X | None`, `Literal[...]` and tagged unions get proper form controls; anything else is edited as JSON text. Use `pydantic.SecretStr` for secrets: the UI never shows or writes them.
 
 ## 3. Write `defaults.toml`
 
@@ -170,7 +175,7 @@ If a feature needs something the context doesn't offer, extend the generic API i
 2. `uv sync`
 3. `config/app.toml`: add `"duel"` to `features.enabled`.
 4. `uv run tgame check` should list the feature and its actions.
-5. `uv run tgame dev`, then `challenge SomeViewer`.
+5. `uv run tgame dev`, then `challenge SomeViewer`. The manager UI (http://127.0.0.1:8091/) shows the action and the cue in its *Events* tab, and the feature's settings under *Settings*.
 
 ## 7. Document and test
 

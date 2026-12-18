@@ -18,7 +18,7 @@ CHAT_MESSAGE_LIMIT = 500
 class InventoryTexts(BaseModel):
     """Chat replies of ``looter.show_inventory``. ``{placeholders}`` are filled in."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     reply: str = "{viewer}'s inventory: {items}"
     empty: str = "{viewer} hasn't found anything yet. Open a chest!"
@@ -42,7 +42,7 @@ class InventoryTexts(BaseModel):
 
 
 class LooterSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     rarities: dict[str, Rarity]
     """Rarity key → rarity, listed from most common to rarest."""

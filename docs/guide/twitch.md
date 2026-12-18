@@ -32,13 +32,13 @@ The client ID isn't a secret, but it belongs to your Twitch app, which is why it
 
 ## 3. Log in (once)
 
-Start the system (`uv run tgame dev` or `run`). The first time, the log shows:
+Start the system (`uv run tgame` or `tgame dev`). The first time, the [manager UI](manager.md) shows a banner *Twitch login needed: confirm the code ABCD1234* with an **Open** link, and the log shows:
 
 ```
 WARNING tg_twitch_gateway.auth: Twitch login needed: open https://www.twitch.tv/activate?device-code=ABCD1234 and confirm the code ABCD1234 (log in as the broadcaster)
 ```
 
-Open the link, log in **with your broadcaster account** and allow access. The gateway notices within a few seconds:
+Open the link, log in **with your broadcaster account** and allow access. The gateway notices within a few seconds, and the banner disappears:
 
 ```
 INFO    tg_twitch_gateway.auth: Twitch login confirmed
@@ -102,8 +102,8 @@ Remove the two `eventsub_*` lines again to go back to the real channel.
 |-------------|---------------|
 | `client_id is required when Twitch is enabled` | Add `client_id` to `config/twitch.local.toml` |
 | `Twitch refused to start the login (invalid client)` | Wrong `client_id`, or the app's client type isn't *Public* |
-| `Twitch login failed: ...` | The login wasn't confirmed in time (about 30 minutes) or was declined. Restart and try again |
-| `Twitch refused to renew the login` / `The Twitch login was revoked` | You disconnected the app on Twitch, or changed your password. Restart to log in again |
+| `Twitch login failed: ...` | The login wasn't confirmed in time (about 30 minutes) or was declined. Start the `twitch` service again in the [manager UI](manager.md) to get a new code |
+| `Twitch refused to renew the login` / `The Twitch login was revoked` | You disconnected the app on Twitch, or changed your password. Start the `twitch` service again in the manager UI to log in again |
 | `Can't read channel point rewards (403 ...)` | Channel points need an Affiliate or Partner channel |
 | `... wasn't created by this app` | A reward with the same title already exists, created by hand or by another app. Rename or delete it, or change the `title` in the config |
 | `Can't subscribe to <type>, ... won't work` | Twitch (or the mock server) rejected one event type. The rest keeps working. On the real channel, a missing permission is the usual cause: delete `data/twitch-token.json` and log in again |

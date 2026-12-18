@@ -107,3 +107,23 @@ class ServiceStateChanged(Event):
     service: str
     state: ServiceState
     error: str | None = None
+
+
+class OperatorPromptRaised(Event):
+    """A service needs the operator (the streamer) to do something, e.g. confirm a login.
+
+    Shown prominently by the manager UI until a matching :class:`OperatorPromptCleared`.
+    """
+
+    key: str
+    """Identifies the prompt, e.g. ``twitch.login``. Raising it again replaces it."""
+    service: str
+    text: str
+    url: str | None = None
+    """Where the operator should go, if anywhere."""
+
+
+class OperatorPromptCleared(Event):
+    """The prompt ``key`` is done or no longer relevant."""
+
+    key: str

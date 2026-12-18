@@ -22,6 +22,9 @@ from tg_contracts import (
     ChatCommandTrigger,
     CompleteRedemption,
     CurrentScenarioRequested,
+    Event,
+    OperatorPromptCleared,
+    OperatorPromptRaised,
     ScenarioChanged,
     SendChatMessage,
 )
@@ -350,6 +353,35 @@ async def test_requests_scenario_and_creates_its_rewards(tmp_path: Path):
     assert api.enabled_titles() == [], "rewards are disabled when the gateway stops"
 
 
+async def test_login_prompt_is_raised_and_cleared(tmp_path: Path):
+    api = FakeTwitchApi()  # no stored token: the device code flow runs
+    bus = InMemoryBus()
+    prompts: list[OperatorPromptRaised | OperatorPromptCleared] = []
+
+    async def record(event: Event) -> None:
+        if isinstance(event, OperatorPromptRaised | OperatorPromptCleared):
+            prompts.append(event)
+
+    bus.subscribe(Event, record)
+    async with eventsub_server() as eventsub:
+        gateway = TwitchGateway(bus, settings(tmp_path, eventsub.url), transport=api.transport)
+        supervisor = Supervisor(bus)
+        supervisor.add(gateway)
+        await supervisor.start_all()
+        try:
+            async with asyncio.timeout(2):
+                await gateway.listening.wait()
+        finally:
+            await supervisor.stop_all()
+
+    raised, cleared = prompts
+    assert isinstance(raised, OperatorPromptRaised)
+    assert "ABCD1234" in raised.text
+    assert raised.url is not None
+    assert isinstance(cleared, OperatorPromptCleared)
+    assert cleared.key == raised.key
+
+
 async def test_scenario_without_the_reward_disables_it(tmp_path: Path):
     api = FakeTwitchApi()
     store_token(tmp_path)
@@ -531,6 +563,19 @@ async def test_without_token_runs_device_code_flow(
     assert auth.access_token == "from-device"
     assert "ABCD1234" in caplog.text
     assert (tmp_path / "token.json").is_file()
+
+
+async def test_device_code_is_reported_to_the_callback(tmp_path: Path):
+    api = FakeTwitchApi()
+    prompts: list[tuple[str, str]] = []
+
+    async def login_needed(url: str, code: str) -> None:
+        prompts.append((url, code))
+
+    async with httpx2.AsyncClient(transport=api.transport) as http:
+        await TwitchAuth(http, settings(tmp_path), on_login_needed=login_needed).sign_in()
+
+    assert [code for _, code in prompts] == ["ABCD1234"]
 
 
 async def test_unusable_refresh_token_falls_back_to_device_flow(tmp_path: Path):
