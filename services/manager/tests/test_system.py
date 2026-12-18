@@ -23,7 +23,7 @@ def test_builds_from_config_with_discovered_features(tmp_path: Path):
     system = build_system(write_config(tmp_path / "config", '"looter"'), environ={})
 
     assert [f.key for f in system.features] == ["looter"]
-    assert system.actions == ["looter.open_chest"]
+    assert system.actions == ["looter.open_chest", "looter.show_inventory"]
     assert system.supervisor.names == ["game", "overlay"]
     assert system.scenarios.names == ["all"]
 
@@ -53,7 +53,10 @@ def test_enabled_twitch_without_client_id_is_a_config_error(tmp_path: Path):
 def test_shipped_config_is_valid():
     repo_config = Path(__file__).resolve().parents[3] / "config"
 
-    assert build_system(repo_config, environ={}).actions == ["looter.open_chest"]
+    assert build_system(repo_config, environ={}).actions == [
+        "looter.open_chest",
+        "looter.show_inventory",
+    ]
 
 
 def test_unknown_feature_is_a_config_error(tmp_path: Path):

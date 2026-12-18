@@ -15,7 +15,7 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
 from tg_runtime.bus import EventBus, Handler, Subscription
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
+from tg_runtime.storage import FeatureStorage
 
 logger = logging.getLogger(__name__)
 
@@ -121,11 +122,15 @@ class LoadedFeature[S: BaseModel]:
 class FeatureContext[S: BaseModel]:
     """Passed to ``FeatureDefinition.setup``. Everything a feature may use."""
 
-    def __init__(self, feature: LoadedFeature[S], bus: EventBus) -> None:
+    def __init__(
+        self, feature: LoadedFeature[S], bus: EventBus, *, data_dir: Path | None = None
+    ) -> None:
         self._feature = feature
         self._bus = bus
+        self._data_dir = data_dir
         self._handlers: dict[str, ActionHandler] = {}
         self._subscriptions: list[Subscription] = []
+        self._storage: FeatureStorage | None = None
 
     @property
     def key(self) -> str:
@@ -149,6 +154,19 @@ class FeatureContext[S: BaseModel]:
             )
         self._handlers[self._feature.qualify(name)] = handler
 
+    def open_storage(self, migrations: Sequence[str]) -> FeatureStorage:
+        """This feature's own SQLite database, created and migrated on first use.
+
+        Call once in ``setup``. ``migrations`` are SQL scripts applied in order; see
+        :mod:`tg_runtime.storage`. The host closes the database when it stops.
+        """
+        if self._storage is not None:
+            raise RuntimeError(f"Feature {self.key!r} opened its storage twice")
+        if self._data_dir is None:
+            raise RuntimeError("This context has no data directory, so no storage")
+        self._storage = FeatureStorage(self._data_dir / f"{self.key}.sqlite3", migrations)
+        return self._storage
+
     async def play_cue(self, name: str, /, **data: JsonValue) -> None:
         """Ask the overlay to play one of this feature's cues."""
         if name not in self._feature.config.cues:
@@ -162,11 +180,14 @@ class FeatureContext[S: BaseModel]:
         """Like ``EventBus.subscribe``, but cancelled automatically when the host stops."""
         self._subscriptions.append(self._bus.subscribe(message_type, handler))
 
-    def close(self) -> None:
+    async def close(self) -> None:
         """Called by the host on shutdown. Features don't call this."""
         for subscription in self._subscriptions:
             subscription.cancel()
         self._subscriptions.clear()
+        if self._storage is not None:
+            await self._storage.close()
+            self._storage = None
 
 
 # --- Discovery -----------------------------------------------------------

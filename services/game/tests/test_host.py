@@ -118,7 +118,7 @@ async def start(
     feature = make_feature(tmp_path, register)
     table = ScenarioTable(settings, feature.enabled_actions)
     supervisor = Supervisor(bus)
-    supervisor.add(GameHost(bus, [feature], table))
+    supervisor.add(GameHost(bus, [feature], table, data_dir=tmp_path / "data"))
     await supervisor.start_all()
     if register:
         await asyncio.wait_for(recorder.host_ready.wait(), timeout=1)
@@ -199,7 +199,8 @@ async def test_stopping_unsubscribes_everything(tmp_path: Path):
 
 async def test_enabled_action_without_handler_fails_startup(tmp_path: Path):
     feature = make_feature(tmp_path, register=False)
-    host = GameHost(InMemoryBus(), [feature], ScenarioTable(EVERYTHING, feature.enabled_actions))
+    table = ScenarioTable(EVERYTHING, feature.enabled_actions)
+    host = GameHost(InMemoryBus(), [feature], table, data_dir=tmp_path / "data")
 
     with pytest.raises(ConfigError, match=r"without a handler: demo\.dance, demo\.wave"):
         await host.run()

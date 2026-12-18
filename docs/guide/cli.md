@@ -42,7 +42,7 @@ Actions only run if the active scenario offers them; see [scenarios](configurati
 
 ```
 > scene Lobby
-Scenario 'lobby': looter.open_chest
+Scenario 'lobby': looter.open_chest, looter.show_inventory
 > open_chest Alice
 ```
 
@@ -52,6 +52,13 @@ More examples:
 > open_chest
 > open_chest Alice
 > looter.open_chest Bob some text the viewer typed
+```
+
+Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[chat] ...`, whether or not Twitch is connected:
+
+```
+> show_inventory Alice
+[chat] Alice's inventory: Dragon Scale, 2x Rusty Dagger
 ```
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.

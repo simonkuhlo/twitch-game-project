@@ -28,7 +28,7 @@ Expected output:
 ```
 Configuration OK
 Features: looter
-Actions:  looter.open_chest
+Actions:  looter.open_chest, looter.show_inventory
 Scenarios: lobby
 Services: game, overlay, obs
 ```
@@ -44,7 +44,8 @@ uv run tgame dev
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
 3. Type `open_chest Alice` and press Enter.
-4. A "Alice opened a chest!" cue appears at the bottom of the page for 5 seconds.
+4. A "Alice opened a chest!" cue appears at the bottom of the page for 5 seconds, showing a random item in its rarity's color.
+5. Type `show_inventory Alice`. The console prints the reply that would go to chat: `[chat] Alice's inventory: ...`. Inventories are kept in `data/looter.sqlite3` and survive restarts.
 
 Chests only open while a scenario that includes the looter is active. That's the point of scenarios.
 

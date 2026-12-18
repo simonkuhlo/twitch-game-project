@@ -74,5 +74,5 @@ Set `enabled = false` in `config/obs.toml`, or just don't start OBS. Then simula
 
 ```
 > scene Just Chatting
-Scenario 'lobby': looter.open_chest
+Scenario 'lobby': looter.open_chest, looter.show_inventory
 ```

@@ -123,12 +123,44 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `await ctx.play_cue(name, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
+| `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
 
 Handlers are `async` functions. If one raises, the error is logged and the system continues.
 
 If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; publish `SendChatMessage(text=..., reply_to_message_id=event.chat_message_id)` to answer in a thread.
 
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
+
+### Storage
+
+A feature that keeps data gets its own SQLite file, `<storage.data_dir>/<key>.sqlite3`. No other feature can see its tables.
+
+```python
+MIGRATIONS = [
+    "CREATE TABLE wins (viewer_id TEXT PRIMARY KEY, count INTEGER NOT NULL)",  # 1
+    "ALTER TABLE wins ADD COLUMN last_win TEXT",  # 2, added later
+]
+
+
+def setup(ctx: FeatureContext[DuelSettings]) -> None:
+    storage = ctx.open_storage(MIGRATIONS)
+
+    def add_win(db: sqlite3.Connection, viewer_id: str) -> None:
+        db.execute(
+            "INSERT INTO wins VALUES (?, 1) ON CONFLICT (viewer_id) DO UPDATE SET count = count + 1",
+            (viewer_id,),
+        )
+
+    async def challenge(event: ActionTriggered) -> None:
+        await storage.run(partial(add_win, viewer_id=event.viewer.id))
+```
+
+- **`await storage.run(fn)`** calls `fn(connection)` with a standard `sqlite3.Connection` and returns its result. It runs on the database's own worker thread, so the event loop never blocks. Each call is **one transaction**: committed when `fn` returns, rolled back when it raises. Calls never overlap.
+- **Migrations** are SQL scripts. The database remembers how many it has applied (`PRAGMA user_version`) and applies the missing ones, in order, when it is first used. Each migration and its version bump form one transaction. **Never change a released migration**; append a new one. A database written by a newer version (more migrations than the code knows) is refused.
+- The database is opened on first use and closed when the game host stops.
+- In tests, pass `data_dir=tmp_path` to `FeatureContext(...)` and close it with `await ctx.close()`.
+
+### Extending the API
 
 If a feature needs something the context doesn't offer, extend the generic API in `tg_runtime` / `tg_contracts`. Never import a service or another feature.
 

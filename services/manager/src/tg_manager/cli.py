@@ -13,7 +13,7 @@ import sys
 import threading
 from pathlib import Path
 
-from tg_contracts import ActionTriggered, SceneChanged, Viewer
+from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage, Viewer
 from tg_manager.system import System, build_system
 from tg_runtime import ConfigError, run_forever
 
@@ -76,6 +76,13 @@ async def _serve(system: System, *, dev_console: bool) -> None:
 
 async def _dev_console(system: System) -> None:
     lines = _stdin_lines()
+
+    async def show_chat(command: Command) -> None:
+        # Observe (not handle) chat messages, so they are visible even without Twitch.
+        if isinstance(command, SendChatMessage):
+            print(f"[chat] {command.text}")
+
+    system.bus.subscribe(Command, show_chat)
     await asyncio.sleep(0.5)  # let startup logs print before the prompt
     print(DEV_HELP)
     while True:

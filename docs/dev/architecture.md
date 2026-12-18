@@ -17,7 +17,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API, feature storage |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
@@ -93,7 +93,7 @@ Cancelling a task raises `CancelledError` at whatever the service is currently `
 
 It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` by the manager, see `tg_game.scenarios`). On start:
 
-1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` and calls the feature's `setup(ctx)`.
+1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` (with `storage.data_dir` from `app.toml`) and calls the feature's `setup(ctx)`.
 2. It checks that every enabled action has a handler, and fails startup otherwise.
 3. It subscribes to `ActionTriggered`, `SceneChanged` and `CurrentScenarioRequested`.
 4. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested`.
@@ -104,7 +104,9 @@ While running:
 - **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs.
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
 
-`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context.
+`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
+
+**Feature storage** (`tg_runtime.storage.FeatureStorage`): `ctx.open_storage(migrations)` creates one per feature, for the file `<data_dir>/<key>.sqlite3`. All access goes through `run(fn)`, which executes `fn(connection)` inside a transaction on a single-thread `ThreadPoolExecutor` that owns the connection (the stdlib `sqlite3` driver is synchronous, and SQLite connections belong to one thread). On first use it opens the file and applies outstanding migrations, tracked with `PRAGMA user_version`. See [Writing a feature → Storage](writing-features.md#storage).
 
 **`ScenarioTable`** is built once at startup. It expands action patterns with `fnmatch` against the enabled action keys, keeping config order and dropping duplicates. It rejects a scene listed in two scenarios and an undefined fallback (`ConfigError`), and warns about patterns that match nothing. `for_scene(scene)` returns the scenario for an exact scene name, otherwise the fallback.
 
@@ -171,7 +173,7 @@ Feature configuration (`tg_runtime.features`):
 ## Startup sequence (`tgame run`)
 
 1. `tg_manager.build_system(config_dir)`:
-   1. Load `app.toml` (`AppSettings`).
+   1. Load `app.toml` (`AppSettings`: enabled features, `storage.data_dir`).
    2. `discover_features()` finds all installed features through the `tgame.features` entry point group.
    3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
    4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
