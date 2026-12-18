@@ -1,0 +1,18 @@
+# Project guide
+
+Learning project: a Twitch-driven stream game (Python 3.14, uv workspace). Design, decisions and milestones are in [docs/mvp-plan.md](docs/mvp-plan.md); progress is tracked as GitHub milestones and issues on `simonkuhlo/twitch-game-project`.
+
+## Design rules (non-negotiable)
+
+- **Configuration over code.** Tunable values (names, costs, cooldowns, texts, timings, pools, mappings) belong in typed settings models loaded from `config/*.toml`, never as literals in logic.
+- **Presentation is swappable.** Overlay templates, animations, images and sounds are assets referenced by key/path through config. No asset paths or visual details hard-coded in Python.
+- **Features are self-contained.** Everything belonging to a feature (actions, handlers, settings model, default config, cue templates, assets, its storage) lives in `features/<name>/`. Adding/removing a feature must not require edits outside that folder and `config/`. If a change seems to need one, extend the generic feature API in `tg_runtime`/`tg_contracts` instead.
+- **Infrastructure is feature-agnostic.** `packages/` and `services/` never import or name a specific feature.
+- **Dependency direction:** features → `tg_runtime`, `tg_contracts`. Services → `tg_runtime`, `tg_contracts`. Services never import each other or features; features never import each other or services. All communication goes through the bus.
+- **Strict typing everywhere:** pyright strict must pass; prefer Pydantic models, `Protocol`s and PEP 695 generics over untyped dicts. Messages are frozen Pydantic models (`Event` = past tense, `Command` = imperative, one handler).
+
+## Working conventions
+
+- Commands: `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run pyright` (`python -m uv` if `uv` is not on PATH). All must pass before committing.
+- One branch and one PR per milestone; the PR body closes its issues and contains the walkthrough.
+- The user wants each milestone built fully and then explained, focusing on technologies new to them (Twitch EventSub, obs-websocket, uv, asyncio architecture), not basic Python.
