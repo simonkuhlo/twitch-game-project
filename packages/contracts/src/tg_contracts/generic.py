@@ -35,6 +35,8 @@ class ActionTriggered(Event):
     user_input: str | None = None
     redemption_id: str | None = None
     """Set for channel point redemptions; needed to fulfill or refund them."""
+    chat_message_id: str | None = None
+    """Set for chat commands; lets the handler reply to that message."""
 
 
 class ActionTriggerBinding(BaseModel):

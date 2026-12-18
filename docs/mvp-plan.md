@@ -76,7 +76,7 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 3 | In-memory event bus behind an `EventBus` protocol, possibly forever | Single process is simpler to run and package. The protocol keeps the door open for NATS/Redis later without touching services. |
 | 4 | Services are in-process components with an explicit `start`/`stop` lifecycle, supervised by the manager | Satisfies "manager can start and stop the system" without needing multiple OS processes. |
 | 5 | Channel points as the main input (channel is partnered), chat commands as secondary | Matches the design. Only rewards created by our own Twitch client ID can be enabled/disabled and fulfilled by us, so the app creates its own rewards. |
-| 6 | Twitch EventSub over WebSocket, library `twitchAPI` | No public URL or webhook server needed for a local app. |
+| 6 | Twitch EventSub over WebSocket | No public URL or webhook server needed for a local app. Library choice revised in #23. |
 | 7 | OBS via obs-websocket v5 (built into OBS 28+) | Only needed to read scene changes. Library choice revised in #19. |
 | 8 | Overlay as plain HTML/JS served by FastAPI | No frontend framework to learn for the MVP. |
 | 9 | Tooling: ruff (lint + format), pyright strict, pytest + pytest-asyncio | Fast feedback, consistent style. |
@@ -92,6 +92,10 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 20 | `ScenarioChanged` **event** instead of a `SyncTriggers` command; `...Requested` events for current state | Several gateways may react to a scenario change, which suits an event better than a single-handler command. Services that start later ask for the current state, so the start order doesn't matter. |
 | 21 | `<section>.local.toml` config layer (git-ignored) between config file and env vars | Secrets (OBS password, later Twitch credentials) and machine-specific values without environment variables or committing them. |
 | 22 | Scenario action patterns that match nothing are a warning, not an error | Disabling a feature shouldn't force edits to `scenarios.toml`. Real conflicts (a scene in two scenarios, an unknown fallback) remain errors. |
+| 23 | Own minimal Twitch client (`httpx2` + `websockets`) instead of `twitchAPI` | Same reasoning as #19: we need only Device Code Flow, a handful of Helix calls and the EventSub WebSocket protocol. Our own code fits our asyncio services and pyright strict, lets every endpoint be pointed at the Twitch CLI or test fakes, and avoids pulling in aiohttp. `httpx2` was already in the lock file. |
+| 24 | Device Code Flow with a public client; token in `data/twitch-token.json` | No client secret to protect and no local redirect server. The streamer confirms a code once; refresh keeps it alive. |
+| 25 | Rewards are matched by title, disabled rather than deleted, and all disabled when the gateway stops | Title is what the config defines; Twitch keeps no other link back to our triggers. Disabling keeps redemption history and avoids redemptions piling up while the game isn't running. |
+| 26 | Twitch gateway is off by default (`enabled = false`), turned on in `twitch.local.toml` | A fresh checkout runs without a Twitch app; the client ID belongs to the streamer's machine. |
 | 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
 
 ## Repository layout

@@ -11,6 +11,7 @@ Configuration is read **once at startup**. After editing, restart the system (`C
 | [`config/app.toml`](#apptoml) | Which features are enabled |
 | [`config/scenarios.toml`](#scenariostoml) | Which OBS scenes activate which scenario, and which actions each scenario offers |
 | [`config/obs.toml`](#obstoml) | Connection to OBS |
+| [`config/twitch.toml`](#twitchtoml) | Connection to Twitch |
 | [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
 | [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
 
@@ -139,6 +140,36 @@ password = "the password from OBS"
 | `password` | text, or omit | none | obs-websocket password, if authentication is enabled in OBS. It never appears in logs |
 | `reconnect_seconds` | number ≥ 0.1 | `5` | How often to retry while OBS isn't reachable |
 
+## `twitch.toml`
+
+Setup, first login and testing are described in [Twitch](twitch.md).
+
+```toml
+enabled = false
+command_prefix = "!"
+token_file = "data/twitch-token.json"
+reconnect_seconds = 5
+```
+
+Turn it on in `config/twitch.local.toml`:
+
+```toml
+enabled = true
+client_id = "your app's client ID"
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `enabled` | boolean | `false` | Connect to Twitch. Needs `client_id` |
+| `client_id` | text, or omit | none | Client ID of your Twitch application (client type *Public*); see [Twitch](twitch.md#1-register-a-twitch-application-once) |
+| `command_prefix` | text, 1–5 characters | `"!"` | What chat commands start with |
+| `token_file` | path | `"data/twitch-token.json"` | Where the login is stored. Relative to the **current directory**. Contains a secret: keep it out of git |
+| `reconnect_seconds` | number ≥ 0.1 | `5` | How long to wait before reconnecting after the EventSub connection drops |
+| `auth_url` | URL | `"https://id.twitch.tv/oauth2"` | Twitch login server. Only change for testing |
+| `api_url` | URL | `"https://api.twitch.tv/helix"` | Twitch API. Only change for testing |
+| `eventsub_url` | URL | `"wss://eventsub.wss.twitch.tv/ws"` | Where events come from. Set to the [Twitch CLI](twitch.md#testing-without-the-real-channel-twitch-cli) mock server for testing |
+| `eventsub_subscriptions_url` | URL, or omit | `<api_url>/eventsub/subscriptions` | Where event subscriptions are created. Set together with `eventsub_url` when testing with the Twitch CLI |
+
 ## `overlay.toml`
 
 ```toml
@@ -185,13 +216,13 @@ An action is something a viewer can do, like opening a chest. The action's logic
 | `enabled` | boolean | `true` | `false` turns the action off completely: triggering it is ignored |
 | `triggers` | list of triggers | `[]` | Ways to start the action; see below. Replaces the default list as a whole |
 
-> Triggers take effect once the Twitch integration exists (milestone 3). Until then they are validated but unused; use the [dev console](cli.md#tgame-dev) instead.
+Triggers take effect while the action is available in the active scenario and the [Twitch gateway](twitch.md) is enabled. The [dev console](cli.md#tgame-dev) can trigger any action without them.
 
 **Trigger: channel point reward.** `kind = "channel_points"`
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `title` | text, 1–45 characters | required | Name of the reward as viewers see it. Must be unique among the channel's rewards |
+| `title` | text, 1–45 characters | required | Name of the reward as viewers see it. Must be unique among the channel's rewards. The game recognizes its rewards by title, see [Twitch](twitch.md#how-rewards-are-managed) |
 | `cost` | number ≥ 1 | required | Price in channel points |
 | `prompt` | text, ≤ 200 characters | `""` | Description shown with the reward |
 | `requires_input` | boolean | `false` | Whether the viewer must type a text when redeeming |
@@ -202,7 +233,7 @@ An action is something a viewer can do, like opening a chest. The action's logic
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `command` | text: lowercase letters, digits, `_` | required | The command without `!`: `inventory` reacts to `!inventory` |
+| `command` | text: lowercase letters, digits, `_` | required | The command without its prefix: `inventory` reacts to `!inventory` (and `!Inventory`). Text after the command is passed to the action as input |
 
 Example with both kinds:
 

@@ -19,6 +19,7 @@ from tg_obs_gateway import ObsSettings
 from tg_overlay import OverlaySettings
 from tg_runtime import ActionConfig, CueConfig, FeatureDefinition, discover_features
 from tg_runtime.settings import read_toml
+from tg_twitch_gateway import TwitchSettings
 
 REPO = Path(__file__).resolve().parents[3]
 DOCS = REPO / "docs"
@@ -45,6 +46,7 @@ def fields(model: type[BaseModel]) -> list[str]:
         FeaturesSection,
         OverlaySettings,
         ObsSettings,
+        TwitchSettings,
         ScenariosSettings,
         ScenarioConfig,
         ActionConfig,

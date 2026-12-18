@@ -11,6 +11,7 @@ This folder documents **what the system does today**. Plans and decisions for th
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
 | [OBS](guide/obs.md) | Connecting to OBS, mapping scenes to scenarios, troubleshooting |
+| [Twitch](guide/twitch.md) | Twitch app setup, login, how rewards are managed, testing with the Twitch CLI |
 
 ## Features
 
@@ -35,7 +36,7 @@ Each feature documents itself in its own folder:
 | Overlay with cues and asset overrides | Implemented (M1) |
 | Dev console for triggering actions | Implemented (M1) |
 | OBS scene → scenario switching | Implemented (M2) |
-| Twitch channel points and chat | Planned (M3). Triggers can already be configured, but nothing reads them yet |
+| Twitch channel points and chat commands | Implemented (M3) |
 | Item pool, inventory, `!inventory` | Planned (M4) |
 | Manager web UI | Planned (M5) |
 

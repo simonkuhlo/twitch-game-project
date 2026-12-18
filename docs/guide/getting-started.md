@@ -50,7 +50,7 @@ Chests only open while a scenario that includes the looter is active. That's the
 
 Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands.
 
-> Until the Twitch integration exists (milestone 3), the dev console is the only way to trigger actions.
+The dev console works without Twitch. To let viewers trigger actions with channel points and chat commands, [connect Twitch](twitch.md).
 
 ## Add the overlay to OBS
 
@@ -68,6 +68,10 @@ The port and address come from `config/overlay.toml`; see [Configuration](config
 ## Connect OBS
 
 To make the game follow your OBS scenes, set up obs-websocket and map your scenes to scenarios: see [OBS](obs.md).
+
+## Connect Twitch
+
+To create channel point rewards and react to redemptions and chat commands, register a Twitch application and log in once: see [Twitch](twitch.md). With Twitch enabled, `tgame check` lists `twitch` among the services.
 
 ## Next steps
 

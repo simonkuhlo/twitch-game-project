@@ -24,6 +24,7 @@ from tg_runtime import (
     discover_features,
     load_features,
 )
+from tg_twitch_gateway import TwitchGateway, TwitchSettings
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ def build_system(
     actions = [key for feature in features for key in feature.enabled_actions]
     scenarios = ScenarioTable(store.load("scenarios", ScenariosSettings), actions)
     obs = store.load("obs", ObsSettings)
+    twitch = store.load("twitch", TwitchSettings)
 
     bus = InMemoryBus()
     supervisor = Supervisor(bus)
@@ -82,4 +84,6 @@ def build_system(
     supervisor.add(OverlayService(bus, features, store.load("overlay", OverlaySettings)))
     if obs.enabled:
         supervisor.add(ObsGateway(bus, obs))
+    if twitch.enabled:
+        supervisor.add(TwitchGateway(bus, twitch))
     return System(bus=bus, supervisor=supervisor, features=features, game=game, scenarios=scenarios)

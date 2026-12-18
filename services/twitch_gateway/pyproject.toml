@@ -1,0 +1,14 @@
+[project]
+name = "tg-twitch-gateway"
+version = "0.1.0"
+description = "Twitch gateway: channel point rewards, redemptions and chat via Helix and EventSub"
+requires-python = ">=3.14"
+dependencies = ["tg-contracts", "tg-runtime", "httpx2>=2.18", "websockets>=15"]
+
+[tool.uv.sources]
+tg-contracts = { workspace = true }
+tg-runtime = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"

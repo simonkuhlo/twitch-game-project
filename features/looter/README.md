@@ -19,7 +19,7 @@ The viewer opens a chest:
 2. The [`item_found`](#looteritem_found) cue is shown in the overlay.
 3. If the chest was opened with a channel point redemption, the redemption is marked fulfilled.
 
-Default trigger: channel point reward **"Open chest"** for **500** points, with the prompt "Open a chest and find a random item!". (Channel point triggers take effect with the Twitch integration in milestone 3.)
+Default trigger: channel point reward **"Open chest"** for **500** points, with the prompt "Open a chest and find a random item!". The reward exists on Twitch while a scenario offering this action is active; see [Twitch](../../docs/guide/twitch.md).
 
 Only available while the active scenario includes it. The shipped `config/scenarios.toml` offers `looter.*` in the `lobby` scenario. Try it in the dev console: `scene Lobby`, then `open_chest Alice`.
 

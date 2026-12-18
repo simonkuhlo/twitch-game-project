@@ -35,6 +35,21 @@ def test_obs_gateway_is_added_when_enabled(tmp_path: Path):
     assert build_system(config, environ={}).supervisor.names == ["game", "overlay", "obs"]
 
 
+def test_twitch_gateway_is_added_when_enabled(tmp_path: Path):
+    config = write_config(tmp_path / "config", '"looter"')
+    (config / "twitch.local.toml").write_text('enabled = true\nclient_id = "abc"\n', "utf-8")
+
+    assert build_system(config, environ={}).supervisor.names == ["game", "overlay", "twitch"]
+
+
+def test_enabled_twitch_without_client_id_is_a_config_error(tmp_path: Path):
+    config = write_config(tmp_path / "config", '"looter"')
+    (config / "twitch.toml").write_text("enabled = true\n", "utf-8")
+
+    with pytest.raises(ConfigError, match="client_id is required"):
+        build_system(config, environ={})
+
+
 def test_shipped_config_is_valid():
     repo_config = Path(__file__).resolve().parents[3] / "config"
 
