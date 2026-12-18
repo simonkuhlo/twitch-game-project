@@ -1,0 +1,18 @@
+[project]
+name = "tg-feature-looter"
+version = "0.1.0"
+description = "Looter scenario: viewers open chests and collect items"
+requires-python = ">=3.14"
+dependencies = ["tg-contracts", "tg-runtime"]
+
+# This is how the system finds the feature. The name must equal the feature key.
+[project.entry-points."tgame.features"]
+looter = "tg_feature_looter:feature"
+
+[tool.uv.sources]
+tg-contracts = { workspace = true }
+tg-runtime = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"

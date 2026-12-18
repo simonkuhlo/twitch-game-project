@@ -1,0 +1,7 @@
+# The overlay page for the OBS Browser Source: http://127.0.0.1:8090/
+host = "127.0.0.1"
+port = 8090
+
+# Files here replace feature assets with the same path, e.g.
+# assets/looter/cues/item_found.html replaces the looter's item_found template.
+assets_override_dir = "assets"

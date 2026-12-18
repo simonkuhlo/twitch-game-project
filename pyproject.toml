@@ -4,20 +4,24 @@ version = "0.1.0"
 description = "Twitch-driven stream game: workspace root"
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime"]
+dependencies = [
+    "tg-manager",
+    # Features: one line per installed feature (plus its entry in [tool.uv.sources])
+    "tg-feature-looter",
+]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*"]
+members = ["packages/*", "services/*", "features/*"]
 
 [tool.uv.sources]
-tg-contracts = { workspace = true }
-tg-runtime = { workspace = true }
+tg-manager = { workspace = true }
+tg-feature-looter = { workspace = true }
 
 [dependency-groups]
-dev = ["pyright>=1.1", "pytest>=8", "pytest-asyncio>=1.0", "ruff>=0.14"]
+dev = ["httpx2", "pyright>=1.1", "pytest>=8", "pytest-asyncio>=1.0", "ruff>=0.14"]
 
 # --- Tooling -------------------------------------------------------------
 
@@ -47,12 +51,12 @@ known-first-party = ["tg_*"]
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["packages"]
+include = ["packages", "services", "features"]
 venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-testpaths = ["packages"]
+testpaths = ["packages", "services", "features"]
 addopts = ["--import-mode=importlib"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

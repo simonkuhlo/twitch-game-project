@@ -14,6 +14,16 @@ A streamer on a partnered channel switches OBS scenes, and the game follows:
 
 Out of scope: Twitch extension UI ("Twitch 2"), bits, the boss fight and duel scenarios, packaging for non-technical streamers.
 
+## Design principles
+
+1. **Configuration over code.** Anything a streamer might want to tune (reward names and costs, cooldowns, item pools, scene mappings, texts, timings) lives in structured, validated settings, not in code.
+2. **Presentation is swappable.** Animations, images, sounds and overlay templates are assets referenced by key. Replacing one means changing a file or a config entry, never Python code.
+3. **Features are self-contained.** A scenario's game logic, actions, settings schema, overlay templates and default assets live together in one feature package. Adding, changing or removing a feature touches that package and the config, and nothing else.
+4. **Infrastructure is feature-agnostic.** Gateways, overlay, game host and manager never mention a specific feature. They work on generic concepts (actions, triggers, cues, scenarios) that features declare.
+5. **Settings are typed.** Every settings block is a Pydantic model, so config errors fail loudly at startup with a clear message, and the manager can generate its settings UI from the models.
+
+The test for all of this: **adding a new action or scenario should need a new folder under `features/` plus config, and zero edits anywhere else.**
+
 ## Architecture
 
 ```
@@ -26,10 +36,30 @@ Out of scope: Twitch extension UI ("Twitch 2"), bits, the boss fight and duel sc
 ```
 
 - **Services talk only through the bus**, using messages defined in `tg_contracts`. A service never imports another service.
-- **Gateways translate and contain no logic.** Outside events become our events (`SceneChanged`, `RewardRedeemed`), and our commands go back out (`SetRewardEnabled`, `CompleteRedemption`).
-- **The game service owns all state and rules.** It decides which scenario is active and persists data in SQLite.
-- **The overlay** is a small web server. It pushes events over a WebSocket to an HTML page that OBS shows as a Browser Source. OBS itself is only *read* (active scene), not remote-controlled for visuals.
+- **Gateways translate and contain no logic.** Outside events become our generic events (`SceneChanged`, `ActionTriggered`), and our generic commands go back out (`SyncTriggers`, `CompleteRedemption`). The Twitch gateway has never heard of chests.
+- **The game service is a feature host.** It loads the enabled features, decides which scenario is active, routes triggered actions to the feature that declared them, and provides storage (SQLite) to features.
+- **The overlay** is a small web server that plays *cues*. A feature publishes e.g. `PlayCue("looter.item_found", data)`. The overlay looks the cue up in config to find its template and assets, and pushes it over a WebSocket to the page OBS shows as a Browser Source. OBS itself is only *read* (active scene), not remote-controlled for visuals.
 - **The manager** hosts the process: it owns the bus, starts/stops services and serves the admin UI.
+
+### Features, actions and scenarios
+
+| Concept | Defined in | What it is | Example |
+|---------|-----------|------------|---------|
+| **Feature** | code: `features/<name>/` | A package that declares actions, its settings model, cues and default assets, and registers handlers | `looter` |
+| **Action** | code (declared by a feature) + config (its triggers) | Something a viewer can do, with one handler. Triggers are declared in config: a channel point reward, a chat command, later bits | `looter.open_chest`, `looter.show_inventory` |
+| **Cue** | config + asset files | A named piece of overlay presentation: template + assets + timing | `looter.item_found` |
+| **Scenario** | config only | Which OBS scenes activate it and which actions are available while it is active | `lobby`: scenes `["Just Chatting"]`, actions `["looter.*"]` |
+
+How a redemption flows: the game host publishes the triggers of all actions in the active scenario (`SyncTriggers`). The Twitch gateway creates or enables matching rewards and disables the rest. A redemption comes back as `ActionTriggered("looter.open_chest", viewer, ...)`. The game host calls the looter feature's handler, which publishes `PlayCue(...)` and asks for the redemption to be completed.
+
+Features are discovered through Python **entry points** (group `tgame.features`), so a feature package only has to exist in the workspace and be enabled in config. Features may import `tg_contracts` and `tg_runtime`, never services or other features.
+
+### Configuration and assets
+
+- **Format:** TOML files in `config/`, loaded by a small loader in `tg_runtime.settings` and validated with Pydantic. Layers, lowest to highest priority: defaults shipped inside each feature/service, then `config/*.toml`, then environment variables (`TGAME_...`).
+- **Files:** `config/app.toml` (services, enabled features), `config/scenarios.toml`, `config/features/<feature>.toml`, `config/overlay.toml` (cue → template/assets).
+- **Assets:** each feature ships default assets and templates. A top-level `assets/` folder overrides them by matching path, so swapping an animation means dropping in a file.
+- **Secrets and runtime data** (Twitch tokens, the SQLite database) live in `data/`, which is git-ignored. They never go into config files.
 
 ### Message conventions
 
@@ -50,16 +80,31 @@ Out of scope: Twitch extension UI ("Twitch 2"), bits, the boss fight and duel sc
 | 7 | OBS via obs-websocket v5 (built into OBS 28+), library `obsws-python` | Only needed to read scene changes. |
 | 8 | Overlay as plain HTML/JS served by FastAPI | No frontend framework to learn for the MVP. |
 | 9 | Tooling: ruff (lint + format), pyright strict, pytest + pytest-asyncio | Fast feedback, consistent style. |
+| 10 | Each milestone is built by Claude and explained afterwards | Learning project: understanding comes from walkthroughs of working code. |
+| 11 | Configuration-driven, feature-modular design (see Design principles) | Features can be added, changed and removed without touching infrastructure; streamers can customize without code. |
+| 12 | Scenarios are pure config; actions and their handlers live in feature packages | Recombining actions into scenarios needs no code. |
+| 13 | Feature discovery via entry points, enabled in config | Adding a package is enough to make it available; nothing central lists features in code. |
+| 14 | TOML + Pydantic, layered defaults → files → env vars, with a small own loader | TOML is readable and in the stdlib; Pydantic gives validation and a schema for the manager UI. `pydantic-settings` was dropped in M1: per-feature sections with shipped defaults were simpler to express in ~100 lines of our own code. |
+| 16 | Services implement a single `async run()` that runs until cancelled; the `Supervisor` runs each as an asyncio task | Setup and cleanup sit together in one function (`try`/`finally`); a crash ends the task and is reported as `failed`. |
+| 17 | The manager is the composition root: it is the only package that imports services | Something has to wire the system together; keeping it in one place keeps every other package independent. |
+| 18 | Installing a feature = one line in the root `pyproject.toml` (plus its `[tool.uv.sources]` entry); enabling it = `config/app.toml` | uv only installs workspace members that something depends on. This is the single central registration point. |
+| 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
 
 ## Repository layout
 
 ```
 pyproject.toml            workspace root, dev tools and their config
-packages/
-  contracts/  tg_contracts   message base types and all event/command schemas
-  runtime/    tg_runtime     EventBus protocol, InMemoryBus, (later) Service + Supervisor
-services/                  (from milestone 1)
-  game/  overlay/  obs_gateway/  twitch_gateway/  manager/
+packages/                 shared libraries, no feature knowledge
+  contracts/  tg_contracts   message base types and generic messages (actions, triggers, cues, scenes)
+  runtime/    tg_runtime     bus, service lifecycle, settings loading, feature API + registry
+services/                 infrastructure, no feature knowledge (from milestone 1)
+  game/  overlay/  obs_gateway/  twitch_gateway/
+  manager/                   composition root and the `tgame` command (UI in M5)
+features/                 one package per feature, self-contained
+  looter/                    actions, handlers, settings model, default config, cue templates, assets
+config/                   the streamer-editable configuration (TOML)
+assets/                   optional overrides for feature assets
+data/                     git-ignored: database, tokens
 docs/
 ```
 
@@ -67,14 +112,16 @@ docs/
 
 Each milestone ends with something that runs.
 
+**Progress is tracked on GitHub:** each milestone below is a [GitHub milestone](https://github.com/simonkuhlo/twitch-game-project/milestones) with one issue per task. Each milestone is delivered as one pull request that closes its issues. This document holds design and decisions, not status.
+
 | # | Milestone | Done when |
 |---|-----------|-----------|
 | 0 | **Skeleton**: git, uv workspace, tooling, `tg_contracts` base types, `EventBus` + `InMemoryBus` | `uv run pytest`, `uv run ruff check`, `uv run pyright` all pass |
-| 1 | **Walking skeleton (no Twitch/OBS)**: `Service` lifecycle + `Supervisor`, a minimal game and overlay service, a dev script that publishes a fake redemption | A fake redemption shows up as an animation in the browser |
-| 2 | **OBS gateway**: connect to obs-websocket, publish `SceneChanged`; game maps scenes to scenarios | Switching scenes in OBS changes the active scenario; overlay works as a Browser Source |
-| 3 | **Twitch gateway**: auth, EventSub WebSocket, create/enable/disable the reward, fulfill/refund redemptions. First against Twitch CLI mock events, then the real channel | Redeeming "Open chest" on the real channel reaches the game |
-| 4 | **Looter logic**: item pool config, weighted roll, SQLite inventory, `!inventory` command, unit tests | Full MVP flow works end to end |
-| 5 | **Manager**: admin web UI, start/stop services and the whole system, live event log, config | The system is operated entirely from the manager UI |
+| 1 | **Walking skeleton (no Twitch/OBS)**: `Service` lifecycle + `Supervisor`, settings system, feature API + registry, game host, cue-driven overlay, a looter feature skeleton, a dev script that triggers a fake action | A fake `looter.open_chest` shows up as a cue in the browser, and its text and animation can be changed purely through config/assets |
+| 2 | **OBS gateway**: connect to obs-websocket, publish `SceneChanged`; scenarios from config | Switching scenes in OBS changes the active scenario; overlay works as a Browser Source |
+| 3 | **Twitch gateway**: auth, EventSub WebSocket, sync rewards from declared triggers, fulfill/refund redemptions. First against Twitch CLI mock events, then the real channel | Redeeming "Open chest" on the real channel reaches the looter feature |
+| 4 | **Looter feature**: item pool config, weighted roll, SQLite inventory, `!inventory` action, unit tests | Full MVP flow works end to end |
+| 5 | **Manager**: admin web UI, start/stop services and the whole system, live event log, settings UI generated from the settings models | The system is operated entirely from the manager UI |
 | 6 | **Hardening**: reconnects, idempotent redemption handling, structured logging, `import-linter` rules enforcing service boundaries | Survives OBS/Twitch disconnects without restart |
 
 ## Twitch setup checklist (before milestone 3)
@@ -85,6 +132,5 @@ Each milestone ends with something that runs.
 
 ## Open questions
 
-- Learning style: should milestones be built and explained, or scaffolded with key parts left as exercises?
 - Which OBS scene names map to which scenario?
 - Item pool: names, rarities, weights. Is there currency in the MVP?

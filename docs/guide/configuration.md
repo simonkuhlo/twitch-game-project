@@ -1,0 +1,162 @@
+# Configuration
+
+All configuration is in TOML files in the `config/` folder. TOML is an INI-like format: `key = value`, `[table]` headers, `"strings"`, numbers, `true`/`false`, `[lists]` and `{ inline = "tables" }`. See [toml.io](https://toml.io/en/v1.0.0) for the full syntax.
+
+Configuration is read **once at startup**. After editing, restart the system (`Ctrl+C`, then `tgame run` again). Run `tgame check` to validate without starting. Overlay templates and images are the exception: they are read live; see [Overlay](overlay.md).
+
+## Files
+
+| File | Contents |
+|------|----------|
+| [`config/app.toml`](#apptoml) | Which features are enabled |
+| [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
+| [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
+
+Every file is optional; a missing file means "use the defaults".
+
+## How values are combined
+
+Each setting can come from three places. Later layers win:
+
+1. **Built-in defaults.** Defined in code, or for features in the `defaults.toml` shipped inside the feature package.
+2. **The config file**, e.g. `config/overlay.toml`.
+3. **Environment variables.**
+
+Tables are merged key by key. Any other value, including lists, is replaced as a whole. So if a feature's defaults define two triggers for an action and your config file defines one, the action has exactly your one trigger.
+
+### Environment variables
+
+Every setting can be overridden with an environment variable:
+
+```
+TGAME_<FILE>__<KEY>__<SUBKEY>=value
+```
+
+- `<FILE>` is the file name without `.toml`, in capitals. Subfolders are separated by `__`: `config/features/looter.toml` becomes `FEATURES__LOOTER`.
+- Nested keys are separated by double underscores `__`.
+- Values are read as TOML values: `5` is a number, `true` a boolean, `["a", "b"]` a list. Anything that isn't valid TOML is taken as plain text, so `hello` and `"hello"` both mean the text `hello`.
+
+Examples (PowerShell):
+
+```powershell
+$env:TGAME_OVERLAY__PORT = "9000"
+$env:TGAME_FEATURES__LOOTER__SETTINGS__PLACEHOLDER_ITEM = "Golden Spoon"
+uv run tgame run
+```
+
+Environment variables are meant for temporary overrides and, later, secrets. Keep normal settings in the files.
+
+## Errors
+
+Invalid configuration stops startup with a message like:
+
+```
+Invalid configuration in config\overlay.toml (or TGAME_OVERLAY__* variables):
+  - port: Input should be a valid integer, unable to parse string as an integer
+```
+
+The line names the key path (`actions.open_chest.triggers.0.cost`, where `0` is the first list entry) and what is wrong. Unknown keys are errors too (`Extra inputs are not permitted`), so typos don't go unnoticed. Other errors you may see:
+
+| Message | Fix |
+|---------|-----|
+| `invalid TOML` | Syntax error in the file; the message gives line and column |
+| `Feature 'x' is enabled but not installed` | Typo in `app.toml`, or the feature package isn't installed (`uv sync`) |
+| `registers action 'x', but it has no [actions.x] entry` | A feature bug: its `defaults.toml` lacks the action |
+| `configures actions without a handler` | An `[actions.*]` entry has no code behind it (typo in the action name?) |
+
+---
+
+## `app.toml`
+
+```toml
+[features]
+enabled = ["looter"]
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `features.enabled` | list of feature keys | `[]` | Features to load, in this order. A feature that is installed but not listed is ignored completely |
+
+## `overlay.toml`
+
+```toml
+host = "127.0.0.1"
+port = 8090
+assets_override_dir = "assets"
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `host` | text | `"127.0.0.1"` | Network address the overlay server listens on. `127.0.0.1` means only this computer can reach it, which is what OBS on the same machine needs. Use `"0.0.0.0"` only if OBS runs on another computer |
+| `port` | number | `8090` | Port of the overlay page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
+| `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
+
+## Feature files
+
+`config/features/<feature>.toml` has the same three sections for every feature. Each feature's own README lists what its sections contain.
+
+```toml
+[settings]            # the feature's own settings, see its README
+...
+
+[actions.<action>]    # one table per action
+enabled = true
+triggers = [ ... ]
+
+[cues.<cue>]          # one table per overlay cue
+template = "cues/something.html"
+duration_ms = 4000
+```
+
+The file only needs the values you want to change; everything else comes from the feature's `defaults.toml`.
+
+### `[settings]`
+
+Feature-specific; documented in each feature's README.
+
+### `[actions.<action>]`
+
+An action is something a viewer can do, like opening a chest. The action's logic is code in the feature. **How** viewers trigger it is configured here.
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `enabled` | boolean | `true` | `false` turns the action off completely: triggering it is ignored |
+| `triggers` | list of triggers | `[]` | Ways to start the action; see below. Replaces the default list as a whole |
+
+> Triggers take effect once the Twitch integration exists (milestone 3). Until then they are validated but unused; use the [dev console](cli.md#tgame-dev) instead.
+
+**Trigger: channel point reward.** `kind = "channel_points"`
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `title` | text, 1–45 characters | required | Name of the reward as viewers see it. Must be unique among the channel's rewards |
+| `cost` | number ≥ 1 | required | Price in channel points |
+| `prompt` | text, ≤ 200 characters | `""` | Description shown with the reward |
+| `requires_input` | boolean | `false` | Whether the viewer must type a text when redeeming |
+| `cooldown_seconds` | number ≥ 1, or omit | none | Global cooldown after each redemption |
+| `background_color` | `"#RRGGBB"`, or omit | Twitch default | Reward color |
+
+**Trigger: chat command.** `kind = "chat_command"`
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `command` | text: lowercase letters, digits, `_` | required | The command without `!`: `inventory` reacts to `!inventory` |
+
+Example with both kinds:
+
+```toml
+[actions.open_chest]
+triggers = [
+  { kind = "channel_points", title = "Open chest", cost = 500, cooldown_seconds = 30 },
+  { kind = "chat_command", command = "chest" },
+]
+```
+
+### `[cues.<cue>]`
+
+A cue is a named piece of overlay presentation that a feature can show. See [Overlay](overlay.md) for how templates work.
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `template` | path | required | HTML template, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
+| `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template |

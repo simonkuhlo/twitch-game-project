@@ -1,0 +1,3 @@
+# Which installed features are active, in order.
+[features]
+enabled = ["looter"]
