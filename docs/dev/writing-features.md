@@ -1,0 +1,151 @@
+# Writing a feature
+
+A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except two registration lines in the root `pyproject.toml` and enabling it in `config/app.toml`.
+
+The [looter](../../features/looter/) is the reference example; copy it as a starting point.
+
+## 1. Create the package
+
+Pick a short key, lowercase with no spaces (e.g. `duel`). The layout:
+
+```
+features/duel/
+  pyproject.toml
+  README.md                      user-facing docs for this feature (required, see step 7)
+  src/tg_feature_duel/
+    __init__.py                  exports `feature`
+    feature.py                   settings model + setup()
+    defaults.toml                default settings, actions, cues
+    py.typed                     empty file: "this package has type hints"
+    assets/
+      cues/<cue>.html            overlay templates
+      images/...                 any media the templates use
+  tests/
+    test_duel.py
+```
+
+`pyproject.toml`:
+
+```toml
+[project]
+name = "tg-feature-duel"
+version = "0.1.0"
+description = "One line about the feature"
+requires-python = ">=3.14"
+dependencies = ["tg-contracts", "tg-runtime"]
+
+# How the system finds the feature. The name on the left must equal the feature key.
+[project.entry-points."tgame.features"]
+duel = "tg_feature_duel:feature"
+
+[tool.uv.sources]
+tg-contracts = { workspace = true }
+tg-runtime = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+```
+
+## 2. Define settings and setup
+
+`feature.py`:
+
+```python
+from pydantic import BaseModel, ConfigDict
+from tg_contracts import ActionTriggered
+from tg_runtime import FeatureContext
+
+
+class DuelSettings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")  # typos in config become errors
+
+    winner_text: str
+
+
+def setup(ctx: FeatureContext[DuelSettings]) -> None:
+    async def challenge(event: ActionTriggered) -> None:
+        await ctx.play_cue("duel_started", challenger=event.viewer.display_name)
+
+    ctx.action("challenge", challenge)
+```
+
+`__init__.py`:
+
+```python
+from pathlib import Path
+
+from tg_runtime import FeatureDefinition
+
+from tg_feature_duel.feature import DuelSettings, setup
+
+feature = FeatureDefinition(
+    key="duel",
+    root=Path(__file__).parent,  # where defaults.toml and assets/ are
+    settings_model=DuelSettings,
+    setup=setup,
+)
+```
+
+Every tunable value (texts, numbers, timings) goes in the settings model, never as a literal in the handler.
+
+## 3. Write `defaults.toml`
+
+It has to contain an `[actions.*]` entry for every action and a `[cues.*]` entry for every cue the code uses. Otherwise `ctx.action` / `ctx.play_cue` raise a `ConfigError`.
+
+```toml
+[settings]
+winner_text = "{winner} wins!"
+
+[actions.challenge]
+triggers = [{ kind = "chat_command", command = "duel" }]
+
+[cues.duel_started]
+template = "cues/duel_started.html"
+duration_ms = 3000
+```
+
+The file format is described in [Configuration → Feature files](../guide/configuration.md#feature-files).
+
+## 4. Write the templates
+
+Put templates in `assets/cues/` and media next to them. Template syntax and rules are in [Overlay → Templates](../guide/overlay.md#templates). Prefix CSS classes with the feature key.
+
+## 5. What the context offers
+
+`FeatureContext[S]` is everything a feature may use:
+
+| Member | Purpose |
+|--------|---------|
+| `ctx.key` | The feature key |
+| `ctx.settings` | The validated settings model instance (type `S`) |
+| `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
+| `await ctx.play_cue(name, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible |
+| `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
+| `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
+
+Handlers are `async` functions. If one raises, the error is logged and the system continues.
+
+If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
+
+If a feature needs something the context doesn't offer, extend the generic API in `tg_runtime` / `tg_contracts`. Never import a service or another feature.
+
+## 6. Register, install, enable
+
+1. Root `pyproject.toml`: add `"tg-feature-duel"` to `dependencies` and `tg-feature-duel = { workspace = true }` to `[tool.uv.sources]`.
+2. `uv sync`
+3. `config/app.toml`: add `"duel"` to `features.enabled`.
+4. `uv run tgame check` should list the feature and its actions.
+5. `uv run tgame dev`, then `challenge SomeViewer`.
+
+## 7. Document and test
+
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, and every cue with the data its template receives. Use the [looter README](../../features/looter/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
+- **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/looter/tests/test_looter.py`. At minimum:
+  - the feature is discoverable: `discover_features()["duel"] is feature`
+  - the shipped defaults are valid and every cue template exists
+  - each action publishes what it should
+
+## Removing a feature
+
+Remove it from `config/app.toml` to disable it. To uninstall it, also remove its two lines from the root `pyproject.toml`, its row in `docs/README.md`, and its folder, then run `uv sync`.

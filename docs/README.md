@@ -1,0 +1,43 @@
+# Documentation
+
+This folder documents **what the system does today**. Plans and decisions for the future are in [mvp-plan.md](mvp-plan.md) and [future/](future/).
+
+## For streamers / operators
+
+| Page | What's in it |
+|------|--------------|
+| [Getting started](guide/getting-started.md) | Install, first run, adding the overlay to OBS |
+| [Command line](guide/cli.md) | `tgame check`, `run`, `dev` and the dev console |
+| [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
+| [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
+
+## Features
+
+Each feature documents itself in its own folder:
+
+| Feature | Docs |
+|---------|------|
+| `looter` | [features/looter/README.md](../features/looter/README.md) |
+
+## For developers
+
+| Page | What's in it |
+|------|--------------|
+| [Architecture](dev/architecture.md) | Packages, bus and messages, services and their lifecycle, startup sequence |
+| [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
+
+## Implementation status
+
+| Area | Status |
+|------|--------|
+| Config loading, feature discovery, game host | Implemented (M1) |
+| Overlay with cues and asset overrides | Implemented (M1) |
+| Dev console for triggering actions | Implemented (M1) |
+| OBS scene → scenario switching | Planned (M2) |
+| Twitch channel points and chat | Planned (M3). Triggers can already be configured, but nothing reads them yet |
+| Item pool, inventory, `!inventory` | Planned (M4) |
+| Manager web UI | Planned (M5) |
+
+## Keeping these docs current
+
+Every change to behaviour, configuration, commands or features updates the matching page **in the same pull request**. `services/manager/tests/test_docs.py` fails if a settings field or an installed feature is undocumented.

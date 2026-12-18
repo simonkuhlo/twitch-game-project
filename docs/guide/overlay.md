@@ -1,0 +1,80 @@
+# Overlay
+
+The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice found a Golden Spoon", that features trigger.
+
+## How a cue is shown
+
+1. A feature asks for a cue, e.g. `looter.item_found`, and passes data such as the viewer's name and the item.
+2. The overlay service looks up `[cues.item_found]` in the looter's configuration to get the template file and the duration.
+3. Every connected overlay page receives the cue, loads the template, fills in the data and shows it.
+4. After `duration_ms` the cue is removed.
+
+Several cues at the same time stack vertically, centered at the bottom of the screen, newest at the bottom. If no overlay page is connected, the cue is dropped and a warning is logged.
+
+## URL options
+
+| URL | Effect |
+|-----|--------|
+| `http://127.0.0.1:8090/` | Normal mode: transparent background, for OBS |
+| `http://127.0.0.1:8090/?debug` | Checkerboard background, and a red "Disconnected" badge while the connection is down. For testing in a normal browser |
+
+The page reconnects automatically every second after losing the connection, e.g. when the system restarts.
+
+## Templates
+
+A template is an HTML fragment. It can contain a `<style>` block, so a cue brings its own look and animations. Placeholders in double curly braces are replaced with the cue's data:
+
+```html
+<style>
+  .my-cue { font: 600 28px system-ui; color: white; animation: pop-in 400ms both; }
+  @keyframes pop-in { from { transform: scale(.5); opacity: 0; } }
+</style>
+<div class="my-cue">
+  <img src="{{ $assets }}/images/chest.svg" alt="">
+  {{ viewer }} found {{ item }}!
+</div>
+```
+
+| Placeholder | Value |
+|-------------|-------|
+| `{{ name }}` | The data value `name` that the feature passed. Each feature's README lists its cues' data |
+| `{{ a.b }}` | Nested values, if a feature passes structured data |
+| `{{ $assets }}` | URL of the feature's asset folder, for images, sounds and fonts: `{{ $assets }}/images/chest.svg` |
+
+Rules:
+
+- Values are **HTML-escaped**: a viewer named `<b>x</b>` shows up literally, it can't inject markup.
+- Unknown placeholders become empty text.
+- `<script>` tags in templates do **not** run. Use CSS animations.
+- Class names apply to the whole page, so prefix them per cue (`.looter-found …`) to avoid clashes between cues.
+- Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
+
+## Assets
+
+Each feature ships its templates and media in its package's `assets/` folder. They are served at:
+
+```
+http://127.0.0.1:8090/assets/<feature>/<path>
+```
+
+For example, `/assets/looter/images/chest.svg`. Files are sent with caching disabled, so changes show up on the next cue.
+
+### Overriding assets
+
+To customize a template or image **without editing the feature**, put a file with the same relative path into the override folder (`assets/` in the project folder by default, configurable as `assets_override_dir` in [`overlay.toml`](configuration.md#overlaytoml)):
+
+```
+assets/<feature>/<path>   is used instead of   the feature's assets/<path>
+```
+
+Example, a custom chest-opening cue:
+
+1. Copy `features/looter/src/tg_feature_looter/assets/cues/item_found.html`
+2. to `assets/looter/cues/item_found.html`
+3. and edit the copy.
+
+The next cue uses your version. No restart is needed, and the change survives updates of the feature. Delete your copy to go back to the original.
+
+You can also point a cue at a different file instead: set `template = "cues/my_version.html"` under `[cues.item_found]` in `config/features/looter.toml`, and place the file at `assets/looter/cues/my_version.html`. This one needs a restart, because it is a config change.
+
+Paths that try to leave the asset folders (`../`) are refused.

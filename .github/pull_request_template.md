@@ -1,0 +1,10 @@
+<!-- What changes and why. For milestone PRs: the walkthrough. -->
+
+Closes #
+
+## Checklist
+
+- [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest` pass
+- [ ] Docs updated for every change in behaviour, configuration, commands or features
+      (`docs/guide/`, `docs/dev/`, `features/<key>/README.md`, status table in `docs/README.md`)
+- [ ] Decisions recorded in `docs/mvp-plan.md` if any were made

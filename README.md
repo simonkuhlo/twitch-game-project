@@ -4,6 +4,8 @@ Viewers play a game on stream through Twitch channel points and chat; OBS scenes
 game scenario is active. See [docs/mvp-plan.md](docs/mvp-plan.md) for architecture, decisions
 and milestones.
 
+**Documentation:** [docs/README.md](docs/README.md): getting started, configuration, overlay, features, architecture.
+
 ## Development
 
 Requires Python 3.14 and [uv](https://docs.astral.sh/uv/). If `uv` isn't on your PATH,
