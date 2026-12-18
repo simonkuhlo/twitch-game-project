@@ -6,3 +6,7 @@ __pycache__/
 *.sqlite3
 .env
 .idea/
+
+# Machine-specific config and secrets (see docs/guide/configuration.md)
+*.local.toml
+data/

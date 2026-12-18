@@ -105,6 +105,15 @@ class LoadedFeature[S: BaseModel]:
         """``open_chest`` → ``looter.open_chest``."""
         return f"{self.key}.{name}"
 
+    @property
+    def enabled_actions(self) -> dict[str, ActionConfig]:
+        """Enabled actions by fully qualified key, in config order."""
+        return {
+            self.qualify(name): action
+            for name, action in self.config.actions.items()
+            if action.enabled
+        }
+
 
 # --- What a feature sees -------------------------------------------------
 

@@ -1,20 +1,31 @@
-"""The game host: runs features and routes triggered actions to their handlers.
+"""The game host: runs features, tracks the active scenario and routes actions.
 
 The host is deliberately ignorant of what any feature does. It only knows the generic
-feature API: settings, actions and their handlers.
+feature API (settings, actions, handlers) and the scenario table from config.
 """
 
 import logging
 from collections.abc import Sequence
 from typing import Any
 
-from tg_contracts import ActionTriggered
+from tg_contracts import (
+    ActionTriggerBinding,
+    ActionTriggered,
+    CompleteRedemption,
+    CurrentScenarioRequested,
+    CurrentSceneRequested,
+    ScenarioChanged,
+    SceneChanged,
+    TriggerSpec,
+)
+from tg_game.scenarios import Scenario, ScenarioTable
 from tg_runtime import (
     ActionHandler,
     ConfigError,
     EventBus,
     FeatureContext,
     LoadedFeature,
+    Subscription,
     run_forever,
 )
 
@@ -24,32 +35,56 @@ logger = logging.getLogger(__name__)
 class GameHost:
     name = "game"
 
-    def __init__(self, bus: EventBus, features: Sequence[LoadedFeature[Any]]) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        features: Sequence[LoadedFeature[Any]],
+        scenarios: ScenarioTable,
+    ) -> None:
         self._bus = bus
         self._features = features
+        self._scenarios = scenarios
         self._handlers: dict[str, ActionHandler] = {}
+        self._triggers: dict[str, tuple[TriggerSpec, ...]] = {
+            key: action.triggers
+            for feature in features
+            for key, action in feature.enabled_actions.items()
+        }
+        self._scenario: Scenario | None = None
+
+    @property
+    def scenario(self) -> Scenario | None:
+        """The active scenario, ``None`` if none is."""
+        return self._scenario
 
     async def run(self) -> None:
         contexts = [self._set_up(feature) for feature in self._features]
-        subscription = self._bus.subscribe(ActionTriggered, self._route)
+        subscriptions: list[Subscription] = [
+            self._bus.subscribe(ActionTriggered, self._route),
+            self._bus.subscribe(SceneChanged, self._on_scene_changed),
+            self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
+        ]
         logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
         try:
+            # Until a scene is known, the fallback scenario (if any) is active.
+            self._scenario = self._scenarios.for_scene(None)
+            await self._publish_scenario()
+            # Ask whoever knows the scene (OBS gateway) to tell us, in case it started first.
+            await self._bus.publish(CurrentSceneRequested())
             await run_forever()
         finally:
-            subscription.cancel()
+            for subscription in subscriptions:
+                subscription.cancel()
             for context in contexts:
                 context.close()
             self._handlers.clear()
+            self._scenario = None
 
     def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
         context = FeatureContext(feature, self._bus)
         feature.definition.setup(context)
 
-        enabled = {
-            feature.qualify(name)
-            for name, action in feature.config.actions.items()
-            if action.enabled
-        }
+        enabled = feature.enabled_actions.keys()
         missing = enabled - context.handlers.keys()
         if missing:
             raise ConfigError(
@@ -59,10 +94,54 @@ class GameHost:
         self._handlers.update({k: h for k, h in context.handlers.items() if k in enabled})
         return context
 
+    # --- Scenarios ---------------------------------------------------------
+
+    async def _on_scene_changed(self, event: SceneChanged) -> None:
+        scenario = self._scenarios.for_scene(event.scene)
+        if scenario == self._scenario:
+            logger.debug("Scene %r keeps scenario %s", event.scene, _name(scenario))
+            return
+        self._scenario = scenario
+        logger.info("Scene %r activates scenario %s", event.scene, _name(scenario))
+        await self._publish_scenario()
+
+    async def _on_scenario_requested(self, _: CurrentScenarioRequested) -> None:
+        await self._publish_scenario()
+
+    async def _publish_scenario(self) -> None:
+        actions = self._scenario.actions if self._scenario else ()
+        await self._bus.publish(
+            ScenarioChanged(
+                scenario=self._scenario.name if self._scenario else None,
+                actions=actions,
+                bindings=tuple(
+                    ActionTriggerBinding(action=action, trigger=trigger)
+                    for action in actions
+                    for trigger in self._triggers.get(action, ())
+                ),
+            )
+        )
+
+    # --- Actions -----------------------------------------------------------
+
     async def _route(self, event: ActionTriggered) -> None:
         handler = self._handlers.get(event.action)
         if handler is None:
             logger.warning("Ignoring unknown or disabled action %s", event.action)
             return
+        if self._scenario is None or event.action not in self._scenario.actions:
+            logger.info(
+                "Ignoring %s: not available in scenario %s", event.action, _name(self._scenario)
+            )
+            if event.redemption_id is not None:
+                # The reward was still visible (e.g. the scene just changed): refund it.
+                await self._bus.publish(
+                    CompleteRedemption(redemption_id=event.redemption_id, outcome="canceled")
+                )
+            return
         logger.info("%s triggered %s", event.viewer.display_name, event.action)
         await handler(event)
+
+
+def _name(scenario: Scenario | None) -> str:
+    return "<none>" if scenario is None else repr(scenario.name)

@@ -9,18 +9,23 @@ Configuration is read **once at startup**. After editing, restart the system (`C
 | File | Contents |
 |------|----------|
 | [`config/app.toml`](#apptoml) | Which features are enabled |
+| [`config/scenarios.toml`](#scenariostoml) | Which OBS scenes activate which scenario, and which actions each scenario offers |
+| [`config/obs.toml`](#obstoml) | Connection to OBS |
 | [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
 | [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
 
 Every file is optional; a missing file means "use the defaults".
 
+Any file can have a **local companion**: `config/obs.local.toml` next to `config/obs.toml`, `config/features/looter.local.toml` next to `config/features/looter.toml`, and so on. Local files are git-ignored. Use them for passwords and for settings that only apply to your machine.
+
 ## How values are combined
 
-Each setting can come from three places. Later layers win:
+Each setting can come from four places. Later layers win:
 
 1. **Built-in defaults.** Defined in code, or for features in the `defaults.toml` shipped inside the feature package.
-2. **The config file**, e.g. `config/overlay.toml`.
-3. **Environment variables.**
+2. **The config file**, e.g. `config/obs.toml`.
+3. **The local file**, e.g. `config/obs.local.toml` (git-ignored).
+4. **Environment variables.**
 
 Tables are merged key by key. Any other value, including lists, is replaced as a whole. So if a feature's defaults define two triggers for an action and your config file defines one, the action has exactly your one trigger.
 
@@ -44,14 +49,14 @@ $env:TGAME_FEATURES__LOOTER__SETTINGS__PLACEHOLDER_ITEM = "Golden Spoon"
 uv run tgame run
 ```
 
-Environment variables are meant for temporary overrides and, later, secrets. Keep normal settings in the files.
+Environment variables are meant for temporary overrides. Keep normal settings in the files, and secrets in `*.local.toml` files.
 
 ## Errors
 
 Invalid configuration stops startup with a message like:
 
 ```
-Invalid configuration in config\overlay.toml (or TGAME_OVERLAY__* variables):
+Invalid configuration in config\overlay.toml (or overlay.local.toml, TGAME_OVERLAY__* variables):
   - port: Input should be a valid integer, unable to parse string as an integer
 ```
 
@@ -63,7 +68,10 @@ The line names the key path (`actions.open_chest.triggers.0.cost`, where `0` is 
 | `Feature 'x' is enabled but not installed` | Typo in `app.toml`, or the feature package isn't installed (`uv sync`) |
 | `registers action 'x', but it has no [actions.x] entry` | A feature bug: its `defaults.toml` lacks the action |
 | `configures actions without a handler` | An `[actions.*]` entry has no code behind it (typo in the action name?) |
+| `Scene 'x' belongs to two scenarios` | Each scene may be listed in only one scenario |
+| `Fallback scenario 'x' is not defined` | `fallback` must name a table under `[scenarios]` |
 
+Not an error, but logged as a warning at startup: `Scenario 'x': 'pattern' matches no enabled action`. This happens, for example, after disabling a feature that a scenario still lists. It is a warning rather than an error, so you can disable a feature without editing `scenarios.toml`.
 ---
 
 ## `app.toml`
@@ -76,6 +84,60 @@ enabled = ["looter"]
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `features.enabled` | list of feature keys | `[]` | Features to load, in this order. A feature that is installed but not listed is ignored completely |
+
+## `scenarios.toml`
+
+A **scenario** is a mode of the game that decides which actions viewers can use right now. The current OBS scene picks the scenario, so a busy game mode only runs during the matching part of your stream. See [OBS](obs.md) for how scenes are read.
+
+```toml
+# fallback = "lobby"
+
+[scenarios.lobby]
+scenes = ["Lobby", "Just Chatting"]
+actions = ["looter.*"]
+
+[scenarios.boss]
+scenes = ["Gameplay"]
+actions = ["boss.*", "looter.show_inventory"]
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `fallback` | scenario name, or omit | none | Scenario used when the current scene belongs to no scenario, or no scene is known yet (OBS not connected). Without it, no actions are available then |
+| `scenarios.<name>` | table | | One table per scenario; the name is free to choose |
+| `scenarios.<name>.scenes` | list of scene names | `[]` | OBS scenes that activate this scenario. Exact and case-sensitive: `"Lobby"` ≠ `"lobby"`. A scene may appear in only one scenario |
+| `scenarios.<name>.actions` | list of action keys or patterns | `[]` | Actions available in this scenario. `*` matches anything: `"looter.*"` is every looter action, `"*"` is all actions |
+
+What happens on a scene switch:
+
+- **Into a scene of another scenario:** that scenario becomes active, and its actions (and, with Twitch, their rewards) become available. All others become unavailable.
+- **Into a scene of no scenario:** the `fallback` becomes active, or nothing.
+- **Into another scene of the same scenario:** nothing changes.
+
+An action triggered while it isn't available is ignored. If it was a channel point redemption, the points are refunded.
+
+## `obs.toml`
+
+```toml
+enabled = true
+host = "127.0.0.1"
+port = 4455
+reconnect_seconds = 5
+```
+
+Put the password in `config/obs.local.toml`, not in `obs.toml`:
+
+```toml
+password = "the password from OBS"
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `enabled` | boolean | `true` | `false`: don't connect to OBS at all. Scenarios then only change via the [dev console](cli.md#tgame-dev) |
+| `host` | text | `"127.0.0.1"` | Computer OBS runs on |
+| `port` | number 1–65535 | `4455` | obs-websocket port (OBS: *Tools → WebSocket Server Settings*) |
+| `password` | text, or omit | none | obs-websocket password, if authentication is enabled in OBS. It never appears in logs |
+| `reconnect_seconds` | number ≥ 0.1 | `5` | How often to retry while OBS isn't reachable |
 
 ## `overlay.toml`
 

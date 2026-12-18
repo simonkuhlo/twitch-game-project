@@ -3,7 +3,7 @@ name = "tg-manager"
 version = "0.1.0"
 description = "Composition root: builds the system from config, starts and stops it"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime", "tg-game", "tg-overlay"]
+dependencies = ["tg-contracts", "tg-runtime", "tg-game", "tg-obs-gateway", "tg-overlay"]
 
 [project.scripts]
 tgame = "tg_manager.cli:main"
@@ -12,6 +12,7 @@ tgame = "tg_manager.cli:main"
 tg-contracts = { workspace = true }
 tg-runtime = { workspace = true }
 tg-game = { workspace = true }
+tg-obs-gateway = { workspace = true }
 tg-overlay = { workspace = true }
 
 [build-system]

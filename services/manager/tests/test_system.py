@@ -12,6 +12,10 @@ def write_config(path: Path, enabled: str) -> Path:
     path.mkdir()
     (path / "app.toml").write_text(f"[features]\nenabled = [{enabled}]\n", encoding="utf-8")
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
+    (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
+    (path / "scenarios.toml").write_text(
+        'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
+    )
     return path
 
 
@@ -21,6 +25,20 @@ def test_builds_from_config_with_discovered_features(tmp_path: Path):
     assert [f.key for f in system.features] == ["looter"]
     assert system.actions == ["looter.open_chest"]
     assert system.supervisor.names == ["game", "overlay"]
+    assert system.scenarios.names == ["all"]
+
+
+def test_obs_gateway_is_added_when_enabled(tmp_path: Path):
+    config = write_config(tmp_path / "config", '"looter"')
+    (config / "obs.toml").write_text("enabled = true\n", encoding="utf-8")
+
+    assert build_system(config, environ={}).supervisor.names == ["game", "overlay", "obs"]
+
+
+def test_shipped_config_is_valid():
+    repo_config = Path(__file__).resolve().parents[3] / "config"
+
+    assert build_system(repo_config, environ={}).actions == ["looter.open_chest"]
 
 
 def test_unknown_feature_is_a_config_error(tmp_path: Path):
@@ -40,7 +58,7 @@ async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
     # Subscribing to the base type observes it without competing.
     system.bus.subscribe(Command, record)
     await system.supervisor.start_all()
-    await asyncio.sleep(0.1)  # let services subscribe and the overlay bind
+    await asyncio.sleep(0.2)  # let services subscribe and the overlay bind
     try:
         assert system.supervisor.state("overlay") == "running"
         await system.bus.publish(

@@ -13,7 +13,7 @@ import sys
 import threading
 from pathlib import Path
 
-from tg_contracts import ActionTriggered, Viewer
+from tg_contracts import ActionTriggered, SceneChanged, Viewer
 from tg_manager.system import System, build_system
 from tg_runtime import ConfigError, run_forever
 
@@ -23,7 +23,9 @@ DEV_HELP = """\
 Commands:
   <action> [viewer] [input...]   trigger an action, e.g. "looter.open_chest alice"
                                  (a unique suffix like "open_chest" works too)
-  actions                        list enabled actions
+  scene <name...>                pretend OBS switched to scene <name>
+  status                         show the active scenario and its actions
+  actions                        list all enabled actions
   help                           show this help
   quit                           stop everything (Ctrl+C works too)"""
 
@@ -57,6 +59,7 @@ def _print_summary(system: System) -> None:
     print("Configuration OK")
     print(f"Features: {', '.join(f.key for f in system.features) or 'none'}")
     print(f"Actions:  {', '.join(system.actions) or 'none'}")
+    print(f"Scenarios: {', '.join(system.scenarios.names) or 'none'}")
     print(f"Services: {', '.join(system.supervisor.names)}")
 
 
@@ -90,8 +93,21 @@ async def _dev_console(system: System) -> None:
                 print(DEV_HELP)
             case ["actions"]:
                 print("\n".join(system.actions) or "No actions enabled")
+            case ["status"]:
+                _print_status(system)
+            case ["scene", *name] if name:
+                await system.bus.publish(SceneChanged(scene=" ".join(name)))
+                _print_status(system)
             case _:
                 await _trigger(system, words[0], words[1:])
+
+
+def _print_status(system: System) -> None:
+    scenario = system.game.scenario
+    if scenario is None:
+        print("No active scenario: no actions available. Use 'scene <name>' or switch in OBS.")
+    else:
+        print(f"Scenario {scenario.name!r}: {', '.join(scenario.actions) or 'no actions'}")
 
 
 async def _trigger(system: System, action: str, rest: list[str]) -> None:

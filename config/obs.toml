@@ -1,0 +1,8 @@
+# Connection to OBS (Tools → WebSocket Server Settings in OBS).
+enabled = true
+host = "127.0.0.1"
+port = 4455
+reconnect_seconds = 5
+
+# Don't put the password here: create config/obs.local.toml (git-ignored) with
+#   password = "..."

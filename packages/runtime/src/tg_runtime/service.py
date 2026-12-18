@@ -99,7 +99,7 @@ class Supervisor:
 
     async def _set_state(self, name: str, state: ServiceState, error: str | None = None) -> None:
         self._states[name] = state
-        logger.info("Service %s is %s", name, state)
+        logger.info("Service %s: %s", name, state)
         await self._bus.publish(ServiceStateChanged(service=name, state=state, error=error))
 
     def _require(self, name: str) -> Service:
