@@ -6,6 +6,7 @@ feature API (settings, actions, handlers) and the scenario table from config.
 
 import logging
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from tg_contracts import (
@@ -40,8 +41,11 @@ class GameHost:
         bus: EventBus,
         features: Sequence[LoadedFeature[Any]],
         scenarios: ScenarioTable,
+        *,
+        data_dir: Path,
     ) -> None:
         self._bus = bus
+        self._data_dir = data_dir
         self._features = features
         self._scenarios = scenarios
         self._handlers: dict[str, ActionHandler] = {}
@@ -76,12 +80,12 @@ class GameHost:
             for subscription in subscriptions:
                 subscription.cancel()
             for context in contexts:
-                context.close()
+                await context.close()
             self._handlers.clear()
             self._scenario = None
 
     def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
-        context = FeatureContext(feature, self._bus)
+        context = FeatureContext(feature, self._bus, data_dir=self._data_dir)
         feature.definition.setup(context)
 
         enabled = feature.enabled_actions.keys()

@@ -1,3 +1,7 @@
 # Which installed features are active, in order.
 [features]
 enabled = ["looter"]
+
+# Where features keep their data (one SQLite file per feature). Git-ignored.
+[storage]
+data_dir = "data"

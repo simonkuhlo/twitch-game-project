@@ -8,7 +8,7 @@ Configuration is read **once at startup**. After editing, restart the system (`C
 
 | File | Contents |
 |------|----------|
-| [`config/app.toml`](#apptoml) | Which features are enabled |
+| [`config/app.toml`](#apptoml) | Which features are enabled, where feature data is stored |
 | [`config/scenarios.toml`](#scenariostoml) | Which OBS scenes activate which scenario, and which actions each scenario offers |
 | [`config/obs.toml`](#obstoml) | Connection to OBS |
 | [`config/twitch.toml`](#twitchtoml) | Connection to Twitch |
@@ -80,11 +80,15 @@ Not an error, but logged as a warning at startup: `Scenario 'x': 'pattern' match
 ```toml
 [features]
 enabled = ["looter"]
+
+[storage]
+data_dir = "data"
 ```
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `features.enabled` | list of feature keys | `[]` | Features to load, in this order. A feature that is installed but not listed is ignored completely |
+| `storage.data_dir` | path | `"data"` | Folder for the features' databases, one file per feature (`data/looter.sqlite3`). Relative to the **current directory**. The `data/` folder is git-ignored |
 
 ## `scenarios.toml`
 

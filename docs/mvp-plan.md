@@ -96,6 +96,9 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 24 | Device Code Flow with a public client; token in `data/twitch-token.json` | No client secret to protect and no local redirect server. The streamer confirms a code once; refresh keeps it alive. |
 | 25 | Rewards are matched by title, disabled rather than deleted, and all disabled when the gateway stops | Title is what the config defines; Twitch keeps no other link back to our triggers. Disabling keeps redemption history and avoids redemptions piling up while the game isn't running. |
 | 26 | Twitch gateway is off by default (`enabled = false`), turned on in `twitch.local.toml` | A fresh checkout runs without a Twitch app; the client ID belongs to the streamer's machine. |
+| 27 | No currency in the MVP; chests give items only | Smallest useful loop. A currency can come later as an extension or its own feature. |
+| 28 | Feature storage: one SQLite file per feature (`data/<key>.sqlite3`), accessed through `FeatureStorage.run(fn)` on a dedicated worker thread, schema via append-only migrations tracked in `PRAGMA user_version` | A file per feature gives isolation without any naming rules, and removing a feature removes one file. Stdlib `sqlite3` plus one thread keeps the event loop free without another dependency (`aiosqlite`). Plain functions on a connection keep SQL visible instead of hiding it behind an ORM. |
+| 29 | Two-step roll: rarity by weight, then item within it by weight; items are a TOML list with stable `id`s | Streamers think in rarities ("1 % legendary"). A list replaces the default as a whole, so default items can be removed (a table would only ever merge). Inventories store the `id`, so items can be renamed. |
 | 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
 
 ## Repository layout
@@ -141,4 +144,3 @@ Each milestone ends with something that runs.
 ## Open questions
 
 - Which OBS scene names map to which scenario?
-- Item pool: names, rarities, weights. Is there currency in the MVP?

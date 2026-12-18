@@ -37,7 +37,7 @@ Each feature documents itself in its own folder:
 | Dev console for triggering actions | Implemented (M1) |
 | OBS scene → scenario switching | Implemented (M2) |
 | Twitch channel points and chat commands | Implemented (M3) |
-| Item pool, inventory, `!inventory` | Planned (M4) |
+| Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4) |
 | Manager web UI | Planned (M5) |
 
 ## Keeping these docs current

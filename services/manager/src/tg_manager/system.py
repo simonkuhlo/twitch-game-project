@@ -35,12 +35,20 @@ class FeaturesSection(BaseModel):
     enabled: list[str] = []
 
 
+class StorageSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data_dir: Path = Path("data")
+    """Feature databases go here (``<data_dir>/<feature>.sqlite3``). Relative to the cwd."""
+
+
 class AppSettings(BaseModel):
     """``config/app.toml``."""
 
     model_config = ConfigDict(extra="forbid")
 
     features: FeaturesSection = FeaturesSection()
+    storage: StorageSection = StorageSection()
 
 
 @dataclass(frozen=True)
@@ -79,7 +87,7 @@ def build_system(
 
     bus = InMemoryBus()
     supervisor = Supervisor(bus)
-    game = GameHost(bus, features, scenarios)
+    game = GameHost(bus, features, scenarios, data_dir=app.storage.data_dir)
     supervisor.add(game)
     supervisor.add(OverlayService(bus, features, store.load("overlay", OverlaySettings)))
     if obs.enabled:

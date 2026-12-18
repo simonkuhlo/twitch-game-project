@@ -20,6 +20,7 @@ from tg_runtime.features import (
 )
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
+from tg_runtime.storage import FeatureStorage
 
 __all__ = [
     "ActionConfig",
@@ -32,6 +33,7 @@ __all__ = [
     "FeatureConfig",
     "FeatureContext",
     "FeatureDefinition",
+    "FeatureStorage",
     "Handler",
     "InMemoryBus",
     "LoadedFeature",

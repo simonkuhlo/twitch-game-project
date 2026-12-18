@@ -1,13 +1,96 @@
 # Looter feature. Everything here overrides the feature's shipped defaults.toml
 # (features/looter/src/tg_feature_looter/defaults.toml); remove a line to use the default.
+# All settings: features/looter/README.md
 
-[settings]
-placeholder_item = "Mysterious Pebble"
+# --- Item pool -------------------------------------------------------------------
+# Rarities from most common to rarest. A chest first picks a rarity by weight
+# (60 + 25 + 10 + 4 + 1 = 100, so these are percentages), then one of its items.
+# Items: `id` is what inventories store, so keep it when renaming an item.
+# The list of items replaces the default list as a whole.
+[settings.rarities.common]
+name = "Common"
+weight = 60
+color = "#B8B8B8"
+
+[settings.rarities.uncommon]
+name = "Uncommon"
+weight = 25
+color = "#5CC46B"
+
+[settings.rarities.rare]
+name = "Rare"
+weight = 10
+color = "#3D8BFF"
+
+[settings.rarities.epic]
+name = "Epic"
+weight = 4
+color = "#B05CFF"
+
+[settings.rarities.legendary]
+name = "Legendary"
+weight = 1
+color = "#FFA43D"
+
+[[settings.items]]
+id = "rusty_dagger"
+name = "Rusty Dagger"
+rarity = "common"
+
+[[settings.items]]
+id = "wooden_shield"
+name = "Wooden Shield"
+rarity = "common"
+
+[[settings.items]]
+id = "stale_bread"
+name = "Stale Bread"
+rarity = "common"
+
+[[settings.items]]
+id = "healing_potion"
+name = "Healing Potion"
+rarity = "uncommon"
+
+[[settings.items]]
+id = "silver_ring"
+name = "Silver Ring"
+rarity = "uncommon"
+
+[[settings.items]]
+id = "enchanted_bow"
+name = "Enchanted Bow"
+rarity = "rare"
+
+[[settings.items]]
+id = "mage_robe"
+name = "Mage Robe"
+rarity = "rare"
+
+[[settings.items]]
+id = "dragon_scale"
+name = "Dragon Scale"
+rarity = "epic"
+
+[[settings.items]]
+id = "phoenix_feather"
+name = "Phoenix Feather"
+rarity = "epic"
+
+[[settings.items]]
+id = "crown_of_ages"
+name = "Crown of Ages"
+rarity = "legendary"
+
+# --- Actions ----------------------------------------------------------------------
 
 [actions.open_chest]
 triggers = [
   { kind = "channel_points", title = "Open chest", cost = 500, prompt = "Open a chest and find a random item!" },
 ]
+
+[actions.show_inventory]
+triggers = [{ kind = "chat_command", command = "inventory" }]
 
 [cues.item_found]
 template = "cues/item_found.html"
