@@ -34,6 +34,13 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 58 | Player page frontend: **Preact + htm, vendored** as one ES module (`htm@3.1.1` `preact/standalone.module.js`, checksum-verified), no build step (chosen by the user). The game host serves shared helpers (`/static/player.js`: `api()`, `<Page>`, logins) that feature pages import by URL | Components and hooks for a real UI without Node.js in the toolchain; extends decision #8 instead of replacing it |
 | 59 | Player page **bound to 127.0.0.1 by default**, LAN by `host = "0.0.0.0"` with a startup warning; same protections as the manager UI (#34): `X-Tgame` header on changes, Host check, plus an `HttpOnly`, `SameSite=Strict` session cookie (chosen by the user) | The page changes player data; plain HTTP is acceptable at home only |
 | 60 | Saving a loadout **replaces the character's whole loadout** and is validated on the server by `loadout_problems` (groups, kinds, capacity, owned copies per character); a broken loadout is refused with every reason, nothing is saved. Copies are counted **per character** | One simple write path; only the active character fights, so a copy may sit in several characters' loadouts |
+| 61 | **Hit chance = character accuracy × weapon accuracy** (both percent, with modifiers). Crit chance comes from the character only; weapon-filtered modifiers (e.g. Scoped Weapon's rifle bonus) still apply to it (chosen by the user) | Both stats always matter; filters give weapons their own crit bonuses without a second crit stat |
+| 62 | A fight still running after **`combat.time_limit`** (default 60 s) is **always a draw** (chosen by the user) | Simple and predictable; covers fights nobody can win (no weapons) |
+| 63 | Effects have a **`target`** (`self`, `enemies`, `all`); the shipped Smoke Bomb uses `enemies` (chosen by the user) | Smoke Bomb's "all players" stays expressible, the card is useful for its owner |
+| 64 | **The wait after an action counts modifiers filtered to the weapon just used** (chosen by the user) | A character acts at most once per action rate, so faster cycling alone (Fanning) would do nothing |
+| 65 | **Sides of N fighters**, target = first living enemy; everyone's first action comes after one action-rate wait; a seeded **initiative** order breaks ties at the same timestamp, timers (weapon, modifier expiry) before actions; dead fighters don't act; weapons start loaded; reloading → cycling → ready (design doc) | Ready for the boss fight without changing the engine; no side has a built-in advantage; deterministic per seed |
+| 66 | Trait vocabulary: triggers `combat_start`, `before_attack`, `after_attack`, `hit`, `miss`, `crit`, `damage_taken`, `lethal_damage`; a rule-level weapon filter; effects `modify` (add/multiply, duration, target, weapon filter, named stacks with `max_stacks`), `reset` (a stack), `set_health`. Modifiers: `(base + adds) × multiplies`, clamped. A burn trait is used up on its first firing; once saved, further `lethal_damage` traits don't fire | The smallest vocabulary that expresses the six example traits; stacks cover Unnamed without a special counter type |
+| 67 | The simulate dev command is a **script of the feature package** (`uv run tgame-duel`), not part of the `tgame` CLI | Stays inside the feature folder; needs no generic "feature CLI" extension until a second feature wants one |
 
 ## How it fits the current architecture
 
@@ -109,6 +116,8 @@ Small open questions:
 
 ### M9: Combat engine (pure)
 
+Done; decisions #61–#67.
+
 Work pieces:
 
 - Stats and modifiers: base values plus modifiers (add, multiply), with a defined order of application and an optional duration in seconds. Applies to character stats (accuracy, crit chance, action rate, health) and weapon stats (damage, accuracy, cycle/reload time, crit multiplier).
@@ -122,13 +131,10 @@ Work pieces:
 
 Small open questions:
 
-- How are accuracy values combined (character accuracy × weapon accuracy, or additive)? Same for crit chance.
-- What ends a fight that nobody can win (both out of weapons, no damage)? Time limit and a draw rule.
-- Does a weapon need a *target* concept now (1v1: the opponent), or should the engine already support sides with several characters (for the boss fight)? Recommended: sides of N characters, simplest targeting (first living enemy).
-- What happens at fight start: do all characters act at t=0, or after their first action-rate wait? Is there a start offset to avoid both always acting at the same moment?
-- Event ordering for simultaneous events (same timestamp): deterministic tie-break rule.
-- Exact vocabulary of triggers, filters and effects needed for the six example traits; "all players" in Smoke bomb: enemies only, or everyone?
-- Do weapons start loaded?
+- ~~Combining accuracy and crit chance~~: #61.
+- ~~Fights nobody can win~~: time limit, draw (#62).
+- ~~Targets, start, tie-breaks, starting ammo~~: #65.
+- ~~Trait vocabulary; Smoke Bomb's "all players"~~: #63, #66.
 
 ### M10: Duels on stream
 

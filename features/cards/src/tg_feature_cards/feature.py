@@ -12,6 +12,7 @@ from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
 from tg_feature_cards import store
 from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
+from tg_feature_cards.domain.combat import CombatRules
 from tg_feature_cards.player_api import player_router
 from tg_runtime import ConfigError, FeatureContext, log_fields
 
@@ -48,6 +49,7 @@ class DefaultImages(StrictModel):
 class CardsSettings(Catalog):
     auto_equip: bool = True
     """Put newly pulled cards into free matching slots of the player's active character."""
+    combat: CombatRules = CombatRules()
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()

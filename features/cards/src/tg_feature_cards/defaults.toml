@@ -10,6 +10,10 @@ default_character = "gunslinger"
 weapon_types = ["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]
 action_types = ["single", "double", "triple"]
 
+[settings.combat]
+time_limit = 60        # seconds of combat time; a fight still running then is a draw
+min_action_rate = 0.1  # shortest wait between two actions, whatever traits do
+
 [settings.reveal]
 cards_per_page = 6
 page_ms = 6000
@@ -170,8 +174,8 @@ reload_time = 2.0
 max_loaded_ammo = 6
 crit_multiplier = 2.5
 
-# Traits. Their effects in combat come with the combat engine (M9); for now they are
-# collectible and equippable, and the description says what they will do.
+# Traits. `rules` say what they do in combat: when (`on`, optionally only for some
+# weapons) and what (`effects`). Every block is described in features/cards/README.md.
 
 [[settings.cards]]
 id = "quick_hand"
@@ -179,6 +183,9 @@ name = "Quick Hand"
 kind = "trait"
 rarity = "uncommon"
 description = "Makes your action rate faster."
+rules = [
+  { on = "combat_start", effects = [{ type = "modify", stat = "action_rate", multiply = 0.8 }] },
+]
 
 [[settings.cards]]
 id = "scoped_weapon"
@@ -186,6 +193,13 @@ name = "Scoped Weapon"
 kind = "trait"
 rarity = "uncommon"
 description = "Increases rifle accuracy and crit chance, but slows your action rate."
+rules = [
+  { on = "combat_start", effects = [
+    { type = "modify", stat = "accuracy", add = 10, weapon_types = ["rifle"] },
+    { type = "modify", stat = "crit_chance", add = 15, weapon_types = ["rifle"] },
+    { type = "modify", stat = "action_rate", multiply = 1.15 },
+  ] },
+]
 
 [[settings.cards]]
 id = "fanning"
@@ -193,6 +207,13 @@ name = "Fanning"
 kind = "trait"
 rarity = "rare"
 description = "Double action revolvers fire much faster, but less accurately."
+rules = [
+  { on = "combat_start", effects = [
+    { type = "modify", stat = "action_rate", multiply = 0.5, weapon_types = ["revolver"], action_types = ["double"] },
+    { type = "modify", stat = "cycle_time", multiply = 0.5, weapon_types = ["revolver"], action_types = ["double"] },
+    { type = "modify", stat = "weapon_accuracy", multiply = 0.7, weapon_types = ["revolver"], action_types = ["double"] },
+  ] },
+]
 
 [[settings.cards]]
 id = "unnamed"
@@ -200,13 +221,20 @@ name = "Unnamed"
 kind = "trait"
 rarity = "rare"
 description = "Every hit raises your crit chance; a miss resets it."
+rules = [
+  { on = "hit", effects = [{ type = "modify", stat = "crit_chance", add = 4, stack = "unnamed", max_stacks = 10 }] },
+  { on = "miss", effects = [{ type = "reset", stack = "unnamed" }] },
+]
 
 [[settings.cards]]
 id = "smoke_bomb"
 name = "Smoke Bomb"
 kind = "burn_trait"
 rarity = "uncommon"
-description = "At the start of combat, everyone's accuracy drops for a few seconds. Used up."
+description = "At the start of combat, your enemies' accuracy drops for 3 seconds. Used up."
+rules = [
+  { on = "combat_start", effects = [{ type = "modify", stat = "accuracy", multiply = 0.6, duration = 3, target = "enemies" }] },
+]
 
 [[settings.cards]]
 id = "resilience"
@@ -214,6 +242,9 @@ name = "Resilience"
 kind = "burn_trait"
 rarity = "epic"
 description = "An attack that would kill you leaves you at 1 health instead. Used up."
+rules = [
+  { on = "lethal_damage", effects = [{ type = "set_health", health = 1 }] },
+]
 
 # --- Packs ------------------------------------------------------------------------
 # amounts: how many cards (count = weight); rarities: how often each rarity drops.

@@ -1,0 +1,195 @@
+"""``tgame-duel``: simulate duels between two loadouts from the command line.
+
+Uses the real card catalog (``config/features/cards.toml`` on top of the shipped defaults)
+and the combat engine, without the rest of the system::
+
+    uv run tgame-duel gunslinger:rusty_revolver,fanning sharpshooter:hunting_rifle --seed 7
+    uv run tgame-duel gunslinger:golden_revolver sharpshooter:marksman_rifle --runs 1000
+
+A fighter is ``<character>:<card>,<card>,...``; the cards go into the character's slot
+groups like auto-equip does (first group with room that accepts the kind).
+"""
+
+import argparse
+import random
+import sys
+from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
+
+from tg_feature_cards.domain import Card, Catalog, auto_equip
+from tg_feature_cards.domain.combat import (
+    Attack,
+    CardBurned,
+    Combatant,
+    CombatEnded,
+    CombatResult,
+    CombatRules,
+    CombatStarted,
+    Died,
+    HealthSet,
+    ModifierAdded,
+    ModifierEnded,
+    Reloaded,
+    Reloading,
+    TimelineEvent,
+    TraitFired,
+    combatant,
+    simulate,
+)
+from tg_runtime import ConfigError, ConfigStore
+
+
+def parse_fighter(spec: str, name: str, catalog: Catalog) -> Combatant:
+    """``gunslinger:rusty_revolver,fanning`` → a fighter. Raises ``ValueError`` if it can't."""
+    character_id, _, card_list = spec.partition(":")
+    character = catalog.character_by_id.get(character_id)
+    if character is None:
+        raise ValueError(
+            f"no character {character_id!r}; known: {', '.join(catalog.character_by_id)}"
+        )
+    card_ids = [card_id for card_id in card_list.split(",") if card_id]
+    if unknown := [card_id for card_id in card_ids if card_id not in catalog.card_by_id]:
+        raise ValueError(f"unknown cards: {', '.join(unknown)}")
+    cards = [catalog.card_by_id[card_id] for card_id in card_ids]
+    loadout: dict[str, list[str]] = {}
+    added = auto_equip(character, loadout, Counter(card_ids), cards, catalog.card_by_id)
+    if len(added) < len(cards):
+        placed = Counter(card_id for _, card_id in added)
+        left = Counter(card_ids) - placed
+        raise ValueError(f"{character.name} has no room for: {', '.join(left.elements())}")
+    return combatant(name, character, loadout, catalog.card_by_id)
+
+
+def fighter_names(specs: Sequence[str], catalog: Catalog) -> list[str]:
+    """The characters' names, numbered if the same character fights itself."""
+    names = [catalog.character(spec.partition(":")[0]).name for spec in specs]
+    if len(set(names)) < len(names):
+        return [f"{name} {index + 1}" for index, name in enumerate(names)]
+    return names
+
+
+def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
+    """One timeline line for people: time, then what happened."""
+
+    def name(card_id: str) -> str:
+        card = cards.get(card_id)
+        return card.name if card else card_id
+
+    match event:
+        case CombatStarted():
+            fighters = "; ".join(
+                f"{f.name} (side {f.side}, {f.max_health:g} HP): "
+                + ", ".join(name(card_id) for card_id in (*f.weapons, *f.traits))
+                for f in event.fighters
+            )
+            text = f"Fight! {fighters}. Initiative: {', '.join(event.initiative)}"
+        case TraitFired():
+            text = f"{event.fighter}: {name(event.card)} fires ({event.trigger})"
+        case ModifierAdded():
+            change = " ".join(
+                part
+                for part in (
+                    f"{event.add:+g}" if event.add else "",
+                    f"x{event.multiply:g}" if event.multiply != 1 else "",
+                )
+                if part
+            )
+            until = f" until {event.until:.2f}s" if event.until is not None else ""
+            stacks = f" ({event.stacks} stacks)" if event.stacks > 1 else ""
+            only = "/".join((*event.weapon_types, *event.action_types))
+            only = f" for {only}" if only else ""
+            text = f"{event.fighter}: {event.stat} {change}{only}{until}{stacks}"
+        case ModifierEnded():
+            text = f"{event.fighter}: {name(event.card)} {event.stat} ended ({event.reason})"
+        case Attack():
+            if not event.hit:
+                outcome = "miss"
+            else:
+                crit = " CRIT" if event.crit else ""
+                outcome = (
+                    f"hit{crit} {event.damage:.1f}, {event.target} at {event.target_health:.1f}"
+                )
+            ammo = f", ammo {event.ammo}" if event.ammo is not None else ""
+            text = (
+                f"{event.fighter} -> {event.target} with {name(event.weapon)} "
+                f"({event.hit_chance:.0f}%): {outcome}{ammo}"
+            )
+        case Reloading():
+            text = f"{event.fighter}: {name(event.weapon)} reloading until {event.until:.2f}s"
+        case Reloaded():
+            text = f"{event.fighter}: {name(event.weapon)} reloaded"
+        case HealthSet():
+            text = f"{event.fighter}: health set to {event.health:g} by {name(event.card)}"
+        case CardBurned():
+            text = f"{event.fighter}: {name(event.card)} is used up"
+        case Died():
+            text = f"{event.fighter} dies"
+        case CombatEnded():
+            outcome = "draw" if event.winner is None else f"side {event.winner} wins"
+            text = f"Fight over ({event.reason}): {outcome}"
+    return f"{event.t:7.2f}s  {text}"
+
+
+def summary(results: Sequence[CombatResult], names: Sequence[str]) -> str:
+    wins = Counter(result.winner for result in results)
+    total = len(results)
+    lines = [f"{total} duels:"]
+    for side, name in enumerate(names):
+        lines.append(f"  {name}: {wins[side]} wins ({wins[side] / total:.1%})")
+    lines.append(f"  Draws: {wins[None]} ({wins[None] / total:.1%})")
+    average = sum(result.duration for result in results) / total
+    lines.append(f"  Average length: {average:.1f}s")
+    burned = Counter(card for r in results for cards in r.burned.values() for card in cards)
+    if burned:
+        used = ", ".join(f"{card} {count}x" for card, count in burned.most_common())
+        lines.append(f"  Burn traits used up: {used}")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    # Imported here: the feature package imports FastAPI etc., not needed for parsing --help.
+    from tg_feature_cards import feature
+
+    parser = argparse.ArgumentParser(
+        prog="tgame-duel",
+        description="Simulate duels between two loadouts with the configured card catalog.",
+    )
+    parser.add_argument("fighters", nargs=2, metavar="FIGHTER", help="<character>:<card>,...")
+    parser.add_argument("--seed", type=int, help="random seed (default: a random one)")
+    parser.add_argument("--runs", type=int, default=1, help="duels to simulate (default 1)")
+    parser.add_argument("--config", type=Path, default=Path("config"), help="config folder")
+    args = parser.parse_args(argv)
+    runs: int = args.runs
+    if runs < 1:
+        parser.error("--runs must be at least 1")
+    seed: int = args.seed if args.seed is not None else random.randrange(1_000_000)
+    try:
+        loaded = feature.load(ConfigStore(args.config))
+    except ConfigError as error:
+        print(error, file=sys.stderr)
+        return 2
+    settings = loaded.settings
+    specs: list[str] = args.fighters
+    names = fighter_names(specs, settings)
+    try:
+        fighters = [parse_fighter(s, n, settings) for s, n in zip(specs, names, strict=True)]
+    except ValueError as error:
+        parser.error(str(error))
+    rules: CombatRules = settings.combat
+    results = [
+        simulate([[fighters[0]], [fighters[1]]], rules, random.Random(seed + run))
+        for run in range(runs)
+    ]
+    if runs == 1:
+        for event in results[0].timeline:
+            print(format_event(event, settings.card_by_id))
+        print(f"(seed {seed})")
+    else:
+        print(summary(results, names))
+        print(f"(seeds {seed}-{seed + runs - 1})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

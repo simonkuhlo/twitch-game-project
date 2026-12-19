@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. Combat (duels) comes in later milestones; for now cards are collected, stored and equipped. The design is in [docs/game-plan.md](../../docs/game-plan.md).
+The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. A [combat engine](#combat) simulates fights between loadouts; duels on stream come in M10, until then fights run with the [`tgame-duel`](#dev-command-tgame-duel) dev command. The design is in [docs/game-plan.md](../../docs/game-plan.md).
 
 | | |
 |---|---|
@@ -16,6 +16,7 @@ The card game. Viewers open **packs** with channel points, collect **cards** and
 - **Character**: an archetype with base stats and **slot groups** (e.g. 3 weapon slots). Every player has one active character, the `default_character` until they choose another one on the player page.
 - **Inventory**: per player, a count per card.
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
+- **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
 
 ## Actions
 
@@ -86,6 +87,161 @@ With `auto_equip = true`, each new card goes into the **first** slot group (in t
 
 Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
 
+## Combat
+
+Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay will replay in M10. The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings).
+
+### How a fight runs
+
+1. **Initiative**: a random order of all fighters, rolled once per fight. Whenever several things happen at the same moment, it decides who goes first, so no side has a built-in advantage.
+2. **Combat start**: every `combat_start` trait fires, in initiative order. Then every fighter starts with their max health.
+3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#the-shipped-traits) speeds up revolvers). Everyone's first action comes after one wait.
+4. **Targets**: an attack hits the first living enemy.
+5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds is a **draw** (`time_limit`), e.g. when nobody has a weapon.
+
+At the same moment, weapon timers and modifiers running out come before actions: a weapon that gets ready at 2.0 s can be used by an action at 2.0 s. A dead fighter doesn't act anymore.
+
+### Use weapon
+
+The steps, in order:
+
+1. **Prerequisites**: a weapon without loaded ammo goes straight to step 7 (it reloads). Weapons start loaded, and a weapon is only ready with ammo, so this doesn't happen in practice.
+2. **Ammo**: one ammo is used, unless `max_loaded_ammo = 0` (infinite).
+3. **Hit roll**: hit chance = character `accuracy` × weapon `accuracy` (both in percent, with modifiers), e.g. 80 % × 75 % = 60 %. A miss goes to step 7.
+4. **Base damage**: the weapon's `damage`, with modifiers.
+5. **Crit roll**: chance = the character's `crit_chance` (with modifiers, including ones filtered to this weapon). A critical hit multiplies the damage by the weapon's `crit_multiplier`.
+6. **Apply damage** to the target.
+7. **End action**: with ammo left (or infinite), the weapon is **cycling** for its `cycle_time`; without, it is **reloading** for its `reload_time`, is then loaded again and cycles once more.
+
+Weapon states: `ready` → `cycling` → `ready`, or `ready` → `reloading` → `cycling` → `ready`. A weapon can only be used while `ready`.
+
+### Stats and modifiers
+
+Every stat used in combat is `(base + sum of adds) × product of multiplies` of the fighter's current modifiers for that stat, then kept within its limits: percentages 0–100, times and damage at least 0, max health at least 1, the action rate at least `min_action_rate`.
+
+| Stat | Base value | |
+|------|------------|---|
+| `max_health` | character `stats.max_health` | Only read at combat start: change it with `combat_start` effects |
+| `accuracy` | character `stats.accuracy` | Part of the hit chance |
+| `crit_chance` | character `stats.crit_chance` | Chance that a hit is critical |
+| `action_rate` | character `stats.action_rate` | Seconds between actions |
+| `damage` | weapon `damage` | |
+| `weapon_accuracy` | weapon `accuracy` | Part of the hit chance |
+| `crit_multiplier` | weapon `crit_multiplier` | |
+| `cycle_time` | weapon `cycle_time` | |
+| `reload_time` | weapon `reload_time` | |
+
+A modifier can be limited to weapons (`weapon_types`, `action_types`): then it only counts while the stat is used for such a weapon, for an attack with it or the wait after that attack. Without a weapon involved (e.g. the wait after doing nothing), such modifiers don't count.
+
+### Traits
+
+A trait card does what its `rules` say. A rule fires **on** a trigger and runs its **effects**:
+
+```toml
+rules = [
+  { on = "hit", effects = [{ type = "modify", stat = "crit_chance", add = 4, stack = "unnamed", max_stacks = 10 }] },
+  { on = "miss", effects = [{ type = "reset", stack = "unnamed" }] },
+]
+```
+
+A rule, an entry of `rules`:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `on` | trigger, see below | required | When the rule fires |
+| `weapon_types` | list of `weapon_types` | `[]` | Only for attacks with such weapons: the owner's own weapon, or for `damage_taken` / `lethal_damage` the attacker's. Not allowed with `combat_start` |
+| `action_types` | list of `action_types` | `[]` | Same, by action type |
+| `effects` | list of effects, at least 1 | required | What happens, in order |
+
+Triggers (`on`):
+
+| Trigger | Fires |
+|---------|-------|
+| `combat_start` | Once, before anybody acts. For lasting effects ("passive" traits) |
+| `before_attack` | Before each of the owner's attacks (after the weapon is picked) |
+| `after_attack` | After each of the owner's attacks (after the weapon starts cycling or reloading) |
+| `hit` | The owner's attack hit (also on critical hits) |
+| `crit` | The owner's attack hit critically (after `hit`) |
+| `miss` | The owner's attack missed |
+| `damage_taken` | The owner was hit and survived |
+| `lethal_damage` | A hit would kill the owner. If an effect sets their health above 0, they survive; further `lethal_damage` traits then don't fire |
+
+Effects, told apart by `type`:
+
+| `type` | Keys | Effect |
+|--------|------|--------|
+| `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `enemies` and `all` mean the living fighters at that moment |
+| `"reset"` | `stack`, `target` (default `"self"`) | Removes all stacks with that name |
+| `"set_health"` | `health` (> 0) | Sets the owner's health, at most their max health. On `lethal_damage` it saves them |
+
+**Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (from M10 on, one copy is then removed from the inventory). Each equipped copy fires on its own.
+
+Cards are checked at startup: an unknown trigger, stat, effect type, weapon type or action type fails with a message naming the card.
+
+### The shipped traits
+
+| Card | Rules |
+|------|-------|
+| Quick Hand | `combat_start`: `action_rate` × 0.8 |
+| Scoped Weapon | `combat_start`: `accuracy` + 10 and `crit_chance` + 15 for rifles; `action_rate` × 1.15 |
+| Fanning | `combat_start`, for double action revolvers: `action_rate` × 0.5, `cycle_time` × 0.5, `weapon_accuracy` × 0.7 |
+| Unnamed | `hit`: `crit_chance` + 4, stacking up to 10 times; `miss`: reset the stacks |
+| Smoke Bomb (burn) | `combat_start`: enemies' `accuracy` × 0.6 for 3 seconds |
+| Resilience (burn) | `lethal_damage`: health set to 1 |
+
+### Timeline
+
+A fight returns its result: `winner` (index of the winning side, `null` for a draw), `duration` (seconds), `health` and `burned` per fighter name, and `timeline`, the events in the order they happened. Every event has `t` (seconds of combat time) and `type`; fighters are named by name, cards by id. Code: `domain/combat/timeline.py`.
+
+| `type` | Fields | When |
+|--------|--------|------|
+| `combat_started` | `fighters` (per fighter: `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
+| `trait_fired` | `fighter`, `card`, `trigger` | A rule fired; its effects follow |
+| `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `until` (or `null`), `stacks` | A `modify` effect |
+| `modifier_ended` | `fighter`, `card`, `stat`, `reason` (`expired` or `reset`), `count` | A modifier ran out or was reset |
+| `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
+| `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
+| `health_set` | `fighter`, `card`, `health` | A `set_health` effect |
+| `card_burned` | `fighter`, `card` | A burn trait was used up |
+| `died` | `fighter` | |
+| `combat_ended` | `winner`, `reason` (`victory` or `time_limit`) | Last event |
+
+### Dev command: `tgame-duel`
+
+Simulates duels with the configured catalog (`config/features/cards.toml` on top of the defaults), without starting anything else:
+
+```
+uv run tgame-duel <fighter> <fighter> [--seed N] [--runs N] [--config DIR]
+```
+
+A fighter is `<character>:<card>,<card>,...`. The cards go into the character's slot groups like [auto-equip](#loadouts-and-auto-equip) does; cards that don't fit are an error. With `--runs 1` (the default) it prints the timeline; with more, the win rates. Without `--seed` a random seed is used and printed, so a fight can be repeated.
+
+```
+> uv run tgame-duel gunslinger:rusty_revolver,pocket_pistol,fanning,smoke_bomb,resilience sharpshooter:hunting_rifle,longbow,scoped_weapon,unnamed --seed 3
+   0.00s  Fight! Gunslinger (side 0, 100 HP): Rusty Revolver, ...; Sharpshooter (side 1, 80 HP): Hunting Rifle, ... Initiative: Sharpshooter, Gunslinger
+   0.00s  Gunslinger: Fanning fires (combat_start)
+   0.00s  Gunslinger: action_rate x0.5 for revolver/double
+   ...
+   1.00s  Gunslinger -> Sharpshooter with Rusty Revolver (39%): miss, ammo 5
+   1.61s  Sharpshooter -> Gunslinger with Hunting Rifle (51%): hit 30.0, Gunslinger at 70.0, ammo 4
+   ...
+   4.83s  Gunslinger: Resilience fires (lethal_damage)
+   4.83s  Gunslinger: health set to 1 by Resilience
+   ...
+   6.44s  Fight over (victory): side 1 wins
+(seed 3)
+
+> uv run tgame-duel gunslinger:golden_revolver,fanning sharpshooter:marksman_rifle --runs 1000 --seed 1
+1000 duels:
+  Gunslinger: 461 wins (46.1%)
+  Sharpshooter: 539 wins (53.9%)
+  Draws: 0 (0.0%)
+  Average length: 5.4s
+(seeds 1-1000)
+```
+
+Each run uses the next seed, so `--seed 5 --runs 1` repeats the sixth fight of `--seed 1 --runs 10`.
+
 ## Player page
 
 The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: character choice, the active character's loadout editor and the collection. See the guide for what viewers see.
@@ -116,6 +272,7 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 | `default_character` | character id | `"gunslinger"` | The character of players who haven't chosen one |
 | `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
 | `auto_equip` | boolean | `true` | Put new cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
+| `combat` | table | see below | Rules for every fight |
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
@@ -156,7 +313,7 @@ Weapon cards (`kind = "weapon"`) also have, all required:
 | `max_loaded_ammo` | number ≥ 0 | Shots per reload; `0` never reloads (e.g. melee) |
 | `crit_multiplier` | number ≥ 1 | Damage multiplier of a critical hit |
 
-Trait cards (`kind = "trait"` or `"burn_trait"`) have no further fields yet; their effects come with the combat engine (M9).
+Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
 
 A character, `[[settings.characters]]`:
 
@@ -180,6 +337,13 @@ A pack, `[[settings.packs]]`:
 | `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
 | `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop. With `cards` empty too, every card can drop |
 | `image` | path, or omit | `images.pack` | Overlay image of the pack |
+
+`[settings.combat]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
+| `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
 `[settings.reveal]`:
 

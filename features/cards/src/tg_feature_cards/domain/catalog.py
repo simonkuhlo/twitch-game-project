@@ -8,9 +8,10 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.cards import Card, Rarity, WeaponCard
+from tg_feature_cards.domain.cards import Card, Rarity, TraitCard, WeaponCard
 from tg_feature_cards.domain.characters import Character
 from tg_feature_cards.domain.packs import Pack, problems
+from tg_feature_cards.domain.traits import WeaponFilter
 
 
 class Catalog(StrictModel):
@@ -44,6 +45,8 @@ class Catalog(StrictModel):
                     found.append(f"card {card.id!r}: unknown weapon_type {card.weapon_type!r}")
                 if card.action_type not in self.action_types:
                     found.append(f"card {card.id!r}: unknown action_type {card.action_type!r}")
+            if isinstance(card, TraitCard):
+                found.extend(self._filter_problems(card))
         for character in self.characters:
             slot_ids = [group.id for group in character.slots]
             if duplicates := sorted(i for i, n in Counter(slot_ids).items() if n > 1):
@@ -55,6 +58,23 @@ class Catalog(StrictModel):
         if found:
             raise ValueError("; ".join(found))
         return self
+
+    def _filter_problems(self, card: TraitCard) -> list[str]:
+        """Weapon filters in a trait's rules and effects must name known types."""
+        found: list[str] = []
+        effects = [effect for rule in card.rules for effect in rule.effects]
+        filters: list[WeaponFilter] = [
+            *card.rules,
+            *(effect for effect in effects if isinstance(effect, WeaponFilter)),
+        ]
+        for item in filters:
+            for field, values, known in (
+                ("weapon_types", item.weapon_types, self.weapon_types),
+                ("action_types", item.action_types, self.action_types),
+            ):
+                if unknown := [value for value in values if value not in known]:
+                    found.append(f"card {card.id!r}: unknown {field} {', '.join(unknown)}")
+        return found
 
     # Lookups. cached_property works on frozen models: it writes to the instance dict.
 
