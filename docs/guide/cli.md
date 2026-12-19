@@ -72,6 +72,14 @@ Chat messages that actions send (e.g. the `!cards` reply) are printed as `[chat]
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.
 
+## Feature commands
+
+Features can bring their own commands, run with `uv run <command>`. They work on the configuration only and need nothing else running:
+
+| Command | Feature | What it does |
+|---------|---------|--------------|
+| `tgame-duel` | cards | Simulates duels between two loadouts and prints the timeline or win rates; see [cards → `tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel) |
+
 ## Logs
 
 Log lines look like this:

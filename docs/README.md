@@ -8,7 +8,7 @@ This folder documents **what the system does today**. Plans and decisions for th
 |------|--------------|
 | [Getting started](guide/getting-started.md) | Install, first run, adding the overlay to OBS |
 | [Manager UI](guide/manager.md) | The web page for starting and stopping services, the live event log and the settings editor |
-| [Command line](guide/cli.md) | `tgame check`, `run`, `dev` and the dev console |
+| [Command line](guide/cli.md) | `tgame check`, `run`, `dev`, the dev console and feature commands |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
 | [Player page](guide/player-page.md) | The page where viewers log in with Twitch and manage their cards; login methods, security |
@@ -44,6 +44,7 @@ Each feature documents itself in its own folder:
 | Reconnects with backoff, connection state in the UI, exactly-once redemptions, structured logging (JSON log file), import rules checked by import-linter | Implemented (M6) |
 | Cards feature: card catalog, characters, packs with their own rewards, inventory, loadouts with auto-equip, `!cards`, `!loadout`, pack reveal cue; trigger `args`, cue duration per play, `{{#each}}` in templates | Implemented (M7) |
 | Player page (localhost/LAN): Twitch login (device code or redirect, plus a dev login), sessions; features contribute pages and API routes (`ctx.web`); cards page with character choice, loadout editor and collection | Implemented (M8) |
+| Combat engine: discrete-event simulation with seeded RNG and a typed timeline, stats and modifiers, weapon states, *Use weapon*, traits built from triggers and effects in config (all six example traits), `combat` settings, `tgame-duel` dev command | Implemented (M9) |
 
 ## Keeping these docs current
 

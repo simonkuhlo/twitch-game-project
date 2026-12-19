@@ -1,7 +1,7 @@
 """Cards: the collectible things players pull from packs and equip on their character.
 
 Every card has the base attributes (``id``, ``name``, ``rarity``, ``size``, ...) and a
-``kind`` that decides its remaining attributes and how combat uses it (from M9 on):
+``kind`` that decides its remaining attributes and how combat uses it:
 
 - ``weapon``: attacks foes when ready.
 - ``trait``: an effect that activates on its own when its trigger happens.
@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
+from tg_feature_cards.domain.traits import TraitRule
 
 type CardKind = Literal["weapon", "trait", "burn_trait"]
 
@@ -64,6 +65,8 @@ class WeaponCard(_CardBase):
 class TraitCard(_CardBase):
     kind: Literal["trait", "burn_trait"]
     """``burn_trait``: used up when its effect activates."""
+    rules: tuple[TraitRule, ...] = ()
+    """What the trait does in combat (see :mod:`tg_feature_cards.domain.traits`)."""
 
 
 type Card = Annotated[WeaponCard | TraitCard, Field(discriminator="kind")]

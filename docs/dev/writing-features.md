@@ -204,6 +204,17 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you [Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)` and `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables.
 - Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`.
 
+### Dev commands
+
+A feature can ship its own command line tools as scripts in its `pyproject.toml`; `uv sync` installs them, and `uv run <name>` runs them. They load the feature's config themselves with `feature.load(ConfigStore(Path("config")))` and need nothing else running:
+
+```toml
+[project.scripts]
+duel-sim = "tg_feature_duel.simulate:main"
+```
+
+Example: the cards feature's [`tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel). Keep the logic such a tool exercises pure (no bus, no IO), so tests and the tool share it.
+
 ### Extending the API
 
 If a feature needs something the context doesn't offer, extend the generic API in `tg_runtime` / `tg_contracts`. Never import a service or another feature.

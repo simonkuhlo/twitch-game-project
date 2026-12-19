@@ -5,6 +5,10 @@ description = "Card game: packs, cards, characters and loadouts"
 requires-python = ">=3.14"
 dependencies = ["tg-contracts", "tg-runtime", "fastapi>=0.120"]
 
+# Dev command: `uv run tgame-duel ...` simulates duels (see the feature README).
+[project.scripts]
+tgame-duel = "tg_feature_cards.simulate:main"
+
 # This is how the system finds the feature. The name must equal the feature key.
 [project.entry-points."tgame.features"]
 cards = "tg_feature_cards:feature"
