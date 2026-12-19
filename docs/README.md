@@ -1,6 +1,6 @@
 # Documentation
 
-This folder documents **what the system does today**. Plans and decisions for the future are in [mvp-plan.md](mvp-plan.md) and [future/](future/).
+This folder documents **what the system does today**. Plans and decisions for the future are in [mvp-plan.md](mvp-plan.md), [game-plan.md](game-plan.md) (cards, packs, characters, duels) and [future/](future/).
 
 ## For streamers / operators
 
