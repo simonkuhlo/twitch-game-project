@@ -46,6 +46,7 @@ Each feature documents itself in its own folder:
 | Player page (localhost/LAN): Twitch login (device code or redirect, plus a dev login), sessions; features contribute pages and API routes (`ctx.web`); cards page with character choice, loadout editor and collection | Implemented (M8) |
 | Combat engine: discrete-event simulation with seeded RNG and a typed timeline, stats and modifiers, weapon states, *Use weapon*, traits built from triggers and effects in config (all six example traits), `combat` settings, `tgame-duel` dev command | Implemented (M9) |
 | Duels on stream: `!duel` (named or open), `!accept`, `!decline`, cooldowns and timeouts, fights queued for a pure-CSS overlay replay with configurable speed, results and card consumption stored, `!duelstats`, `!leaderboard`; background tasks for features (`ctx.spawn`) | Implemented (M10) |
+| Admin area on the player page (`/admin`): broadcaster (`BroadcasterIdentified`) and `admins` from `web.toml` are admins; search players across features; features contribute admin routes, a panel and a player finder (`ctx.admin`); cards panel edits collection, packs, character, loadouts and duels | Implemented (M11, #42, #62) |
 
 ## Keeping these docs current
 

@@ -64,6 +64,8 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `CurrentSceneRequested` | Event | game host (on start) | OBS gateway | "Tell me the current scene"; answered with `SceneChanged` if OBS is connected |
 | `ScenarioChanged` | Event | game host | Twitch gateway | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
 | `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
+| `BroadcasterIdentified` | Event | Twitch gateway (after login, and on request) | game host | The account the system acts for is `broadcaster` (a `Viewer`). The player page treats it as an admin and remembers it |
+| `BroadcasterRequested` | Event | game host (on start, if the player page is on) | Twitch gateway | "Tell me the broadcaster"; answered with `BroadcasterIdentified` once signed in |
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `cards.pack_opened`) with `data`, for `duration_ms` if given (else the cue's configured duration) |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
 | `SendChatMessage` | Command | features | Twitch gateway | Write to chat as the broadcaster, optionally as a reply to `reply_to_message_id` |
@@ -133,19 +135,22 @@ It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` 
 
 1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` (with `storage.data_dir` from `app.toml`) and calls the feature's `setup(ctx)`.
 2. It checks that every enabled action has a handler, and fails startup otherwise.
-3. It subscribes to `ActionTriggered`, `SceneChanged` and `CurrentScenarioRequested`.
-4. If the player page is enabled, it starts serving it (below), with what the features registered through `ctx.web(...)`.
-5. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested`.
+3. It subscribes to `ActionTriggered`, `SceneChanged`, `CurrentScenarioRequested` and `BroadcasterIdentified`.
+4. If the player page is enabled, it starts serving it (below), with what the features registered through `ctx.web(...)` and `ctx.admin(...)`.
+5. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested` (and `BroadcasterRequested` if the player page is on).
 
 While running:
 
 - **`SceneChanged`**: it looks up the scenario for the scene (or the fallback). If that differs from the active one, it switches and publishes `ScenarioChanged`.
 - **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs inside `log_context(action=..., viewer=..., redemption=...)`. If the handler raises, the error is logged and a channel point redemption is refunded (if the handler had completed it already, the Twitch gateway ignores the second completion).
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
+- **`BroadcasterIdentified`**: it hands the broadcaster to the player page (`PlayerWeb.set_broadcaster`), which makes it an admin and stores it in `data/web.sqlite3`.
 
 `GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
 
-**Player page** (`tg_game.web`, settings `web.toml` → `WebSettings`): a FastAPI app on uvicorn in the same event loop, served by the game host because feature routes call feature code directly (decision #56). `PlayerWeb.serving(contributions)` binds the port itself (a taken port is an `OSError`, so a failed `game` service, not an exit) and stops with the host. See [Player page](../guide/player-page.md) for what users see.
+**Player page** (`tg_game.web`, settings `web.toml` → `WebSettings`): a FastAPI app on uvicorn in the same event loop, served by the game host because feature routes call feature code directly (decision #56). `PlayerWeb.serving(contributions, admin_contributions)` binds the port itself (a taken port is an `OSError`, so a failed `game` service, not an exit) and stops with the host. See [Player page](../guide/player-page.md) for what users see.
+
+**Admin area** (`/admin`, `tg_game.web.admins`): on every request the server's middleware puts `request.state.admin` next to the viewer, from an `AdminPolicy` (the broadcaster plus `admins` from `web.toml`; dev ids only when listed by id). `/api/admin/panels` and `/api/admin/players?q=` (search: every feature's `find_players` concurrently, merged by id) need `CurrentAdmin`; each feature's admin router is included under `/f/<feature>/api/admin/` with `dependencies=[Depends(require_admin)]`, so no feature route can forget the check. The page (`static/admin.js`) knows no feature: it imports each panel module by URL and renders its `PlayerPanel`. See [Writing a feature → Admin area](writing-features.md#admin-area).
 
 | Module | Contents |
 |--------|----------|

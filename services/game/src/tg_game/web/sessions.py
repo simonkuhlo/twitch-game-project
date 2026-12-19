@@ -1,5 +1,7 @@
 """Logged-in viewers, kept in ``<data_dir>/web.sqlite3`` so logins survive restarts.
 
+The same database remembers the broadcaster, so admins are known even while Twitch is off.
+
 The browser holds a random token in a cookie; only its SHA-256 hash is stored, so the
 database alone can't be used to log in.
 """
@@ -21,6 +23,14 @@ MIGRATIONS = [
         login TEXT NOT NULL,
         display_name TEXT NOT NULL,
         expires_at REAL NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE broadcaster (
+        one INTEGER PRIMARY KEY CHECK (one = 1),  -- at most one row
+        viewer_id TEXT NOT NULL,
+        login TEXT NOT NULL,
+        display_name TEXT NOT NULL
     );
     """,
 ]
@@ -66,6 +76,21 @@ class SessionStore:
     async def delete(self, token: str) -> None:
         await self._storage.run(
             lambda db: db.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
+        )
+
+    async def broadcaster(self) -> Viewer | None:
+        def find(db: sqlite3.Connection) -> Viewer | None:
+            row = db.execute("SELECT viewer_id, login, display_name FROM broadcaster").fetchone()
+            return None if row is None else Viewer(id=row[0], login=row[1], display_name=row[2])
+
+        return await self._storage.run(find)
+
+    async def set_broadcaster(self, viewer: Viewer) -> None:
+        await self._storage.run(
+            lambda db: db.execute(
+                "INSERT OR REPLACE INTO broadcaster VALUES (1, ?, ?, ?)",
+                (viewer.id, viewer.login, viewer.display_name),
+            )
         )
 
     async def close(self) -> None:

@@ -205,6 +205,40 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you [Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)` and `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables.
 - Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`.
 
+### Admin area
+
+The player page has an [admin area](../guide/player-page.md#admin-area) at `/admin`: an admin searches for a player and sees one panel per feature. Contribute yours in `setup`, after `ctx.web(...)`:
+
+```python
+from tg_runtime import CurrentAdmin
+
+
+def admin_router(storage: FeatureStorage) -> APIRouter:
+    router = APIRouter()
+
+    @router.delete("/players/{player_id}/wins")
+    async def reset_wins(player_id: str, admin: CurrentAdmin) -> dict[str, int]:
+        await storage.run(partial(reset_wins_of, player_id=player_id))
+        logger.info("Admin %s reset the wins of %s", admin.login, player_id)
+        return {"wins": 0}
+
+    return router
+
+
+async def find_players(query: str, limit: int) -> list[Viewer]:
+    return await storage.run(partial(players_matching, query=query, limit=limit))
+
+
+ctx.admin(title="Duels", router=admin_router(storage), panel="admin.js", find_players=find_players)
+```
+
+- The **router** is served under `/f/<key>/api/admin/`, here `DELETE /f/duel/api/admin/players/<id>/wins`. The server lets only admins through, for every route of it, whether the route asks for `CurrentAdmin` or not. Take `CurrentAdmin` when you want to know who made the change (log it).
+- **`find_players(query, limit)`** returns up to `limit` of your players whose login or display name contains `query` (any case; empty: anyone). The search merges all features' answers by id, exact logins first. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
+- **`panel`** is a module in your `pages` folder exporting `PlayerPanel({ player })` (`player` is a `Viewer`: `id`, `login`, `display_name`). It is shown under `title` for the selected player. Import helpers from `/static/player.js` like a page does; `ActionButton` disables itself while its request runs and can ask for confirmation. `/static/admin.css` styles tables, `.row`, `button.danger` and `.notice` inside the panel.
+- Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/test_admin_api.py`.
+
+**Keep the admin panel complete.** Whatever a feature stores about a player must be visible and editable in its admin panel. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and panel, its tests and the admin section of its README in the same change.
+
 ### Dev commands
 
 A feature can ship its own command line tools as scripts in its `pyproject.toml`; `uv sync` installs them, and `uv run <name>` runs them. They load the feature's config themselves with `feature.load(ConfigStore(Path("config")))` and need nothing else running:
@@ -236,6 +270,7 @@ If a feature needs something the context doesn't offer, extend the generic API i
   - the feature is discoverable: `discover_features()["duel"] is feature`
   - the shipped defaults are valid and every cue template exists
   - each action publishes what it should
+  - if the feature stores player data: its admin routes (see [Admin area](#admin-area))
 
 ## Removing a feature
 

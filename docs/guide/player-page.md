@@ -17,6 +17,27 @@ For now the page is meant for **this computer and your home network** only (deci
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
 
+## Admin area
+
+**http://localhost:8092/admin**: find a player and see or change everything the game keeps about them. The page header shows an *Admin* link to admins only; everyone else gets *Only admins can use this page*, and the server refuses the admin API to them (`403`).
+
+**Who is an admin:**
+
+- **The broadcaster**: the Twitch account the [Twitch gateway](twitch.md) signed in with. The gateway announces it after signing in; the page remembers it in `data/web.sqlite3`, so it stays an admin while Twitch is off. Log in to the player page with that same Twitch account.
+- **Logins in `admins`** in [`config/web.toml`](configuration.md#webtoml), e.g. `admins = ["my_mod"]` for moderators.
+- **Dev logins** only when listed by their id, e.g. `admins = ["dev-Tester"]`. A dev login can pick any name, so the name alone never makes it an admin.
+
+**Using it:** type part of a login or display name on the left (empty lists everyone); pick a player. Every feature with admin tools shows a panel for them. The address keeps the player (`/admin?player=<id>`), so a reload or a bookmark opens them again. With the [cards feature](../../features/cards/README.md#admin-panel):
+
+- **Duel stats** (won, lost, drawn) and the **active character**.
+- **Give a pack**: opens a pack for the player, silently (no overlay, no chat), and shows what was pulled.
+- **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them.
+- **Loadouts** of every character; *×* removes an equipped card.
+- **Duels**, the latest 50: *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
+- **Take all cards**: removes every card and loadout and resets the character. Duels stay.
+
+Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).
+
 ## Logging in
 
 Logins need the **client ID** of your Twitch application in [`config/twitch.toml`](configuration.md#twitchtoml), the same one the Twitch gateway uses ([Twitch → Register a Twitch application](twitch.md#1-register-a-twitch-application-once)). Without it, the page says Twitch logins aren't set up.
@@ -55,6 +76,7 @@ The page changes player data, so it has the same protections as the [manager UI]
 - The **login cookie** is `HttpOnly` (scripts can't read it) and `SameSite=Strict`.
 - Twitch tokens are checked to belong to **your** application, then revoked right away.
 - **Dev login** lets anyone log in as anyone. Leave it off unless you are testing alone.
+- **Admin routes** are checked by the server on every request, for every feature: only the broadcaster and the logins in `admins` reach them. Anyone who can reach the page *and* log in as one of them can change any player's data, so keep the list short.
 
 ## Troubleshooting
 
@@ -66,3 +88,4 @@ The page changes player data, so it has the same protections as the [manager UI]
 | The page isn't reachable from a phone | `host` is `127.0.0.1`; set `"0.0.0.0"` and open `http://<this computer's LAN IP>:8092/`. A firewall may also block the port |
 | Port 8092 is taken | Change `port` (and `redirect_url`, if you use the redirect login) |
 | New cards don't show | Reload the page; it loads the data once |
+| *Only admins can use this page* as the broadcaster | The Twitch gateway hasn't signed in yet since this was added: start it once (or add your login to `admins`) |

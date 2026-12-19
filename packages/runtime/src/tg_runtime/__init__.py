@@ -32,11 +32,22 @@ from tg_runtime.reconnect import Backoff, ConnectionMonitor
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
 from tg_runtime.storage import FeatureStorage
-from tg_runtime.web import CurrentViewer, WebContribution, require_viewer, viewer_of
+from tg_runtime.web import (
+    AdminContribution,
+    CurrentAdmin,
+    CurrentViewer,
+    PlayerFinder,
+    WebContribution,
+    is_admin,
+    require_admin,
+    require_viewer,
+    viewer_of,
+)
 
 __all__ = [
     "ActionConfig",
     "ActionHandler",
+    "AdminContribution",
     "Backoff",
     "ConfigError",
     "ConfigStore",
@@ -44,6 +55,7 @@ __all__ = [
     "ConsoleFormatter",
     "ContextFilter",
     "CueConfig",
+    "CurrentAdmin",
     "CurrentViewer",
     "DuplicateCommandHandlerError",
     "EventBus",
@@ -56,6 +68,7 @@ __all__ = [
     "JsonFormatter",
     "LoadedFeature",
     "LogValue",
+    "PlayerFinder",
     "Service",
     "Subscription",
     "Supervisor",
@@ -63,10 +76,12 @@ __all__ = [
     "WebContribution",
     "bind_log_context",
     "discover_features",
+    "is_admin",
     "load_features",
     "log_context",
     "log_fields",
     "record_fields",
+    "require_admin",
     "require_viewer",
     "run_forever",
     "viewer_of",

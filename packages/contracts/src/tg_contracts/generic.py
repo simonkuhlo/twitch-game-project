@@ -60,6 +60,23 @@ class SendChatMessage(Command):
     reply_to_message_id: str | None = None
 
 
+# --- The channel ---------------------------------------------------------
+
+
+class BroadcasterIdentified(Event):
+    """The streaming platform account the system acts for (the channel owner) is known.
+
+    Published by a platform gateway after it signs in, and again on
+    :class:`BroadcasterRequested`. The game host treats this account as an admin.
+    """
+
+    broadcaster: Viewer
+
+
+class BroadcasterRequested(Event):
+    """Someone needs the broadcaster; a signed-in gateway answers with BroadcasterIdentified."""
+
+
 # --- Scenes and scenarios ----------------------------------------------
 
 

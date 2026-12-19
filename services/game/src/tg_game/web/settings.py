@@ -29,3 +29,7 @@ class WebSettings(BaseModel):
     ``dev-<name>``, like the dev console's. Never enable it when others can reach the page."""
     session_days: int = Field(default=30, ge=1)
     """How long a login lasts."""
+    admins: list[str] = Field(default_factory=list)
+    """Twitch logins (any case) who may use the admin area, besides the broadcaster, who
+    always may. Dev logins count only when listed as ``dev-<name>``. A login that is renamed
+    on Twitch loses access until it is updated here."""

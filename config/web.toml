@@ -12,3 +12,7 @@ redirect_url = "http://localhost:8092/login/callback"
 # A login without Twitch (type any name), for testing. Put `dev_login = true` into
 # config/web.local.toml (git-ignored) instead of here.
 dev_login = false
+
+# Who may use the admin area (http://localhost:8092/admin) besides the broadcaster, who
+# always may: Twitch logins. Dev logins only as "dev-<name>".
+# admins = ["my_mod"]

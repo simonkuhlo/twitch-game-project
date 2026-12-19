@@ -11,6 +11,7 @@
 // - <Page feature="key" title=...> is the common frame: header with the viewer's name, logout,
 //   links to the other pages, and a login prompt instead of the content while nobody is logged
 //   in. With `feature`, the title configured for that feature's page wins over `title`.
+//   Admins also get a link to the admin area (/admin).
 
 import {
   html, render, useState, useEffect, useMemo, useCallback, useRef,
@@ -39,7 +40,7 @@ export async function api(method, path, body) {
   return data;
 }
 
-// The session: { viewer, login, twitch_ready, dev_login, pages }, or null while loading.
+// The session: { viewer, login, twitch_ready, dev_login, pages, admin }, or null while loading.
 export function useSession() {
   const [session, setSession] = useState(null);
   const reload = useCallback(() => api("GET", "/api/session").then(setSession), []);
@@ -47,7 +48,7 @@ export function useSession() {
   return [session, reload];
 }
 
-export function Page({ feature, title, children }) {
+export function Page({ feature, title, children, admin = false }) {
   const [session, reload] = useSession();
   const logout = async () => { await api("POST", "/api/logout"); reload(); };
   if (session === null) return html`<div class="page"><p class="muted">Loading…</p></div>`;
@@ -60,15 +61,18 @@ export function Page({ feature, title, children }) {
       <header class="top">
         <a class="brand" href="/">Player page</a>
         <span class="title">${heading}</span>
-        ${viewer && session.pages.length > 1 && html`
+        ${viewer && (session.pages.length > 1 || session.admin) && html`
           <nav class="links">
             ${session.pages.filter((p) => p !== own).map((p) => html`<a href=${p.url}>${p.title}</a>`)}
+            ${session.admin && !admin && html`<a href="/admin">Admin</a>`}
           </nav>`}
         ${viewer && html`
           <span class="who">${viewer.display_name}</span>
           <button class="ghost" onClick=${logout}>Log out</button>`}
       </header>
-      ${viewer ? children : html`<${Login} session=${session} onLogin=${reload} />`}
+      ${!viewer ? html`<${Login} session=${session} onLogin=${reload} />`
+        : admin && !session.admin ? html`<section class="card"><p class="error">Only admins can use this page.</p></section>`
+        : children}
     </div>`;
 }
 
@@ -152,4 +156,23 @@ function DevLogin({ onLogin }) {
       <button class="ghost" type="submit" disabled=${!name}>Log in</button>
       ${error && html`<p class="error">${error}</p>`}
     </form>`;
+}
+
+// --- Small building blocks ---------------------------------------------------
+
+// A button that runs an async action, disables itself meanwhile and asks first if `confirm`.
+export function ActionButton({ action, confirm, children, class: cls = "", disabled = false, onError }) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (confirm && !window.confirm(confirm)) return;
+    setBusy(true);
+    try {
+      await action();
+    } catch (e) {
+      (onError || ((err) => window.alert(err.message)))(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<button class=${cls} disabled=${disabled || busy} onClick=${run}>${children}</button>`;
 }

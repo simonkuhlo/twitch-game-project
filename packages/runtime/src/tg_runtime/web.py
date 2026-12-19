@@ -17,8 +17,15 @@ puts the logged-in :class:`~tg_contracts.Viewer` on each request. Routes get it 
         return {"name": viewer.display_name}
 
 A request without a login gets ``401`` before the route runs.
+
+Features can also contribute to the page's **admin area** with ``ctx.admin(...)`` (see
+:class:`AdminContribution`): an admin router, served under ``/f/<feature>/api/admin/`` and
+reachable by admins only (the server checks this for every route, so feature code can't
+forget it), a panel shown for each player the admin looks up, and a way to find players.
+Admin routes may still take :data:`CurrentAdmin` to know who made the change.
 """
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -44,6 +51,27 @@ class WebContribution:
     """The feature's assets, served under ``/f/<feature>/assets/`` (with ``pages_dir``)."""
 
 
+type PlayerFinder = Callable[[str, int], Awaitable[list[Viewer]]]
+"""``find(query, limit)``: up to ``limit`` players whose login or display name contains
+``query`` (any case), best matches first. An empty query lists players without filtering."""
+
+
+@dataclass(frozen=True)
+class AdminContribution:
+    """One feature's part of the admin area (see the module docs)."""
+
+    feature: str
+    title: str
+    """Heading of the feature's panel on a player, e.g. "Cards"."""
+    router: APIRouter | None = None
+    """Served under ``/f/<feature>/api/admin/``, to admins only."""
+    panel: str | None = None
+    """URL of an ES module exporting ``PlayerPanel({ player })``, a Preact component that shows
+    and edits this feature's data of one player (``player`` is a :class:`Viewer` as JSON)."""
+    find_players: PlayerFinder | None = None
+    """How the admin search finds this feature's players."""
+
+
 def viewer_of(request: Request) -> Viewer | None:
     """The viewer the web server logged in for this request, ``None`` if nobody is."""
     viewer: object = getattr(request.state, "viewer", None)
@@ -61,3 +89,20 @@ def require_viewer(request: Request) -> Viewer:
 # A plain alias, not a ``type`` statement: FastAPI must see the Annotated form directly.
 CurrentViewer = Annotated[Viewer, Depends(require_viewer)]
 """Route parameter type for the logged-in viewer: ``async def route(viewer: CurrentViewer)``."""
+
+
+def is_admin(request: Request) -> bool:
+    """Whether the web server judged the logged-in viewer an admin."""
+    return viewer_of(request) is not None and getattr(request.state, "admin", False) is True
+
+
+def require_admin(request: Request) -> Viewer:
+    """FastAPI dependency: the logged-in admin; ``401`` without a login, ``403`` if no admin."""
+    viewer = require_viewer(request)
+    if not is_admin(request):
+        raise HTTPException(status_code=403, detail="Admins only")
+    return viewer
+
+
+CurrentAdmin = Annotated[Viewer, Depends(require_admin)]
+"""Route parameter type for the logged-in admin: ``async def route(admin: CurrentAdmin)``."""

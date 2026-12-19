@@ -29,6 +29,8 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from tg_contracts import (
     ActionTriggerBinding,
     ActionTriggered,
+    BroadcasterIdentified,
+    BroadcasterRequested,
     ChannelPointTrigger,
     ChatCommandTrigger,
     CompleteRedemption,
@@ -152,6 +154,7 @@ class TwitchGateway:
             self._bus.subscribe(ScenarioChanged, self._on_scenario_changed),
             self._bus.subscribe(CompleteRedemption, self._on_complete_redemption),
             self._bus.subscribe(SendChatMessage, self._on_send_chat_message),
+            self._bus.subscribe(BroadcasterRequested, self._on_broadcaster_requested),
         ]
         ledger = self._ledger = Ledger(self._settings.state_file)
         try:
@@ -165,6 +168,7 @@ class TwitchGateway:
                 self._helix = Helix(http, auth, self._settings.api_url)
                 logger.info("Signed in to Twitch as %s", self._user.login)
                 try:
+                    await self._announce_broadcaster()
                     await self._bus.publish(CurrentScenarioRequested())
                     await _until_first_exits(auth.keep_validating(), self._listen())
                 finally:
@@ -180,6 +184,18 @@ class TwitchGateway:
             self._helix = None
             self._user = None
             self.listening.clear()
+
+    async def _on_broadcaster_requested(self, _: BroadcasterRequested) -> None:
+        if self._user is not None:
+            await self._announce_broadcaster()
+
+    async def _announce_broadcaster(self) -> None:
+        user = self._user
+        if user is None:
+            return
+        # The token validation only tells the login; it doubles as the display name here.
+        broadcaster = Viewer(id=user.user_id, login=user.login, display_name=user.login)
+        await self._bus.publish(BroadcasterIdentified(broadcaster=broadcaster))
 
     async def _sign_in(self, auth: TwitchAuth) -> TwitchUser:
         """Sign in, retrying with backoff while Twitch can't be reached."""

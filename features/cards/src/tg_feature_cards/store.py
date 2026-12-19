@@ -12,6 +12,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from tg_contracts import Viewer
 from tg_feature_cards.domain import Card, Catalog, Loadout, auto_equip, clean_loadout
@@ -208,6 +209,11 @@ def consume_cards(db: sqlite3.Connection, player_id: str, card_ids: Sequence[str
             db.execute(
                 "DELETE FROM inventory WHERE player_id = ? AND card_id = ?", (player_id, card_id)
             )
+    _unequip_unowned(db, player_id, owned)
+
+
+def _unequip_unowned(db: sqlite3.Connection, player_id: str, owned: dict[str, int]) -> None:
+    """Remove equipped copies beyond ``owned`` from every loadout, the last ones first."""
     characters: list[tuple[str]] = db.execute(
         "SELECT DISTINCT character FROM loadouts WHERE player_id = ?", (player_id,)
     ).fetchall()
@@ -296,3 +302,109 @@ def leaderboard(db: sqlite3.Connection, size: int) -> list[DuelStats]:
         (size,),
     ).fetchall()
     return [DuelStats(name=n, wins=w, losses=lo, draws=dr) for n, w, lo, dr in rows]
+
+
+# --- Admin -----------------------------------------------------------------------------
+
+
+def player_by_id(db: sqlite3.Connection, player_id: str) -> Viewer | None:
+    row: tuple[str, str, str] | None = db.execute(
+        "SELECT id, login, display_name FROM players WHERE id = ?", (player_id,)
+    ).fetchone()
+    return None if row is None else Viewer(id=row[0], login=row[1], display_name=row[2])
+
+
+def find_players(db: sqlite3.Connection, query: str, limit: int) -> list[Viewer]:
+    """Players whose login or display name contains ``query`` (any case), by name."""
+    pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    rows: list[tuple[str, str, str]] = db.execute(
+        "SELECT id, login, display_name FROM players"
+        " WHERE login LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\'"
+        " ORDER BY display_name COLLATE NOCASE LIMIT ?2",
+        (pattern, limit),
+    ).fetchall()
+    return [Viewer(id=i, login=lo, display_name=d) for i, lo, d in rows]
+
+
+def set_card_count(db: sqlite3.Connection, player_id: str, card_id: str, count: int) -> None:
+    """Own exactly ``count`` copies of a card (0: none); unequips copies no longer owned."""
+    if count > 0:
+        db.execute(
+            """
+            INSERT INTO inventory (player_id, card_id, count) VALUES (?, ?, ?)
+            ON CONFLICT (player_id, card_id) DO UPDATE SET count = excluded.count
+            """,
+            (player_id, card_id, count),
+        )
+    else:
+        db.execute(
+            "DELETE FROM inventory WHERE player_id = ? AND card_id = ?", (player_id, card_id)
+        )
+    _unequip_unowned(db, player_id, inventory_of(db, player_id))
+
+
+def reset_cards(db: sqlite3.Connection, player_id: str) -> None:
+    """Take away every card and loadout, and forget the chosen character. Duels stay."""
+    db.execute("DELETE FROM loadouts WHERE player_id = ?", (player_id,))
+    db.execute("DELETE FROM inventory WHERE player_id = ?", (player_id,))
+    db.execute("UPDATE players SET character = NULL WHERE id = ?", (player_id,))
+
+
+@dataclass(frozen=True, kw_only=True)
+class DuelEntry:
+    """A duel from one player's point of view."""
+
+    id: int
+    fought_at: str
+    character: str
+    opponent_id: str
+    opponent: str
+    """The opponent's display name."""
+    opponent_character: str
+    result: Literal["win", "loss", "draw"]
+    duration: float
+
+
+def duels_of(db: sqlite3.Connection, player_id: str, limit: int) -> list[DuelEntry]:
+    """The player's duels, the latest first, at most ``limit``."""
+    rows: list[tuple[int, str, str, str, str, str, str, str | None, float]] = db.execute(
+        """
+        SELECT d.id, d.fought_at, d.player_a, d.player_b, d.character_a, d.character_b,
+               o.display_name, d.winner, d.duration
+        FROM duels d
+        JOIN players o ON o.id = CASE WHEN d.player_a = ?1 THEN d.player_b ELSE d.player_a END
+        WHERE ?1 IN (d.player_a, d.player_b)
+        ORDER BY d.fought_at DESC, d.id DESC LIMIT ?2
+        """,
+        (player_id, limit),
+    ).fetchall()
+    entries: list[DuelEntry] = []
+    for duel_id, fought_at, a, b, char_a, char_b, opponent, winner, duration in rows:
+        mine = a == player_id
+        entries.append(
+            DuelEntry(
+                id=duel_id,
+                fought_at=fought_at,
+                character=char_a if mine else char_b,
+                opponent_id=b if mine else a,
+                opponent=opponent,
+                opponent_character=char_b if mine else char_a,
+                result="draw" if winner is None else "win" if winner == player_id else "loss",
+                duration=duration,
+            )
+        )
+    return entries
+
+
+def delete_duels(db: sqlite3.Connection, player_id: str, duel_id: int | None = None) -> int:
+    """Delete one of the player's duels (``duel_id``) or all of them; returns how many.
+
+    This changes the opponents' stats too. Cards burned in those duels stay used up.
+    """
+    if duel_id is None:
+        cursor = db.execute("DELETE FROM duels WHERE ?1 IN (player_a, player_b)", (player_id,))
+    else:
+        cursor = db.execute(
+            "DELETE FROM duels WHERE id = ?1 AND ?2 IN (player_a, player_b)", (duel_id, player_id)
+        )
+    return cursor.rowcount
