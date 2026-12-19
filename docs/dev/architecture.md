@@ -17,8 +17,8 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API, feature storage, structured logging, reconnect backoff |
-| `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff. Depends on FastAPI for the router type features hand over |
+| `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
 | `services/overlay` | `tg_overlay` | Web server for the OBS overlay |
@@ -134,7 +134,8 @@ It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` 
 1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` (with `storage.data_dir` from `app.toml`) and calls the feature's `setup(ctx)`.
 2. It checks that every enabled action has a handler, and fails startup otherwise.
 3. It subscribes to `ActionTriggered`, `SceneChanged` and `CurrentScenarioRequested`.
-4. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested`.
+4. If the player page is enabled, it starts serving it (below), with what the features registered through `ctx.web(...)`.
+5. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested`.
 
 While running:
 
@@ -143,6 +144,21 @@ While running:
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
 
 `GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
+
+**Player page** (`tg_game.web`, settings `web.toml` → `WebSettings`): a FastAPI app on uvicorn in the same event loop, served by the game host because feature routes call feature code directly (decision #56). `PlayerWeb.serving(contributions)` binds the port itself (a taken port is an `OSError`, so a failed `game` service, not an exit) and stops with the host. See [Player page](../guide/player-page.md) for what users see.
+
+| Module | Contents |
+|--------|----------|
+| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/`, its pages under `/f/<key>/`. `PlayerWeb`: starts and stops the server |
+| `sessions.py` | `SessionStore`: `data/web.sqlite3` (a `FeatureStorage`), table `sessions` (SHA-256 of the cookie token, viewer id/login/name, expiry) |
+| `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), redirect URL for the implicit flow (`authorize_url`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested |
+| `static/` | `player.js` (shared helpers: `api()`, `<Page>`, the login components), `player.css`, `index.html` (start page), `callback.html` (redirect login), `vendor/htm-preact.js` (htm + Preact, vendored; see `vendor/README.md`) |
+
+Each request passes a middleware that refuses mutating requests without the `X-Tgame` header (403) and sets `request.state.viewer` from the session cookie (`tgame_session`, `HttpOnly`, `SameSite=Strict`). Feature routes read it with the `CurrentViewer` dependency from `tg_runtime.web`, which answers `401` if nobody is logged in. Host names are checked like the manager's while bound to a loopback address.
+
+The device code login keeps pending logins in memory (id → device code, expiry, poll interval; at most 200); the page polls `POST /api/login/device/{id}`, and the server asks Twitch at most once per interval Twitch allows (`slow_down` adds 5 s). The redirect login stores a random `state` in a `SameSite=Lax` cookie before sending the browser to Twitch; `callback.html` posts the token from the URL fragment with that state to `POST /api/login/token`.
+
+The composition root hands the game host a `PlayerWeb` with a `TwitchApp` (client id and endpoints from `twitch.toml`), so `tg_game` never imports the Twitch gateway.
 
 **Feature storage** (`tg_runtime.storage.FeatureStorage`): `ctx.open_storage(migrations)` creates one per feature, for the file `<data_dir>/<key>.sqlite3`. All access goes through `run(fn)`, which executes `fn(connection)` inside a transaction on a single-thread `ThreadPoolExecutor` that owns the connection (the stdlib `sqlite3` driver is synchronous, and SQLite connections belong to one thread). On first use it opens the file and applies outstanding migrations, tracked with `PRAGMA user_version`. See [Writing a feature → Storage](writing-features.md#storage).
 
@@ -292,7 +308,8 @@ Messages stay readable sentences with `%s` placeholders; fields are for what you
 2. Take the installed features: `discover_features()` finds them through the `tgame.features` entry point group (the manager does this once and passes them in).
 3. `load_features()` loads the enabled ones in order. An enabled but uninstalled feature is a `ConfigError`.
 4. Build the `ScenarioTable` from `scenarios.toml` and the enabled actions.
-5. Create the `InMemoryBus` and `Supervisor`, and add `GameHost`, `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings) and `TwitchGateway` (with `twitch.toml` settings), in that order. Nothing is started: no port, connection or database is opened, which is why the settings editor can use it as a check.
+5. Load `web.toml`; if the player page is enabled, create a `PlayerWeb` with the Twitch app's client id and endpoints from `twitch.toml`.
+6. Create the `InMemoryBus` and `Supervisor`, and add `GameHost` (with the `PlayerWeb`), `OverlayService` (with `overlay.toml` settings) and, if enabled, `ObsGateway` (with `obs.toml` settings) and `TwitchGateway` (with `twitch.toml` settings), in that order. Nothing is started: no port, connection or database is opened, which is why the settings editor can use it as a check.
 
 `tgame check` only runs `build_system()` and prints a summary (exit code 2 on a `ConfigError`).
 

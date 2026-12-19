@@ -21,12 +21,14 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any, cast
 
+from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, create_model
 
 from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
 from tg_runtime.bus import EventBus, Handler, Subscription
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
+from tg_runtime.web import WebContribution
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +145,7 @@ class FeatureContext[S: BaseModel]:
         self._handlers: dict[str, ActionHandler] = {}
         self._subscriptions: list[Subscription] = []
         self._storage: FeatureStorage | None = None
+        self._web: WebContribution | None = None
 
     @property
     def key(self) -> str:
@@ -151,6 +154,11 @@ class FeatureContext[S: BaseModel]:
     @property
     def settings(self) -> S:
         return self._feature.settings
+
+    @property
+    def web_contribution(self) -> WebContribution | None:
+        """What this feature registered with :meth:`web`, for the web server."""
+        return self._web
 
     @property
     def handlers(self) -> Mapping[str, ActionHandler]:
@@ -185,6 +193,30 @@ class FeatureContext[S: BaseModel]:
             raise RuntimeError("This context has no data directory, so no storage")
         self._storage = FeatureStorage(self._data_dir / f"{self.key}.sqlite3", migrations)
         return self._storage
+
+    def web(self, *, title: str, router: APIRouter | None = None, pages: str | None = None) -> None:
+        """Contribute to the player web page (see :mod:`tg_runtime.web`).
+
+        ``router`` is served under ``/f/<feature>/api/``; ``pages`` is a folder in the
+        feature package (like ``"pages"``), served under ``/f/<feature>/``, together with
+        the feature's assets under ``/f/<feature>/assets/``. Call once in ``setup``.
+        """
+        if self._web is not None:
+            raise RuntimeError(f"Feature {self.key!r} registered its web part twice")
+        pages_dir = assets_dir = None
+        if pages is not None:
+            if self._feature.assets_dir.is_dir():
+                assets_dir = self._feature.assets_dir
+            pages_dir = self._feature.definition.root / pages
+            if not (pages_dir / "index.html").is_file():
+                raise ConfigError(f"Feature {self.key!r}: no index.html in {pages_dir}")
+        self._web = WebContribution(
+            feature=self.key,
+            title=title,
+            router=router,
+            pages_dir=pages_dir,
+            assets_dir=assets_dir,
+        )
 
     async def play_cue(
         self, name: str, /, *, duration_ms: int | None = None, **data: JsonValue

@@ -130,6 +130,7 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
+| `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
 
 Handlers are `async` functions. If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
 
@@ -171,6 +172,37 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - **Migrations** are SQL scripts. The database remembers how many it has applied (`PRAGMA user_version`) and applies the missing ones, in order, when it is first used. Each migration and its version bump form one transaction. **Never change a released migration**; append a new one. A database written by a newer version (more migrations than the code knows) is refused.
 - The database is opened on first use and closed when the game host stops.
 - In tests, pass `data_dir=tmp_path` to `FeatureContext(...)` and close it with `await ctx.close()`.
+
+### Player page
+
+Viewers log in to the [player page](../guide/player-page.md); a feature can add its own page there and an API behind it:
+
+```python
+from fastapi import APIRouter
+from tg_runtime import CurrentViewer
+
+
+def player_router(storage: FeatureStorage) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/wins")
+    async def wins(viewer: CurrentViewer) -> dict[str, int]:
+        count = await storage.run(partial(wins_of, viewer_id=viewer.id))
+        return {"wins": count}
+
+    return router
+
+
+def setup(ctx: FeatureContext[DuelSettings]) -> None:
+    storage = ctx.open_storage(MIGRATIONS)
+    ctx.web(title=ctx.settings.page_title, router=player_router(storage), pages="pages")
+```
+
+- The **router** is served under `/f/<key>/api/`, here `GET /f/duel/api/wins`. A route that takes a `CurrentViewer` parameter gets the logged-in `Viewer` (the same `id` as `ActionTriggered.viewer.id` from Twitch); without a login the request is answered with `401` before the route runs.
+- **Changes** (`POST`, `PUT`, `DELETE`) only reach a route with the `X-Tgame` header; the shared `api()` helper sends it. Check every rule on the server again: the page is only a convenience.
+- **`pages`** is a folder in the feature package with an `index.html`, served under `/f/<key>/` and listed on the start page with `title`. The feature's `assets/` folder is served under `/f/<key>/assets/` too (images for cards etc.).
+- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you [Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)` and `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables.
+- Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`.
 
 ### Extending the API
 

@@ -14,7 +14,7 @@ Channel point rewards need an **Affiliate or Partner** channel. Chat commands wo
 1. Go to the [Twitch developer console](https://dev.twitch.tv/console/apps) and log in. Two-factor authentication must be enabled on the account.
 2. **Register Your Application**:
    - **Name**: anything unique, e.g. `yourname-stream-game`.
-   - **OAuth Redirect URLs**: `http://localhost`. It isn't used, but the field is required.
+   - **OAuth Redirect URLs**: `http://localhost`. It isn't used, but the field is required. (If viewers should log in to the [player page](player-page.md) with `login = "redirect"`, add `http://localhost:8092/login/callback` too.)
    - **Category**: *Application Integration*.
    - **Client Type**: **Public**. This matters: the login flow used here works without a client secret only for public clients.
 3. Open the application (**Manage**) and copy the **Client ID**.
@@ -28,7 +28,7 @@ enabled = true
 client_id = "paste the client ID here"
 ```
 
-The client ID isn't a secret, but it belongs to your Twitch app, which is why it goes in the local file. All settings are listed in [Configuration](configuration.md#twitchtoml).
+The client ID isn't a secret, but it belongs to your Twitch app, which is why it goes in the local file. The [player page](player-page.md) uses the same client ID for viewer logins (even with `enabled = false`). All settings are listed in [Configuration](configuration.md#twitchtoml).
 
 ## 3. Log in (once)
 

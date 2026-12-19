@@ -31,6 +31,7 @@ Features: cards
 Actions:  cards.open_pack, cards.show_collection, cards.show_loadout
 Scenarios: lobby
 Services: game, overlay, obs
+Player page: http://localhost:8092/
 ```
 
 If something is wrong, you get a message naming the file and key instead; see [Configuration → Errors](configuration.md#errors).
@@ -63,6 +64,10 @@ Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands
 
 The dev console works without Twitch. To let viewers trigger actions with channel points and chat commands, [connect Twitch](twitch.md).
 
+### The player page
+
+Open http://localhost:8092/. Viewers log in here with Twitch to pick a character and equip their cards. To try it without Twitch, create `config/web.local.toml` with `dev_login = true`, restart, and log in as `Alice`: you see the cards Alice got from the packs opened above, and can change her loadout. See [Player page](player-page.md).
+
 ## Add the overlay to OBS
 
 1. Start the system: `uv run tgame` (or `tgame dev`).
@@ -89,3 +94,4 @@ To create channel point rewards and react to redemptions and chat commands, regi
 - Change texts, costs and timings: [Configuration](configuration.md)
 - Change how cues look: [Overlay](overlay.md)
 - What the card game does: [cards feature](../../features/cards/README.md)
+- Let viewers manage their cards: [Player page](player-page.md)

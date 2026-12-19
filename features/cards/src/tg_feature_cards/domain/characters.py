@@ -100,3 +100,42 @@ def auto_equip(
                 added.append((group.id, card.id))
                 break
     return added
+
+
+def loadout_problems(
+    character: Character,
+    loadout: Mapping[str, Sequence[str]],
+    owned: Mapping[str, int],
+    cards: Mapping[str, Card],
+) -> list[str]:
+    """Why a loadout a player asks for is not allowed; empty if it is.
+
+    Checks every rule: slot groups and cards exist, each group accepts the kinds put into it
+    and has room for their sizes, and no card is equipped more often than it is owned. Each
+    character's loadout is checked on its own: the same copy may sit in several characters'
+    loadouts, since only the active character fights.
+    """
+    problems: list[str] = []
+    groups = {group.id: group for group in character.slots}
+    for group_id in loadout:
+        if group_id not in groups:
+            problems.append(f"{character.name} has no slot group {group_id!r}.")
+    equipped: Counter[str] = Counter()
+    for group in character.slots:
+        used = 0
+        for card_id in loadout.get(group.id, ()):
+            card = cards.get(card_id)
+            if card is None:
+                problems.append(f"There is no card {card_id!r}.")
+                continue
+            if not group.accepts(card):
+                problems.append(f"{card.name} can't go into {group.name}.")
+            used += card.size
+            equipped[card_id] += 1
+        if used > group.amount:
+            problems.append(f"{group.name} holds {group.amount}, but the cards need {used}.")
+    for card_id, count in equipped.items():
+        have = owned.get(card_id, 0)
+        if card_id in cards and count > have:
+            problems.append(f"{cards[card_id].name}: {count} equipped, but you own {have}.")
+    return problems

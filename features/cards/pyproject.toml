@@ -3,7 +3,7 @@ name = "tg-feature-cards"
 version = "0.1.0"
 description = "Card game: packs, cards, characters and loadouts"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime"]
+dependencies = ["tg-contracts", "tg-runtime", "fastapi>=0.120"]
 
 # This is how the system finds the feature. The name must equal the feature key.
 [project.entry-points."tgame.features"]

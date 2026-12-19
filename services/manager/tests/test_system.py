@@ -12,6 +12,7 @@ def write_config(path: Path, enabled: str) -> Path:
     path.mkdir()
     (path / "app.toml").write_text(f"[features]\nenabled = [{enabled}]\n", encoding="utf-8")
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
+    (path / "web.toml").write_text("port = 0\n", encoding="utf-8")
     (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
     (path / "scenarios.toml").write_text(
         'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"

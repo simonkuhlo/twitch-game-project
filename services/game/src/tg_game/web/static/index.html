@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Player page</title>
+  <link rel="stylesheet" href="/static/player.css">
+</head>
+<body>
+  <main id="app"></main>
+  <script type="module">
+    import { html, render, Page, useSession } from "/static/player.js";
+
+    // The start page: after login, links to every page the features contribute.
+    function Home() {
+      const [session] = useSession();
+      if (session === null) return null;
+      if (session.pages.length === 0) {
+        return html`<section class="card"><p class="muted">No game features offer a page yet.</p></section>`;
+      }
+      return html`
+        <nav class="pages">
+          ${session.pages.map((p) => html`<a class="card link" href=${p.url}>${p.title}</a>`)}
+        </nav>`;
+    }
+
+    render(html`<${Page} title="Home"><${Home} /><//>`, document.getElementById("app"));
+  </script>
+</body>
+</html>

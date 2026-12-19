@@ -26,6 +26,7 @@ def write_config(path: Path) -> Path:
     path.mkdir()
     (path / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
+    (path / "web.toml").write_text("port = 0\n", encoding="utf-8")
     (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
     (path / "scenarios.toml").write_text(
         'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
@@ -213,7 +214,7 @@ async def test_foreign_host_header_is_refused(client: httpx2.AsyncClient):
 
 async def test_settings_sections_include_discovered_features(client: httpx2.AsyncClient):
     keys = [s["key"] for s in (await client.get("/api/config")).json()]
-    assert keys[:5] == ["app", "scenarios", "overlay", "obs", "twitch"]
+    assert keys[:6] == ["app", "scenarios", "overlay", "web", "obs", "twitch"]
     assert "features/cards" in keys
     assert keys[-1] == "manager"
 

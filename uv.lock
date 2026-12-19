@@ -478,12 +478,14 @@ name = "tg-feature-cards"
 version = "0.1.0"
 source = { editable = "features/cards" }
 dependencies = [
+    { name = "fastapi" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", specifier = ">=0.120" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
 ]
@@ -493,14 +495,20 @@ name = "tg-game"
 version = "0.1.0"
 source = { editable = "services/game" }
 dependencies = [
+    { name = "fastapi" },
+    { name = "httpx2" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", specifier = ">=0.120" },
+    { name = "httpx2", specifier = ">=2.18" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
+    { name = "uvicorn", specifier = ">=0.38" },
 ]
 
 [[package]]
@@ -575,11 +583,15 @@ name = "tg-runtime"
 version = "0.1.0"
 source = { editable = "packages/runtime" }
 dependencies = [
+    { name = "fastapi" },
     { name = "tg-contracts" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tg-contracts", editable = "packages/contracts" }]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.120" },
+    { name = "tg-contracts", editable = "packages/contracts" },
+]
 
 [[package]]
 name = "tg-twitch-gateway"

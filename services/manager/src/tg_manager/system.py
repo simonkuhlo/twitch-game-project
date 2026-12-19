@@ -12,7 +12,14 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from tg_game import GameHost, ScenariosSettings, ScenarioTable
+from tg_game import (
+    GameHost,
+    PlayerWeb,
+    ScenariosSettings,
+    ScenarioTable,
+    TwitchApp,
+    WebSettings,
+)
 from tg_manager.config_editor import ConfigSection
 from tg_obs_gateway import ObsGateway, ObsSettings
 from tg_overlay import OverlayService, OverlaySettings
@@ -60,6 +67,7 @@ def config_sections(available: Mapping[str, FeatureDefinition[Any]]) -> list[Con
         ConfigSection(key="app", title="App", model=AppSettings),
         ConfigSection(key="scenarios", title="Scenarios", model=ScenariosSettings),
         ConfigSection(key="overlay", title="Overlay", model=OverlaySettings),
+        ConfigSection(key="web", title="Player page", model=WebSettings),
         ConfigSection(key="obs", title="OBS", model=ObsSettings),
         ConfigSection(key="twitch", title="Twitch", model=TwitchSettings),
         *(
@@ -107,10 +115,17 @@ def build_system(
     scenarios = ScenarioTable(store.load("scenarios", ScenariosSettings), actions)
     obs = store.load("obs", ObsSettings)
     twitch = store.load("twitch", TwitchSettings)
+    web = store.load("web", WebSettings)
 
     bus = InMemoryBus()
     supervisor = Supervisor(bus)
-    game = GameHost(bus, features, scenarios, data_dir=app.storage.data_dir)
+    player_web = None
+    if web.enabled:
+        app_on_twitch = TwitchApp(
+            twitch.client_id, auth_url=twitch.auth_url, api_url=twitch.api_url
+        )
+        player_web = PlayerWeb(web, app_on_twitch, data_dir=app.storage.data_dir)
+    game = GameHost(bus, features, scenarios, data_dir=app.storage.data_dir, web=player_web)
     supervisor.add(game)
     supervisor.add(OverlayService(bus, features, store.load("overlay", OverlaySettings)))
     if obs.enabled:
