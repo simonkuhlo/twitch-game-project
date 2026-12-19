@@ -7,4 +7,4 @@
 
 [scenarios.lobby]
 scenes = ["Lobby", "Just Chatting"]
-actions = ["looter.*"]
+actions = ["cards.*"]

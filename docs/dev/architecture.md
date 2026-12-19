@@ -5,7 +5,7 @@ The *why* behind these choices is in the [decision log](../mvp-plan.md#decision-
 ## Packages and allowed dependencies
 
 ```
-features/looter ──────┐
+features/cards ───────┐
                       ▼
 services/game ────► packages/runtime ──► packages/contracts
 services/overlay ─────┘ ▲ ▲
@@ -59,12 +59,12 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 
 | Message | Kind | Published by | Handled by | Purpose |
 |---------|------|--------------|------------|---------|
-| `ActionTriggered` | Event | Twitch gateway, dev console | game host | A viewer triggered `action` (e.g. `looter.open_chest`). Carries `viewer`, `source` (`channel_points`, `chat_command`, `dev`), optional `user_input`, `redemption_id` (channel points) and `chat_message_id` (chat commands) |
+| `ActionTriggered` | Event | Twitch gateway, dev console | game host | A viewer triggered `action` (e.g. `cards.open_pack`). Carries `viewer`, `source` (`channel_points`, `chat_command`, `dev`), optional `user_input`, `redemption_id` (channel points), `chat_message_id` (chat commands) and `args` (the used trigger's configured `args`, e.g. `{"pack": "starter"}`) |
 | `SceneChanged` | Event | OBS gateway, dev console (`scene`) | game host | The live scene is now `scene`. Also published when only *reporting* the current scene |
 | `CurrentSceneRequested` | Event | game host (on start) | OBS gateway | "Tell me the current scene"; answered with `SceneChanged` if OBS is connected |
 | `ScenarioChanged` | Event | game host | Twitch gateway | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
 | `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
-| `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `looter.item_found`) with `data` |
+| `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `cards.pack_opened`) with `data`, for `duration_ms` if given (else the cue's configured duration) |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
 | `SendChatMessage` | Command | features | Twitch gateway | Write to chat as the broadcaster, optionally as a reply to `reply_to_message_id` |
 | `ServiceStateChanged` | Event | supervisor | manager | A service is now `running`, `stopping`, `stopped` or `failed` (with `error`) |
@@ -76,7 +76,7 @@ The manager additionally observes *every* message by subscribing to the `Message
 
 The `...Requested` events exist because services start one after another: whoever starts later asks for the current state instead of relying on having seen the last change. This way the start order doesn't matter.
 
-Supporting types: `Viewer` (`id`, `login`, `display_name`), the trigger specs `ChannelPointTrigger` and `ChatCommandTrigger` (union type `TriggerSpec`, see [configuration](../guide/configuration.md#actionsaction)), and `ActionTriggerBinding` (an action key plus a trigger).
+Supporting types: `Viewer` (`id`, `login`, `display_name`), the trigger specs `ChannelPointTrigger` and `ChatCommandTrigger` (union type `TriggerSpec`, see [configuration](../guide/configuration.md#actionsaction); both carry `args`, which gateways copy into `ActionTriggered`), and `ActionTriggerBinding` (an action key plus a trigger).
 
 ## Services and their lifecycle
 
@@ -168,7 +168,7 @@ Added only if `twitch.toml` has `enabled = true` (which requires `client_id`). L
 | `helix.py` | `Helix`: the API calls we use (custom rewards, redemption status, chat messages, EventSub subscriptions). Sends `Client-Id` and `Authorization: Bearer`, and on a 401 refreshes the token and retries once. Errors become `TwitchApiError` |
 | `eventsub.py` | `run_session()`: one **EventSub WebSocket** connection. Waits for `session_welcome`, calls back to subscribe (Twitch closes sessions without subscriptions after 10 s), then handles `notification`, `session_keepalive` (no message for keepalive timeout + 5 s → `EventSubClosed`), `session_reconnect` (open the new URL, wait for its welcome, close the old one; subscriptions carry over) and `revocation`. Skips message ids it has already seen |
 | `rewards.py` | `plan_sync()`: a pure function comparing wanted (action, trigger) pairs with the rewards our client ID owns, matched by case-insensitive title. Produces `Create`, `Update` (differs or disabled), `Keep` and `Disable` steps. Rewards are never deleted |
-| `ledger.py` | `Ledger`: the gateway's SQLite database (`state_file`, via the same `FeatureStorage` features use). Table `rewards` (reward id → action, for every reward we ever created) and table `redemptions` (id, reward id, state, outcome, time). See below |
+| `ledger.py` | `Ledger`: the gateway's SQLite database (`state_file`, via the same `FeatureStorage` features use). Table `rewards` (reward id → action and the trigger's `args` as JSON, for every reward we ever created) and table `redemptions` (id, reward id, state, outcome, time). See below |
 | `service.py` | `TwitchGateway`, wiring it together |
 
 `run()`:
@@ -181,9 +181,9 @@ Added only if `twitch.toml` has `enabled = true` (which requires `client_id`). L
 
 While running:
 
-- **`ScenarioChanged`**: remembers chat command → action from the bindings, then syncs rewards under a lock, using the most recent bindings: one `GET` of our rewards, then a `POST`/`PATCH` per step. It remembers reward id → action (in memory and in the ledger), also for rewards it later disables, so a redemption that slips in during a scenario switch still reaches the game host, which refunds it.
-- **Redemption notification** of a known reward with status `unfulfilled`: `ledger.claim()` inserts the redemption as `triggered` unless it is already there (`INSERT ... ON CONFLICT DO NOTHING`, one statement, so of two concurrent deliveries exactly one wins), and only the winner publishes `ActionTriggered(source="channel_points")`. Rewards we don't own are ignored.
-- **Chat notification** starting with `command_prefix`: the first word (case-insensitive) is looked up in the current chat commands; the rest becomes `user_input`. Publishes `ActionTriggered(source="chat_command", chat_message_id=...)`.
+- **`ScenarioChanged`**: remembers chat command → action and args from the bindings, then syncs rewards under a lock, using the most recent bindings: one `GET` of our rewards, then a `POST`/`PATCH` per step. It remembers reward id → action and args (in memory and in the ledger), also for rewards it later disables, so a redemption that slips in during a scenario switch still reaches the game host, which refunds it.
+- **Redemption notification** of a known reward with status `unfulfilled`: `ledger.claim()` inserts the redemption as `triggered` unless it is already there (`INSERT ... ON CONFLICT DO NOTHING`, one statement, so of two concurrent deliveries exactly one wins), and only the winner publishes `ActionTriggered(source="channel_points")` with the reward's action and args. Rewards we don't own are ignored.
+- **Chat notification** starting with `command_prefix`: the first word (case-insensitive) is looked up in the current chat commands; the rest becomes `user_input`. Publishes `ActionTriggered(source="chat_command", chat_message_id=..., args=...)`.
 - Notifications are handled in background tasks, so a slow action never delays reading the socket past the keepalive deadline.
 - **`CompleteRedemption`**: `ledger.owe()` records the outcome (state `owed`) and returns the previous entry: if that was already `owed` or `done`, this is a second completion and is ignored. Then `PATCH .../redemptions` with `FULFILLED` or `CANCELED` (refund); the reward id comes from the ledger, so this works after a restart too. On success, or on a 4xx that no retry can fix (e.g. completed by hand meanwhile), the entry becomes `done`. On network errors, 429 or 5xx it stays `owed`.
 - **Catch-up** (after every new EventSub session, one at a time): send every `owed` outcome; then, for each of our rewards, list the redemptions waiting in the queue (`GET .../redemptions?status=UNFULFILLED`, paginated). Those not in the ledger were missed (EventSub doesn't replay events from while we were disconnected) and are handled as `pending_redemptions` says: `process` claims them and publishes `ActionTriggered` like a notification, `refund` claims and cancels them, `ignore` records them as `ignored`. Those in the ledger as `triggered` are being handled or were interrupted by a crash; they are never triggered again.
@@ -207,7 +207,7 @@ References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-we
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
 - Handles `PlayCue`. A `CueResolver` maps the cue key to the feature's `[cues.*]` config, producing a `CueMessage` (`cue`, `template_url`, `assets_url`, `duration_ms`, `data`). A `Broadcaster` sends it as JSON to every connected page.
-- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`), `/ws` (WebSocket), `/assets/<feature>/<path>`. An `AssetResolver` checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
+- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). An `AssetResolver` checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
 - The page logic is in `tg_overlay/web/overlay.js`; see [Overlay](../guide/overlay.md) for template rules.
 - `bound_port` and the `listening` event expose the actual port. Tests use `port = 0` to get any free port.
 
@@ -224,7 +224,7 @@ Feature configuration (`tg_runtime.features`):
 
 `FeatureDefinition.config_model()` builds (with Pydantic's `create_model`) a subclass of `FeatureConfig` whose `settings` field has the feature's settings model as its type. It describes a whole feature file in one model; the manager uses it for the settings form's JSON schema and for validating edits.
 
-Settings models set `use_attribute_docstrings=True`, so the docstring below a field becomes its `description` in the JSON schema, which the settings form shows as help text.
+Settings models set `use_attribute_docstrings=True`, so the docstring below a field becomes its `description` in the JSON schema, which the settings form shows as help text. A tagged union (a list of `Card`s, a `TriggerSpec`) becomes a select for its tag field (`kind`, `type`) followed by the chosen variant's other fields. The options come from the schema's `discriminator.mapping`, so one variant may stand for several tag values (`TraitCard` covers `trait` and `burn_trait`). Switching the tag keeps the fields both variants share.
 
 ### Manager (`tg_manager`)
 

@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import re
 import sys
 import threading
 from pathlib import Path
@@ -24,8 +25,10 @@ logger = logging.getLogger("tgame")
 
 DEV_HELP = """\
 Commands:
-  <action> [viewer] [input...]   trigger an action, e.g. "looter.open_chest alice"
-                                 (a unique suffix like "open_chest" works too)
+  <action> [viewer] [key=value...] [input...]
+                                 trigger an action, e.g. "cards.open_pack alice pack=starter"
+                                 (a unique suffix like "open_pack" works too; without
+                                 key=value, the args of the action's first trigger are used)
   scene <name...>                pretend OBS switched to scene <name>
   status                         show the active scenario and its actions
   actions                        list all enabled actions
@@ -147,15 +150,36 @@ async def _trigger(system: System, action: str, rest: list[str]) -> None:
     if len(matches) != 1:
         print(f"No unique action matches {action!r}. Try 'actions'.")
         return
+    action = matches[0]
     login = rest[0] if rest else "dev_viewer"
+    words = rest[1:]
+    args: dict[str, str] = {}
+    while words and (arg := ARG.fullmatch(words[0])):
+        args[arg["key"]] = arg["value"]
+        words = words[1:]
+    if not args:
+        args = _first_trigger_args(system, action)
     await system.bus.publish(
         ActionTriggered(
-            action=matches[0],
+            action=action,
             viewer=Viewer(id=f"dev-{login}", login=login.lower(), display_name=login),
             source="dev",
-            user_input=" ".join(rest[1:]) or None,
+            user_input=" ".join(words) or None,
+            args=args,
         )
     )
+
+
+ARG = re.compile(r"(?P<key>[A-Za-z_]\w*)=(?P<value>\S+)")
+"""A trigger argument typed in the dev console, e.g. ``pack=starter``."""
+
+
+def _first_trigger_args(system: System, action: str) -> dict[str, str]:
+    for feature in system.features:
+        config = feature.enabled_actions.get(action)
+        if config is not None and config.triggers:
+            return dict(config.triggers[0].args)
+    return {}
 
 
 def _stdin_lines() -> asyncio.Queue[str | None]:

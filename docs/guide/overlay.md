@@ -1,11 +1,11 @@
 # Overlay
 
-The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice found a Golden Spoon", that features trigger.
+The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger.
 
 ## How a cue is shown
 
-1. A feature asks for a cue, e.g. `looter.item_found`, and passes data such as the viewer's name and the item.
-2. The overlay service looks up `[cues.item_found]` in the looter's configuration to get the template file and the duration.
+1. A feature asks for a cue, e.g. `cards.pack_opened`, and passes data such as the viewer's name and the cards.
+2. The overlay service looks up `[cues.pack_opened]` in the cards feature's configuration to get the template file and the duration. A feature may also pass a duration of its own, e.g. one that depends on how many cards there are.
 3. Every connected overlay page receives the cue, loads the template, fills in the data and shows it.
 4. After `duration_ms` the cue is removed.
 
@@ -30,8 +30,8 @@ A template is an HTML fragment. It can contain a `<style>` block, so a cue bring
   @keyframes pop-in { from { transform: scale(.5); opacity: 0; } }
 </style>
 <div class="my-cue">
-  <img src="{{ $assets }}/images/chest.svg" alt="">
-  {{ viewer }} found {{ item }}!
+  <img src="{{ $assets }}/images/pack.svg" alt="">
+  {{ viewer }} opened the {{ pack }}!
 </div>
 ```
 
@@ -39,14 +39,28 @@ A template is an HTML fragment. It can contain a `<style>` block, so a cue bring
 |-------------|-------|
 | `{{ name }}` | The data value `name` that the feature passed. Each feature's README lists its cues' data |
 | `{{ a.b }}` | Nested values, if a feature passes structured data |
-| `{{ $assets }}` | URL of the feature's asset folder, for images, sounds and fonts: `{{ $assets }}/images/chest.svg` |
+| `{{ $assets }}` | URL of the feature's asset folder, for images, sounds and fonts: `{{ $assets }}/images/pack.svg` |
+| `{{#each list}}` … `{{/each}}` | Repeats what's between them for every entry of the list `list`, e.g. one card per entry. Inside, the entry's fields are placeholders (`{{ name }}`), plus `{{ $item }}` (the entry itself), `{{ $index }}` (0, 1, …) and `{{ $number }}` (1, 2, …). Everything from outside stays available. Blocks can be nested |
+
+A list of cards:
+
+```html
+<div class="my-cards">
+  {{#each cards}}
+  <div class="my-card" style="--i: {{ $index }}">{{ $number }}. {{ name }} ({{ rarity }})</div>
+  {{/each}}
+</div>
+```
+
+`{{ $index }}` in a CSS variable is handy for staggered animations: `animation-delay: calc(var(--i) * 150ms)`.
 
 Rules:
 
 - Values are **HTML-escaped**: a viewer named `<b>x</b>` shows up literally, it can't inject markup.
 - Unknown placeholders become empty text.
+- HTML comments (`<!-- ... -->`) are removed before rendering, so a template can document its placeholders in a comment.
 - `<script>` tags in templates do **not** run. Use CSS animations.
-- Class names apply to the whole page, so prefix them per cue (`.looter-found …`) to avoid clashes between cues.
+- Class names apply to the whole page, so prefix them per cue (`.cards-opened …`) to avoid clashes between cues.
 - Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
 
 ## Assets
@@ -57,7 +71,7 @@ Each feature ships its templates and media in its package's `assets/` folder. Th
 http://127.0.0.1:8090/assets/<feature>/<path>
 ```
 
-For example, `/assets/looter/images/chest.svg`. Files are sent with caching disabled, so changes show up on the next cue.
+For example, `/assets/cards/images/pack.svg`. Files are sent with caching disabled, so changes show up on the next cue.
 
 ### Overriding assets
 
@@ -67,14 +81,14 @@ To customize a template or image **without editing the feature**, put a file wit
 assets/<feature>/<path>   is used instead of   the feature's assets/<path>
 ```
 
-Example, a custom chest-opening cue:
+Example, a custom pack-opening cue:
 
-1. Copy `features/looter/src/tg_feature_looter/assets/cues/item_found.html`
-2. to `assets/looter/cues/item_found.html`
+1. Copy `features/cards/src/tg_feature_cards/assets/cues/pack_opened.html`
+2. to `assets/cards/cues/pack_opened.html`
 3. and edit the copy.
 
 The next cue uses your version. No restart is needed, and the change survives updates of the feature. Delete your copy to go back to the original.
 
-You can also point a cue at a different file instead: set `template = "cues/my_version.html"` under `[cues.item_found]` in `config/features/looter.toml`, and place the file at `assets/looter/cues/my_version.html`. This one needs a restart, because it is a config change.
+You can also point a cue at a different file instead: set `template = "cues/my_version.html"` under `[cues.pack_opened]` in `config/features/cards.toml`, and place the file at `assets/cards/cues/my_version.html`. This one needs a restart, because it is a config change.
 
 Paths that try to leave the asset folders (`../`) are refused.

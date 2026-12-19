@@ -2,6 +2,10 @@
 //
 // Templates are plain HTML files with {{ placeholders }}. Values come from the cue's data;
 // {{ $assets }} is the URL of the feature's asset folder, for images and sounds.
+// {{#each list}}...{{/each}} repeats its content for every entry of a list (blocks can
+// nest); inside, the entry's fields are placeholders too, plus {{ $item }}, {{ $index }}
+// (0-based) and {{ $number }} (1-based).
+// HTML comments are removed before rendering.
 // All values are HTML-escaped, so viewer names can't inject markup.
 
 const stage = document.getElementById("stage");
@@ -22,8 +26,53 @@ function lookup(context, path) {
   return path.split(".").reduce((value, key) => value?.[key], context);
 }
 
+const TAG = /\{\{\s*(#each\s+([$\w.]+)|\/each|[$\w.]+)\s*\}\}/g;
+
+// Parses a template into a tree of text, placeholder and each nodes.
+function parse(template) {
+  const root = { children: [] };
+  const stack = [root];
+  let last = 0;
+  for (const match of template.matchAll(TAG)) {
+    const parent = stack.at(-1);
+    parent.children.push({ text: template.slice(last, match.index) });
+    last = match.index + match[0].length;
+    if (match[2] !== undefined) {
+      const block = { each: match[2], children: [] };
+      parent.children.push(block);
+      stack.push(block);
+    } else if (match[1] === "/each") {
+      if (stack.length > 1) stack.pop();
+      else parent.children.push({ text: match[0] }); // a stray {{/each}} stays visible
+    } else {
+      parent.children.push({ path: match[1] });
+    }
+  }
+  stack.at(-1).children.push({ text: template.slice(last) });
+  return root.children;
+}
+
+function renderNodes(nodes, context) {
+  return nodes
+    .map((node) => {
+      if (node.text !== undefined) return node.text;
+      if (node.path !== undefined) return escapeHtml(lookup(context, node.path));
+      const list = lookup(context, node.each);
+      if (!Array.isArray(list)) return "";
+      return list
+        .map((item, index) => {
+          const fields = item !== null && typeof item === "object" ? item : {};
+          const inner = { ...context, ...fields, $item: item, $index: index, $number: index + 1 };
+          return renderNodes(node.children, inner);
+        })
+        .join("");
+    })
+    .join("");
+}
+
 function render(template, context) {
-  return template.replace(/\{\{\s*([$\w.]+)\s*\}\}/g, (_, path) => escapeHtml(lookup(context, path)));
+  // Comments go first, so templates can document their {{ placeholders }} in them.
+  return renderNodes(parse(template.replace(/<!--[\s\S]*?-->/g, "")), context);
 }
 
 async function play(message) {

@@ -43,7 +43,7 @@ Open the link, log in **with your broadcaster account** and allow access. The ga
 ```
 INFO    tg_twitch_gateway.auth: Twitch login confirmed
 INFO    tg_twitch_gateway.service: Signed in to Twitch as yourname
-INFO    tg_twitch_gateway.service: Created reward 'Open chest' for looter.open_chest (id 6f0c...)
+INFO    tg_twitch_gateway.service: Created reward 'Open Starter Pack' for cards.open_pack (id 6f0c...)
 INFO    tg_twitch_gateway.service: Listening on Twitch for redemptions and chat commands
 ```
 

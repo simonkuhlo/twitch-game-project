@@ -47,6 +47,13 @@ def test_cue_resolves_to_template_url_and_duration(feature: LoadedFeature[Any]):
     )
 
 
+def test_duration_from_the_command_wins_over_config(feature: LoadedFeature[Any]):
+    message = CueResolver([feature]).resolve(PlayCue(cue="demo.hello", duration_ms=9000))
+
+    assert message is not None
+    assert message.duration_ms == 9000
+
+
 @pytest.mark.parametrize("cue", ["demo.unknown", "other.hello", "nodot"])
 def test_unknown_cues_resolve_to_none(feature: LoadedFeature[Any], cue: str):
     assert CueResolver([feature]).resolve(PlayCue(cue=cue)) is None
@@ -78,7 +85,9 @@ def test_http_routes(feature: LoadedFeature[Any]):
     client = TestClient(create_app(AssetResolver([feature], None), Broadcaster()))
 
     assert "overlay.js" in client.get("/").text
-    assert client.get("/static/overlay.js").status_code == 200
+    script = client.get("/static/overlay.js")
+    assert script.status_code == 200
+    assert script.headers["cache-control"] == "no-cache", "updates must reach OBS"
     assert client.get("/assets/demo/cues/hello.html").text == "<p>{{ viewer }}</p>"
     assert client.get("/assets/demo/nope.html").status_code == 404
     assert client.get("/assets/nope/cues/hello.html").status_code == 404

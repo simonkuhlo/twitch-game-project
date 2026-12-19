@@ -1,0 +1,164 @@
+"""The feature's settings and action handlers: the Twitch-facing side of the card game."""
+
+import logging
+import random
+from functools import partial
+from itertools import batched
+from typing import Literal
+
+from pydantic import Field, JsonValue
+
+from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
+from tg_feature_cards import store
+from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
+from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
+from tg_runtime import ConfigError, FeatureContext, log_fields
+
+logger = logging.getLogger(__name__)
+
+
+class RevealSettings(StrictModel):
+    """How the overlay shows an opened pack: all cards at once in a grid, in pages if needed."""
+
+    cards_per_page: int = Field(default=6, ge=1)
+    """Cards shown at once. A pack with more cards shows them in several pages, one by one."""
+    page_ms: int = Field(default=6000, ge=500)
+    """How long each page is shown, in milliseconds."""
+
+
+class DefaultImages(StrictModel):
+    """Overlay images (relative to the assets folder) for cards and packs without their own."""
+
+    weapon: str = "images/weapon.svg"
+    trait: str = "images/trait.svg"
+    burn_trait: str = "images/burn_trait.svg"
+    pack: str = "images/pack.svg"
+
+    def of(self, kind: CardKind) -> str:
+        match kind:
+            case "weapon":
+                return self.weapon
+            case "trait":
+                return self.trait
+            case "burn_trait":
+                return self.burn_trait
+
+
+class CardsSettings(Catalog):
+    auto_equip: bool = True
+    """Put newly pulled cards into free matching slots of the player's active character."""
+    reveal: RevealSettings = RevealSettings()
+    images: DefaultImages = DefaultImages()
+    texts: ChatTexts = ChatTexts()
+
+    def image_of(self, card: Card) -> str:
+        return card.image or self.images.of(card.kind)
+
+
+def _pack_triggers_are_valid(ctx: FeatureContext[CardsSettings]) -> None:
+    """Every ``open_pack`` trigger must say which pack it opens, e.g. ``args = { pack = "x" }``."""
+    packs = ctx.settings.pack_by_id
+    for trigger in ctx.triggers("open_pack"):
+        pack = trigger.args.get("pack")
+        if pack not in packs:
+            raise ConfigError(
+                f"Feature {ctx.key!r}: a trigger of [actions.open_pack] has "
+                f"args.pack = {pack!r}, which is none of the packs: "
+                f"{', '.join(packs) or 'no packs configured'}"
+            )
+
+
+def reveal_data(
+    settings: CardsSettings, viewer: str, pack: Pack, cards: list[Card]
+) -> dict[str, JsonValue]:
+    """The ``pack_opened`` cue's data. Its pages are shown one after another."""
+    shown: list[JsonValue] = [
+        {
+            "name": card.name,
+            "kind": settings.texts.kinds.of(card.kind),
+            "rarity": settings.rarities[card.rarity].name,
+            "color": settings.rarities[card.rarity].color,
+            "image": settings.image_of(card),
+            "description": card.description,
+        }
+        for card in cards
+    ]
+    pages: list[JsonValue] = [
+        {"cards": list(page)}
+        for page in batched(shown, settings.reveal.cards_per_page, strict=False)
+    ]
+    return {
+        "viewer": viewer,
+        "pack": pack.name,
+        "pack_image": pack.image or settings.images.pack,
+        "count": len(cards),
+        "page_ms": settings.reveal.page_ms,
+        "page_count": len(pages),
+        "pages": pages,
+    }
+
+
+def setup(ctx: FeatureContext[CardsSettings]) -> None:
+    settings = ctx.settings
+    _pack_triggers_are_valid(ctx)
+    storage = ctx.open_storage(store.MIGRATIONS)
+    rng = random.Random()
+
+    async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:
+        if event.redemption_id is not None:
+            await ctx.publish(
+                CompleteRedemption(redemption_id=event.redemption_id, outcome=outcome)
+            )
+
+    async def open_pack(event: ActionTriggered) -> None:
+        pack = settings.pack_by_id.get(event.args.get("pack", ""))
+        if pack is None:  # only possible from the dev console: config is checked in setup
+            raise ValueError(
+                f"no pack {event.args.get('pack')!r}; known: {list(settings.pack_by_id)}"
+            )
+        cards = roll_pack(pack, settings.cards, rng)
+        # If storing fails, the handler raises and the game host refunds the redemption.
+        equipped = await storage.run(
+            partial(
+                store.receive_cards,
+                catalog=settings,
+                viewer=event.viewer,
+                cards=cards,
+                equip=settings.auto_equip,
+            )
+        )
+        logger.info(
+            "Opened %s: %s",
+            pack.id,
+            ", ".join(card.id for card in cards),
+            extra=log_fields(pack=pack.id, equipped=len(equipped)),
+        )
+        pages = -(-len(cards) // settings.reveal.cards_per_page)  # rounded up
+        await ctx.play_cue(
+            "pack_opened",
+            duration_ms=pages * settings.reveal.page_ms,
+            **reveal_data(settings, event.viewer.display_name, pack, cards),
+        )
+        await complete(event, "fulfilled")
+
+    async def show_collection(event: ActionTriggered) -> None:
+        owned = await storage.run(partial(store.inventory_of, player_id=event.viewer.id))
+        text = format_collection(settings, settings.texts, event.viewer.display_name, owned)
+        await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
+
+    async def show_loadout(event: ActionTriggered) -> None:
+        _, character_id, loadout = await storage.run(
+            partial(store.player_view, catalog=settings, player_id=event.viewer.id)
+        )
+        text = format_loadout(
+            settings,
+            settings.texts,
+            event.viewer.display_name,
+            settings.character_by_id[character_id],
+            loadout,
+        )
+        await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
+
+    ctx.action("open_pack", open_pack)
+    ctx.action("show_collection", show_collection)
+    ctx.action("show_loadout", show_loadout)

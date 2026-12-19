@@ -1,0 +1,107 @@
+<!--
+  Cue "cards.pack_opened": all cards of an opened pack at once, in a grid. A pack with
+  more cards than [settings.reveal] cards_per_page shows them in pages, one after another;
+  each page is shown for page_ms, and the cue lasts page_ms × page_count.
+
+  Placeholders: {{ viewer }}, {{ pack }} (pack name), {{ pack_image }}, {{ count }} (cards),
+  {{ page_ms }}, {{ page_count }} and {{ $assets }}. {{#each pages}} repeats per page, with
+  {{ $index }} the page number from 0; inside it {{#each cards}} repeats per card, with
+  {{ name }}, {{ kind }}, {{ rarity }}, {{ color }} (the rarity's color), {{ image }} (path
+  below assets), {{ description }} and {{ $index }} (position on the page, from 0).
+
+  To customize without touching the feature, copy this file to
+  assets/cards/cues/pack_opened.html in the project root and edit the copy.
+-->
+<style>
+  .cards-opened {
+    --page-ms: {{ page_ms }}ms;
+    --pages: {{ page_count }};
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    color: #f6f0ff;
+    font: 600 22px/1.25 system-ui, sans-serif;
+  }
+  .cards-opened .cards-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 22px 8px 12px;
+    border-radius: 14px;
+    background: rgb(22 16 36 / 0.9);
+    border: 2px solid #d9a441;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+    animation: cards-pop 400ms cubic-bezier(.2, 1.4, .4, 1) both,
+               cards-fade 400ms ease-in forwards;
+    animation-delay: 0ms, calc(var(--pages) * var(--page-ms) - 400ms);
+  }
+  .cards-opened .cards-head img { width: 44px; height: 44px; }
+  .cards-opened .cards-head b { color: #ffd36b; }
+  /* All pages sit in the same grid cell; each is visible only during its turn. */
+  .cards-opened .cards-pages { display: grid; }
+  .cards-opened .cards-page {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: flex-start;
+    gap: 14px;
+    max-width: 570px; /* three cards per row */
+    opacity: 0;
+    animation: cards-show 300ms ease-out forwards, cards-fade 300ms ease-in forwards;
+    animation-delay: calc(var(--page) * var(--page-ms)),
+                     calc((var(--page) + 1) * var(--page-ms) - 300ms);
+  }
+  .cards-opened .cards-card {
+    box-sizing: border-box;
+    width: 180px;
+    padding: 12px 10px 14px;
+    border-radius: 14px;
+    border: 3px solid var(--color);
+    background: radial-gradient(circle at 50% 30%, rgb(60 46 90), rgb(24 18 38) 75%);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--color) 60%, transparent),
+                0 8px 18px rgb(0 0 0 / 0.5);
+    text-align: center;
+    animation: cards-flip 600ms cubic-bezier(.2, 1.2, .4, 1) both;
+    animation-delay: calc(var(--page) * var(--page-ms) + 250ms + var(--i) * 180ms);
+  }
+  .cards-opened .cards-card img { width: 96px; height: 96px; }
+  .cards-opened .cards-name { font-size: 21px; font-weight: 800; }
+  .cards-opened .cards-meta { margin-top: 2px; font-size: 15px; color: var(--color); }
+  .cards-opened .cards-text {
+    margin-top: 6px;
+    font: 500 13px/1.3 system-ui, sans-serif;
+    opacity: 0.85;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  @keyframes cards-pop { from { transform: translateY(40px) scale(.8); opacity: 0; } }
+  @keyframes cards-show { to { opacity: 1; } }
+  @keyframes cards-fade { to { opacity: 0; } }
+  @keyframes cards-flip {
+    from { transform: perspective(600px) rotateY(90deg) scale(.7); opacity: 0; }
+  }
+</style>
+<div class="cards-opened">
+  <div class="cards-head">
+    <img src="{{ $assets }}/{{ pack_image }}" alt="">
+    <div>{{ viewer }} opened the <b>{{ pack }}</b>!</div>
+  </div>
+  <div class="cards-pages">
+    {{#each pages}}
+    <div class="cards-page" style="--page: {{ $index }}">
+      {{#each cards}}
+      <div class="cards-card" style="--color: {{ color }}; --i: {{ $index }}">
+        <img src="{{ $assets }}/{{ image }}" alt="">
+        <div class="cards-name">{{ name }}</div>
+        <div class="cards-meta">{{ rarity }} · {{ kind }}</div>
+        <div class="cards-text">{{ description }}</div>
+      </div>
+      {{/each}}
+    </div>
+    {{/each}}
+  </div>
+</div>

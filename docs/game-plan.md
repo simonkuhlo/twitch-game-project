@@ -23,6 +23,12 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 47 | Card ownership is stored as **counts per card id**, not as unique card instances | Cards have no per-copy state outside combat (runtime state like loaded ammo exists only inside the simulation), and consumption is a decrement |
 | 48 | Characters are **archetypes in config** (base stats + slot groups). A player has **one inventory**, one **active character** (the configured default for new players), and a **loadout per player + character**, so switching characters keeps each setup | Keeps the data model small while allowing several characters |
 | 49 | A **player web page** for inventory, character choice and loadout is built early, **reachable on localhost/LAN only** for now, with **Twitch login** for viewers | Chat commands are too clumsy for equipping cards. Exposing the page publicly (tunnel, hosting) is a separate later decision |
+| 50 | **Trigger `args`** (M7, issue #46): every trigger may carry a table of texts that is passed through in `ActionTriggered.args`; the Twitch gateway stores them per reward in its ledger. `cards.open_pack` reads `args.pack`, so one action has one reward per pack. Features check args at startup via `ctx.triggers(name)` | Packs are configured by the streamer, actions are declared in code. Args keep "one action, one handler" and need no dynamic actions; storing them in the ledger keeps catch-up after a restart correct |
+| 51 | Pack roll: per card, a rarity by the pack's weights, then a card of that rarity among the pack's whitelist (by card `weight`). A rarity with weight > 0 and no eligible card **fails validation** instead of rerolling (chosen by the user) | The configured odds are always the real odds |
+| 52 | **Slot groups have a capacity** (`amount`); a card takes up its `size` of it. Loadouts are stored by card and slot group id; entries the current config no longer allows are ignored, not deleted | One simple rule for size; config changes are reversible |
+| 53 | **Auto-equip** (setting, default on): new cards go into the first slot group with room that accepts their kind (chosen by the user) | Makes loadouts usable before the player page exists |
+| 54 | Cards, characters and packs are **lists with `id`s** in config; rarities stay a table | Lists replace the defaults as a whole, so shipped cards/packs can be removed (a table only merges, like the looter's items in #29) |
+| 55 | Pack reveal: **all cards at once in a grid**, split into **pages** shown one after another when a pack has more than `cards_per_page` (chosen by the user). Needs a cue duration per play (issue #60, **moved into M7**: `PlayCue.duration_ms`) and list rendering in templates (`{{#each}}...{{/each}}` in the overlay) | The grid gives a "pack" moment; pages keep large packs readable; both template extensions are generic |
 
 ## How it fits the current architecture
 
@@ -53,6 +59,8 @@ Continuing the MVP numbering. Each milestone is a [GitHub milestone](https://git
 | 11 | **Polish, admin and balancing** | The streamer can manage players and the catalog comfortably and check balance with simulated win rates |
 
 ### M7: Cards and packs
+
+Decisions made while building it: #50–#55. The runtime cue duration (issue #60, planned for M10) was pulled into M7 for the pack reveal.
 
 Work pieces:
 
@@ -88,7 +96,7 @@ Small open questions:
 
 - Which server hosts the player page: the game host (it already runs the features, so feature routes can call feature code directly), the overlay service, or a new web service? Issue #42 suggests one game web server that also serves the overlay under `/overlay`.
 - Twitch OAuth flow for viewers: authorization code (needs the client secret on the streamer's machine) or implicit flow (public client, no secret)? Which redirect URL works for localhost *and* LAN clients?
-- Slot rules: does `size` take several slots within one slot group, or count against a group capacity? What happens to a loadout when the streamer changes a character's slots in config?
+- ~~Slot rules~~: settled in M7 (#52): capacity per group, invalid entries ignored.
 - Frontend technology: plain HTML/JS like the overlay and manager (decision #8), or a framework now that a real UI is needed?
 - Security: the page changes player data, so it needs the same protections as the manager UI (#34), plus binding to a LAN address.
 
@@ -122,7 +130,7 @@ Work pieces:
 - Matchmaking via chat: challenge a viewer (`!duel @name`) with accept, and/or a queue (`!duel` pairs the next two). Cooldowns and timeouts in config.
 - Run the simulation, store the result (win/loss counters, duel history), consume burned cards (#46) in one transaction.
 - Overlay duel cue that replays the timeline: characters, health bars, shots, misses, crits, trait activations.
-- *(generic)* `PlayCue` with a duration chosen at runtime (a duel lasts as long as its timeline), since cue durations are fixed in config today.
+- ~~*(generic)* `PlayCue` with a duration chosen at runtime~~: done in M7 (#55).
 - Chat result message, `!duelstats` / leaderboard.
 - Scenario config: which scene enables duels.
 

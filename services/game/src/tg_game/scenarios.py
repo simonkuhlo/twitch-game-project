@@ -6,7 +6,7 @@ Scenarios are pure configuration (``config/scenarios.toml``)::
 
     [scenarios.lobby]
     scenes = ["Lobby", "Just Chatting"]
-    actions = ["looter.*"]            # glob patterns over action keys
+    actions = ["cards.*"]             # glob patterns over action keys
 """
 
 import fnmatch
@@ -27,7 +27,7 @@ class ScenarioConfig(BaseModel):
     scenes: list[str] = []
     """Scene names (exact, case-sensitive) that activate this scenario."""
     actions: list[str] = []
-    """Action keys or glob patterns (``looter.*``, ``*``) available in this scenario."""
+    """Action keys or glob patterns (``cards.*``, ``*``) available in this scenario."""
 
 
 class ScenariosSettings(BaseModel):

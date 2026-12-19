@@ -28,7 +28,7 @@ Open `config/scenarios.toml` and list your OBS scene names under the scenario th
 ```toml
 [scenarios.lobby]
 scenes = ["Just Chatting", "Starting Soon"]
-actions = ["looter.*"]
+actions = ["cards.*"]
 ```
 
 Run `uv run tgame check` afterwards. It lists the scenarios.
@@ -74,5 +74,5 @@ Set `enabled = false` in `config/obs.toml`, or just don't start OBS. Then simula
 
 ```
 > scene Just Chatting
-Scenario 'lobby': looter.open_chest, looter.show_inventory
+Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout
 ```

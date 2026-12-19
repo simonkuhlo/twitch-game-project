@@ -33,6 +33,7 @@ class Keep:
     """Already exactly as configured and enabled."""
 
     action: str
+    trigger: ChannelPointTrigger
     reward_id: str
 
 
@@ -58,7 +59,7 @@ def plan_sync(
             continue
         used.add(reward.id)
         if matches(reward, trigger):
-            steps.append(Keep(action, reward.id))
+            steps.append(Keep(action, trigger, reward.id))
         else:
             steps.append(Update(action, trigger, reward.id))
     steps.extend(Disable(r) for r in existing if r.id not in used and r.is_enabled)

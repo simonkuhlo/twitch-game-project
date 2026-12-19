@@ -15,8 +15,9 @@ exactly once, the gateway writes down each step in a small SQLite database
 one SQL statement, so of two concurrent attempts exactly one wins.
 """
 
+import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
@@ -41,7 +42,17 @@ MIGRATIONS = [
     );
     CREATE INDEX redemptions_by_state ON redemptions (state);
     """,
+    # 2: the trigger's args (JSON), passed on in ActionTriggered
+    "ALTER TABLE rewards ADD COLUMN args TEXT NOT NULL DEFAULT '{}';",
 ]
+
+
+@dataclass(frozen=True)
+class RewardTarget:
+    """What a redemption of a reward triggers: an action, with its trigger's args."""
+
+    action: str
+    args: dict[str, str] = field(default_factory=dict[str, str])
 
 
 @dataclass(frozen=True)
@@ -62,21 +73,27 @@ class Ledger:
 
     # --- Rewards -----------------------------------------------------------------
 
-    async def remember_reward(self, reward_id: str, action: str) -> None:
+    async def remember_reward(self, reward_id: str, target: RewardTarget) -> None:
         def work(db: sqlite3.Connection) -> None:
             db.execute(
-                "INSERT INTO rewards VALUES (?, ?) "
-                "ON CONFLICT (reward_id) DO UPDATE SET action = excluded.action",
-                (reward_id, action),
+                "INSERT INTO rewards (reward_id, action, args) VALUES (?, ?, ?) "
+                "ON CONFLICT (reward_id) DO UPDATE SET action = excluded.action, "
+                "args = excluded.args",
+                (reward_id, target.action, json.dumps(target.args, sort_keys=True)),
             )
 
         await self._storage.run(work)
 
-    async def reward_actions(self) -> dict[str, str]:
-        """Reward id → action, for every reward this app ever created."""
+    async def reward_targets(self) -> dict[str, RewardTarget]:
+        """Reward id → what it triggers, for every reward this app ever created."""
 
-        def work(db: sqlite3.Connection) -> dict[str, str]:
-            return dict(db.execute("SELECT reward_id, action FROM rewards").fetchall())
+        def work(db: sqlite3.Connection) -> dict[str, RewardTarget]:
+            rows: list[tuple[str, str, str]] = db.execute(
+                "SELECT reward_id, action, args FROM rewards"
+            ).fetchall()
+            return {
+                reward_id: RewardTarget(action, _args(args)) for reward_id, action, args in rows
+            }
 
         return await self._storage.run(work)
 
@@ -165,6 +182,13 @@ def _row(row: tuple[str, str, str, str | None]) -> LedgerEntry:
         state=cast(RedemptionState, row[2]),
         outcome=cast(Outcome | None, row[3]),
     )
+
+
+def _args(text: str) -> dict[str, str]:
+    value: object = json.loads(text)
+    if not isinstance(value, dict):
+        return {}
+    return {str(k): str(v) for k, v in cast(dict[object, object], value).items()}
 
 
 def _now() -> str:

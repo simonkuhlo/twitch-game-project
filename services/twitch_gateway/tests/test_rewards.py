@@ -30,7 +30,7 @@ def test_creates_missing_rewards():
 
 
 def test_keeps_matching_reward_and_matches_title_case_insensitively():
-    assert plan_sync([("a.x", CHEST)], [reward("1", "Open chest")]) == [Keep("a.x", "1")]
+    assert plan_sync([("a.x", CHEST)], [reward("1", "Open chest")]) == [Keep("a.x", CHEST, "1")]
     assert plan_sync([("a.x", CHEST)], [reward("1", "OPEN CHEST")]) == [Update("a.x", CHEST, "1")]
 
 

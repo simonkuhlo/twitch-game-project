@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A revolver: default image for weapon cards. -->
+  <path d="M6 20h40l4-4h8v10h-8l-2 2H30l-2 4h-6l-4 20H8l4-20-6-2z" fill="#9aa3b5" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="34" cy="24" r="6" fill="#6b7385" stroke="#2b2f3a" stroke-width="2"/>
+  <path d="M24 32c0 6 6 8 10 6" fill="none" stroke="#2b2f3a" stroke-width="2"/>
+  <rect x="10" y="36" width="8" height="12" rx="2" fill="#8a5a2b"/>
+</svg>

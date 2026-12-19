@@ -64,7 +64,7 @@ The form shows the **effective** values: defaults, the config file, the local fi
 ### What *Save* does
 
 1. Only the values you **changed** are written. Defaults you didn't touch stay out of the file.
-2. They are written to **`config/<section>.toml`** (e.g. `config/obs.toml`, `config/features/looter.toml`). Comments and formatting of everything else in the file are kept.
+2. They are written to **`config/<section>.toml`** (e.g. `config/obs.toml`, `config/features/cards.toml`). Comments and formatting of everything else in the file are kept.
 3. Before anything is written, the new values are checked, first the page itself (with the error shown next to the field) and then the whole system, e.g. that the `fallback` scenario still exists. If either fails, the file stays unchanged.
 4. Changes **apply after a restart** of the system (banner **Restart now**, or **Restart** in the header). Changes to the `manager` page apply when `tgame` itself is restarted.
 
@@ -75,9 +75,9 @@ The form shows the **effective** values: defaults, the config file, the local fi
 
 ### Things to know
 
-- **Lists are saved as a whole.** Changing one item of the looter's item list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items.
+- **Lists are saved as a whole.** Changing one card of the cards feature's card list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items.
 - **Clearing an optional value** (unticking *set*) removes the key from the file, so the default applies again. TOML has no "empty" value.
-- **Removing an entry that comes from the defaults** (e.g. a rarity the looter ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
+- **Removing an entry that comes from the defaults** (e.g. a rarity the cards feature ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
 - If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident.
 - Overlay templates and images are not settings; they are read live, see [Overlay](overlay.md).
 

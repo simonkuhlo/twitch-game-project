@@ -24,7 +24,7 @@ from tg_manager.web import WebServer
 
 def write_config(path: Path) -> Path:
     path.mkdir()
-    (path / "app.toml").write_text('[features]\nenabled = ["looter"]\n', encoding="utf-8")
+    (path / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
     (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
     (path / "scenarios.toml").write_text(
@@ -55,7 +55,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
     assert states(manager) == {"game": "running", "overlay": "running"}
     assert manager.snapshot()["scenario"] == {
         "name": "all",
-        "actions": ["looter.open_chest", "looter.show_inventory"],
+        "actions": ["cards.open_pack", "cards.show_collection", "cards.show_loadout"],
     }
 
     await manager.stop_service("overlay")
@@ -74,7 +74,7 @@ async def test_invalid_config_is_reported_and_can_be_fixed(manager: Manager, con
     assert "'nope' is enabled but not installed" in snapshot["system"]["config_error"]
     assert snapshot["services"] == []
 
-    (config / "app.toml").write_text('[features]\nenabled = ["looter"]\n', encoding="utf-8")
+    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
     await manager.start_system()
     assert manager.snapshot()["system"]["config_error"] is None
     assert states(manager)["game"] == "running"
@@ -214,12 +214,12 @@ async def test_foreign_host_header_is_refused(client: httpx2.AsyncClient):
 async def test_settings_sections_include_discovered_features(client: httpx2.AsyncClient):
     keys = [s["key"] for s in (await client.get("/api/config")).json()]
     assert keys[:5] == ["app", "scenarios", "overlay", "obs", "twitch"]
-    assert "features/looter" in keys
+    assert "features/cards" in keys
     assert keys[-1] == "manager"
 
-    view = (await client.get("/api/config/features/looter")).json()
+    view = (await client.get("/api/config/features/cards")).json()
     assert "settings" in view["schema"]["properties"]
-    assert view["value"]["actions"]["open_chest"]["enabled"] is True
+    assert view["value"]["actions"]["open_pack"]["enabled"] is True
     assert (await client.get("/api/config/nope")).status_code == 404
 
 

@@ -20,7 +20,7 @@ Configuration is read **when the system starts**. After editing, press **Restart
 
 Every file is optional; a missing file means "use the defaults".
 
-Any file can have a **local companion**: `config/obs.local.toml` next to `config/obs.toml`, `config/features/looter.local.toml` next to `config/features/looter.toml`, and so on. Local files are git-ignored. Use them for passwords and for settings that only apply to your machine.
+Any file can have a **local companion**: `config/obs.local.toml` next to `config/obs.toml`, `config/features/cards.local.toml` next to `config/features/cards.toml`, and so on. Local files are git-ignored. Use them for passwords and for settings that only apply to your machine.
 
 ## How values are combined
 
@@ -41,7 +41,7 @@ Every setting can be overridden with an environment variable:
 TGAME_<FILE>__<KEY>__<SUBKEY>=value
 ```
 
-- `<FILE>` is the file name without `.toml`, in capitals. Subfolders are separated by `__`: `config/features/looter.toml` becomes `FEATURES__LOOTER`.
+- `<FILE>` is the file name without `.toml`, in capitals. Subfolders are separated by `__`: `config/features/cards.toml` becomes `FEATURES__CARDS`.
 - Nested keys are separated by double underscores `__`.
 - Values are read as TOML values: `5` is a number, `true` a boolean, `["a", "b"]` a list. Anything that isn't valid TOML is taken as plain text, so `hello` and `"hello"` both mean the text `hello`.
 
@@ -49,7 +49,7 @@ Examples (PowerShell):
 
 ```powershell
 $env:TGAME_OVERLAY__PORT = "9000"
-$env:TGAME_FEATURES__LOOTER__SETTINGS__PLACEHOLDER_ITEM = "Golden Spoon"
+$env:TGAME_FEATURES__CARDS__SETTINGS__AUTO_EQUIP = "false"
 uv run tgame run
 ```
 
@@ -64,7 +64,7 @@ Invalid configuration in config\overlay.toml (or overlay.local.toml, TGAME_OVERL
   - port: Input should be a valid integer, unable to parse string as an integer
 ```
 
-The line names the key path (`actions.open_chest.triggers.0.cost`, where `0` is the first list entry) and what is wrong. Unknown keys are errors too (`Extra inputs are not permitted`), so typos don't go unnoticed. Other errors you may see:
+The line names the key path (`actions.open_pack.triggers.0.cost`, where `0` is the first list entry) and what is wrong. Unknown keys are errors too (`Extra inputs are not permitted`), so typos don't go unnoticed. Other errors you may see:
 
 | Message | Fix |
 |---------|-----|
@@ -82,7 +82,7 @@ Not an error, but logged as a warning at startup: `Scenario 'x': 'pattern' match
 
 ```toml
 [features]
-enabled = ["looter"]
+enabled = ["cards"]
 
 [storage]
 data_dir = "data"
@@ -91,7 +91,7 @@ data_dir = "data"
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `features.enabled` | list of feature keys | `[]` | Features to load, in this order. A feature that is installed but not listed is ignored completely |
-| `storage.data_dir` | path | `"data"` | Folder for the features' databases, one file per feature (`data/looter.sqlite3`). Relative to the **current directory**. The `data/` folder is git-ignored |
+| `storage.data_dir` | path | `"data"` | Folder for the features' databases, one file per feature (`data/cards.sqlite3`). Relative to the **current directory**. The `data/` folder is git-ignored |
 
 ## `scenarios.toml`
 
@@ -102,11 +102,11 @@ A **scenario** is a mode of the game that decides which actions viewers can use 
 
 [scenarios.lobby]
 scenes = ["Lobby", "Just Chatting"]
-actions = ["looter.*"]
+actions = ["cards.*"]
 
 [scenarios.boss]
 scenes = ["Gameplay"]
-actions = ["boss.*", "looter.show_inventory"]
+actions = ["boss.*", "cards.show_collection"]
 ```
 
 | Key | Type | Default | Meaning |
@@ -114,7 +114,7 @@ actions = ["boss.*", "looter.show_inventory"]
 | `fallback` | scenario name, or omit | none | Scenario used when the current scene belongs to no scenario, or no scene is known yet (OBS not connected). Without it, no actions are available then |
 | `scenarios.<name>` | table | | One table per scenario; the name is free to choose |
 | `scenarios.<name>.scenes` | list of scene names | `[]` | OBS scenes that activate this scenario. Exact and case-sensitive: `"Lobby"` ≠ `"lobby"`. A scene may appear in only one scenario |
-| `scenarios.<name>.actions` | list of action keys or patterns | `[]` | Actions available in this scenario. `*` matches anything: `"looter.*"` is every looter action, `"*"` is all actions |
+| `scenarios.<name>.actions` | list of action keys or patterns | `[]` | Actions available in this scenario. `*` matches anything: `"cards.*"` is every action of the cards feature, `"*"` is all actions |
 
 What happens on a scene switch:
 
@@ -256,7 +256,7 @@ Feature-specific; documented in each feature's README.
 
 ### `[actions.<action>]`
 
-An action is something a viewer can do, like opening a chest. The action's logic is code in the feature. **How** viewers trigger it is configured here.
+An action is something a viewer can do, like opening a pack. The action's logic is code in the feature. **How** viewers trigger it is configured here.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
@@ -275,20 +275,34 @@ Triggers take effect while the action is available in the active scenario and th
 | `requires_input` | boolean | `false` | Whether the viewer must type a text when redeeming |
 | `cooldown_seconds` | number ≥ 1, or omit | none | Global cooldown after each redemption |
 | `background_color` | `"#RRGGBB"`, or omit | Twitch default | Reward color |
+| `args` | table of texts | `{}` | Passed to the action; see [Trigger args](#trigger-args) |
 
 **Trigger: chat command.** `kind = "chat_command"`
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `command` | text: lowercase letters, digits, `_` | required | The command without its prefix: `inventory` reacts to `!inventory` (and `!Inventory`). Text after the command is passed to the action as input |
+| `command` | text: lowercase letters, digits, `_` | required | The command without its prefix: `cards` reacts to `!cards` (and `!Cards`). Text after the command is passed to the action as input |
+| `args` | table of texts | `{}` | Passed to the action; see [Trigger args](#trigger-args) |
 
 Example with both kinds:
 
 ```toml
-[actions.open_chest]
+[actions.show_collection]
 triggers = [
-  { kind = "channel_points", title = "Open chest", cost = 500, cooldown_seconds = 30 },
-  { kind = "chat_command", command = "chest" },
+  { kind = "channel_points", title = "Show my cards", cost = 10, cooldown_seconds = 30 },
+  { kind = "chat_command", command = "cards" },
+]
+```
+
+#### Trigger args
+
+Every trigger can carry `args`, a table of texts that the action receives along with the viewer. This lets one action have several triggers that do slightly different things. Which args an action understands is documented in its feature's README. Example: the cards feature's `open_pack` action opens the pack named by `args.pack`, so each pack is its own reward:
+
+```toml
+[actions.open_pack]
+triggers = [
+  { kind = "channel_points", title = "Open Starter Pack", cost = 300, args = { pack = "starter" } },
+  { kind = "channel_points", title = "Open Armory Pack", cost = 1000, args = { pack = "armory" } },
 ]
 ```
 
@@ -299,4 +313,4 @@ A cue is a named piece of overlay presentation that a feature can show. See [Ove
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `template` | path | required | HTML template, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
-| `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template |
+| `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template. A feature may replace it each time it plays the cue (e.g. when the length depends on the number of cards); its README says so |

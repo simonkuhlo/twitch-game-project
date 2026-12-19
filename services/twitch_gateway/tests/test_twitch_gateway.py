@@ -33,6 +33,7 @@ from tg_runtime import InMemoryBus, Supervisor
 from tg_twitch_gateway import TwitchGateway, TwitchSettings
 from tg_twitch_gateway.auth import Token, TokenStore, TwitchAuth, TwitchUser
 from tg_twitch_gateway.helix import Helix
+from tg_twitch_gateway.ledger import Ledger, RewardTarget
 from tg_twitch_gateway.service import CHAT_MESSAGE, REDEMPTION_ADDED
 
 BROADCASTER = "42"
@@ -307,14 +308,17 @@ def store_token(tmp_path: Path, access: str = "good", refresh: str = "refresh-1"
     )
 
 
-OPEN_CHEST = ChannelPointTrigger(title="Open chest", cost=500, prompt="Find an item")
+OPEN_CHEST = ChannelPointTrigger(
+    title="Open chest", cost=500, prompt="Find an item", args={"chest": "wooden"}
+)
 LOBBY = ScenarioChanged(
     scenario="lobby",
     actions=("looter.open_chest", "looter.show_inventory"),
     bindings=(
         ActionTriggerBinding(action="looter.open_chest", trigger=OPEN_CHEST),
         ActionTriggerBinding(
-            action="looter.show_inventory", trigger=ChatCommandTrigger(command="inventory")
+            action="looter.show_inventory",
+            trigger=ChatCommandTrigger(command="inventory", args={"sort": "rarity"}),
         ),
     ),
 )
@@ -449,6 +453,7 @@ async def test_redemption_becomes_action_and_can_be_fulfilled(tmp_path: Path):
         assert event.redemption_id == "r-1"
         assert event.user_input == "hi"
         assert event.viewer.display_name == "Alice"
+        assert event.args == {"chest": "wooden"}
 
         await bus.publish(CompleteRedemption(redemption_id="r-1", outcome="fulfilled"))
         assert api.redemption_updates == [(reward_id, "r-1", "FULFILLED")]
@@ -495,6 +500,7 @@ async def test_chat_commands_become_actions(tmp_path: Path):
         assert event.user_input == "please"
         assert event.chat_message_id == "chat-9"
         assert event.redemption_id is None
+        assert event.args == {"sort": "rarity"}
 
 
 async def test_sends_chat_messages_as_the_broadcaster(tmp_path: Path):
@@ -595,6 +601,7 @@ async def test_missed_redemptions_follow_the_pending_setting(tmp_path: Path, pol
             case "process":
                 [event] = triggered
                 assert (event.redemption_id, event.action) == ("r-9", "looter.open_chest")
+                assert event.args == {"chest": "wooden"}
                 assert event.viewer.login == "alice"
             case "refund":
                 assert triggered == []
@@ -739,3 +746,21 @@ def test_client_id_is_required_when_enabled():
     with pytest.raises(ValidationError, match="client_id is required"):
         TwitchSettings(enabled=True)
     assert TwitchSettings().enabled is False
+
+
+async def test_ledger_remembers_reward_args_across_restarts(tmp_path: Path):
+    """Needed for redemptions of rewards that are disabled by the time we catch up."""
+    path = tmp_path / "twitch.sqlite3"
+    ledger = Ledger(path)
+    await ledger.remember_reward("rw-1", RewardTarget("cards.open_pack", {"pack": "starter"}))
+    await ledger.remember_reward("rw-2", RewardTarget("looter.open_chest"))
+    await ledger.close()
+
+    reopened = Ledger(path)
+    try:
+        assert await reopened.reward_targets() == {
+            "rw-1": RewardTarget("cards.open_pack", {"pack": "starter"}),
+            "rw-2": RewardTarget("looter.open_chest", {}),
+        }
+    finally:
+        await reopened.close()

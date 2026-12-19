@@ -33,7 +33,7 @@ Like `run` (manager UI included), plus an interactive console for triggering act
 
 | Console command | Effect |
 |-----------------|--------|
-| `<action> [viewer] [input...]` | Trigger an action as if a viewer did it |
+| `<action> [viewer] [key=value...] [input...]` | Trigger an action as if a viewer did it |
 | `scene <name>` | Pretend OBS switched to scene `<name>` (spaces allowed), then show the status |
 | `status` | Show the active scenario and the actions available in it |
 | `actions` | List all enabled actions, available or not |
@@ -42,31 +42,32 @@ Like `run` (manager UI included), plus an interactive console for triggering act
 
 Triggering an action:
 
-- `<action>` is the full action key (`looter.open_chest`) or any unique suffix of it (`open_chest`).
+- `<action>` is the full action key (`cards.open_pack`) or any unique suffix of it (`open_pack`).
 - `[viewer]` is the viewer's name. It is used as their display name; the login is the lowercase version. If omitted, `dev_viewer` is used.
-- Everything after the viewer name is passed to the action as the viewer's text input (for actions that take input, like a channel point reward with *requires input*).
+- `key=value` words right after the viewer name become the trigger's [args](configuration.md#trigger-args), e.g. `pack=armory`. Without any, the args of the action's first configured trigger are used.
+- Everything after that is passed to the action as the viewer's text input (for actions that take input, like a channel point reward with *requires input*).
 
 Actions only run if the active scenario offers them; see [scenarios](configuration.md#scenariostoml). Without OBS, use `scene` first:
 
 ```
 > scene Lobby
-Scenario 'lobby': looter.open_chest, looter.show_inventory
-> open_chest Alice
+Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout
+> open_pack Alice
 ```
 
 More examples:
 
 ```
-> open_chest
-> open_chest Alice
-> looter.open_chest Bob some text the viewer typed
+> open_pack
+> open_pack Alice pack=tricks
+> cards.open_pack Bob pack=armory some text the viewer typed
 ```
 
-Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[chat] ...`, whether or not Twitch is connected:
+Chat messages that actions send (e.g. the `!cards` reply) are printed as `[chat] ...`, whether or not Twitch is connected:
 
 ```
-> show_inventory Alice
-[chat] Alice's inventory: Dragon Scale, 2x Rusty Dagger
+> show_collection Alice
+[chat] Alice's cards: Golden Revolver, 2x Rusty Revolver
 ```
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.
@@ -76,7 +77,7 @@ Actions triggered here are marked with source `dev`. They never have a redemptio
 Log lines look like this:
 
 ```
-12:37:07 INFO    tg_game.host: Alice triggered looter.open_chest  service=game action=looter.open_chest viewer=alice redemption=0b5c...
+12:37:07 INFO    tg_game.host: Alice triggered cards.open_pack  service=game action=cards.open_pack viewer=alice redemption=0b5c...
 ```
 
 That is: time, level, the module that logged, the message, and **fields**: `key=value` pairs saying what the line is about. Every line logged by a service carries `service=<name>`; while an action runs, all lines (also the feature's) carry `action`, `viewer` and, for channel points, `redemption`. So searching for one redemption id finds everything that happened to it.
@@ -84,7 +85,7 @@ That is: time, level, the module that logged, the message, and **fields**: `key=
 The same lines, including `DEBUG`, also go to a **log file**, `data/logs/tgame.jsonl` by default, as one JSON object per line:
 
 ```json
-{"time": "2026-12-18T11:37:07.512+00:00", "level": "INFO", "logger": "tg_game.host", "message": "Alice triggered looter.open_chest", "fields": {"service": "game", "action": "looter.open_chest", "viewer": "alice"}}
+{"time": "2026-12-18T11:37:07.512+00:00", "level": "INFO", "logger": "tg_game.host", "message": "Alice triggered cards.open_pack", "fields": {"service": "game", "action": "cards.open_pack", "viewer": "alice"}}
 ```
 
 Tools can filter it, e.g. in PowerShell: `Get-Content data/logs/tgame.jsonl | ConvertFrom-Json | Where-Object { $_.fields.service -eq "twitch" }`. The file is rotated at 5 MB, keeping 3 old ones. Levels, path and rotation are set in [`manager.toml`'s `[log]`](configuration.md#managertoml).

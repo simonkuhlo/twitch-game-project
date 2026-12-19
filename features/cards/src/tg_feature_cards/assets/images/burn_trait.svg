@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A flame: default image for burn trait cards. -->
+  <path d="M32 4c4 10 16 16 16 32a16 16 0 0 1-32 0c0-8 4-12 8-16 0 6 2 9 5 10-1-10 1-18 3-26z" fill="#ff7a2f" stroke="#8a2a0a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 30c3 6 8 8 8 14a8 8 0 0 1-16 0c0-4 2-6 4-8 0 3 1 4 2 4 0-4 1-7 2-10z" fill="#ffd36b"/>
+</svg>

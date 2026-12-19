@@ -5,7 +5,7 @@ requires-python = ">=3.14"
 [manifest]
 members = [
     "tg-contracts",
-    "tg-feature-looter",
+    "tg-feature-cards",
     "tg-game",
     "tg-manager",
     "tg-obs-gateway",
@@ -474,9 +474,9 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.12" }]
 
 [[package]]
-name = "tg-feature-looter"
+name = "tg-feature-cards"
 version = "0.1.0"
-source = { editable = "features/looter" }
+source = { editable = "features/cards" }
 dependencies = [
     { name = "tg-contracts" },
     { name = "tg-runtime" },
@@ -623,7 +623,7 @@ name = "twitch-game"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "tg-feature-looter" },
+    { name = "tg-feature-cards" },
     { name = "tg-manager" },
 ]
 
@@ -639,7 +639,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "tg-feature-looter", editable = "features/looter" },
+    { name = "tg-feature-cards", editable = "features/cards" },
     { name = "tg-manager", editable = "services/manager" },
 ]
 

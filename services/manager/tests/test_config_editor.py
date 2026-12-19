@@ -255,48 +255,50 @@ def test_shipped_config_round_trips_through_every_section(tmp_path: Path):
 def test_feature_settings_can_be_saved(tmp_path: Path):
     config = tmp_path / "config"
     config.mkdir()
-    (config / "app.toml").write_text('[features]\nenabled = ["looter"]\n', encoding="utf-8")
+    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
     available = discover_features()
-    section = next(s for s in config_sections(available) if s.key == "features/looter")
+    section = next(s for s in config_sections(available) if s.key == "features/cards")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["inventory"]["empty"] = "Nothing yet, {viewer}!"
+    value["settings"]["texts"]["collection_empty"] = "Nothing yet, {viewer}!"
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
 
     ed.save(section, value, version=view.version, check=check)
 
-    written = tomlkit.parse((config / "features" / "looter.toml").read_text(encoding="utf-8"))
-    assert written.unwrap() == {"settings": {"inventory": {"empty": "Nothing yet, {viewer}!"}}}
+    written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
+    assert written.unwrap() == {
+        "settings": {"texts": {"collection_empty": "Nothing yet, {viewer}!"}}
+    }
 
 
 def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     config = tmp_path / "config"
     config.mkdir()
-    section = next(s for s in config_sections(discover_features()) if s.key == "features/looter")
+    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["inventory"]["empty"] = "{nope}"
+    value["settings"]["texts"]["collection_empty"] = "{nope}"
 
     with pytest.raises(SaveRejectedError) as rejected:
         ed.save(section, value, version=view.version, check=no_check)
-    assert rejected.value.errors[0][0][:2] == ("settings", "inventory")
+    assert rejected.value.errors[0][0][:2] == ("settings", "texts")
 
 
-def test_feature_item_list_can_be_saved(tmp_path: Path):
-    """Lists of tables with unset optional values (``image``) must survive the trip."""
+def test_feature_card_list_can_be_saved(tmp_path: Path):
+    """Lists of tables with unset optional values (``image``) and tagged unions survive the trip."""
     config = tmp_path / "config"
     config.mkdir()
-    section = next(s for s in config_sections(discover_features()) if s.key == "features/looter")
+    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["items"][0]["name"] = "Renamed"
+    value["settings"]["cards"][0]["name"] = "Renamed"
 
-    assert ed.save(section, value, version=view.version, check=no_check) == [("settings", "items")]
-    assert values(ed.view(section))["settings"]["items"][0]["name"] == "Renamed"
-    text = (config / "features" / "looter.toml").read_text(encoding="utf-8")
+    assert ed.save(section, value, version=view.version, check=no_check) == [("settings", "cards")]
+    assert values(ed.view(section))["settings"]["cards"][0]["name"] == "Renamed"
+    text = (config / "features" / "cards.toml").read_text(encoding="utf-8")
     assert "weight = 1\n" not in text, "defaults inside list items are left out"

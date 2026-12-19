@@ -150,7 +150,7 @@ const SchemaForm = (() => {
       const others = variants.filter((v) => v.type !== "null");
       if (others.length === 1) return optional(others[0], value, path, ctx, disabled);
       const tag = schema.discriminator?.propertyName || commonTag(others);
-      if (tag) return tagged(others, tag, value, path, ctx, disabled);
+      if (tag) return tagged(tagChoices(schema, others, tag, ctx), tag, value, path, ctx, disabled);
       return jsonBox(value, disabled);
     }
     if (schema.enum) return choice(schema.enum, value, disabled);
@@ -291,21 +291,55 @@ const SchemaForm = (() => {
     };
   }
 
-  // A union of objects told apart by one constant field (Pydantic's discriminator).
-  function tagged(variants, tag, value, path, ctx, disabled) {
-    const tagOf = (v) => deref(v.properties?.[tag] || {}, ctx).const ?? deref(v.properties?.[tag] || {}, ctx).default;
+  // Every allowed value of the tag field, with the variant it selects. Pydantic's
+  // discriminator mapping is the authority; without one, each variant contributes its
+  // const, its enum values (one variant may cover several, e.g. Literal["a", "b"]) or
+  // its default.
+  function tagChoices(schema, variants, tag, ctx) {
+    const mapping = schema.discriminator?.mapping;
+    if (mapping) {
+      // In declaration order: Pydantic sorts the mapping alphabetically.
+      const refs = (schema.anyOf || schema.oneOf || []).map((s) => s.$ref);
+      const choices = Object.entries(mapping).map(([value, ref]) => {
+        const variant = deref({ $ref: ref }, ctx);
+        const values = deref(variant.properties?.[tag] || {}, ctx).enum || [];
+        return { value, variant, rank: [refs.indexOf(ref), values.indexOf(value)] };
+      });
+      choices.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
+      return choices.map(({ value, variant }) => ({ value, variant }));
+    }
+    return variants.flatMap((variant) => {
+      const prop = deref(variant.properties?.[tag] || {}, ctx);
+      const values = "const" in prop ? [prop.const] : prop.enum || ("default" in prop ? [prop.default] : []);
+      return values.map((value) => ({ value, variant }));
+    });
+  }
+
+  // A union of objects told apart by one field (Pydantic's discriminator): a labelled
+  // select for that field, then the chosen variant's other fields.
+  function tagged(choices, tag, value, path, ctx, disabled) {
+    const choiceFor = (t) => choices.find((c) => c.value === t) || choices[0];
+    const select = h("select", { disabled, onchange: () => show(carried()) },
+      ...choices.map((c) => h("option", { value: c.value }, String(c.value))));
+    select.value = choiceFor(value && value[tag]).value;
     const box = h("div", {});
     let inner;
-    const select = h("select", { disabled, onchange: () => show(blank(variantFor(select.value), ctx)) },
-      ...variants.map((v) => h("option", { value: tagOf(v) }, tagOf(v))));
-    const variantFor = (t) => variants.find((v) => tagOf(v) === t) || variants[0];
-    const show = (v) => {
-      inner = control(variantFor(select.value), v, path, ctx);
+    // Switching the tag keeps the values both variants share (id, name, ...).
+    const carried = () => { try { return inner.get(); } catch { return {}; } };
+    const show = (current) => {
+      const variant = choiceFor(select.value).variant;
+      const { [tag]: tagSchema = {}, ...others } = variant.properties || {};
+      inner = control({ ...variant, properties: others }, current, path, ctx);
+      const help = deref(tagSchema, ctx).description;
+      const row = h("div", { class: "field" },
+        h("div", { class: "label" }, h("code", {}, tag), help ? h("div", { class: "help" }, help) : null),
+        h("div", { class: "control" }, select));
+      ctx.fields.set(pathKey([...path, tag]), row);
+      inner.el.prepend(row);
       box.replaceChildren(inner.el);
     };
-    select.value = (value && value[tag]) || tagOf(variants[0]);
     show(value);
-    return { el: h("div", {}, select, box), get: () => inner.get() };
+    return { el: box, get: () => ({ [tag]: select.value, ...inner.get() }) };
   }
 
   function commonTag(variants) {
