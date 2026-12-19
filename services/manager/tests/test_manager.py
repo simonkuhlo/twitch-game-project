@@ -182,9 +182,10 @@ async def client(server: str) -> AsyncGenerator[httpx2.AsyncClient]:
         yield client
 
 
-async def test_page_and_static_files_are_served(client: httpx2.AsyncClient):
-    assert "tgame manager" in (await client.get("/")).text
-    for name in ("manager.js", "form.js", "manager.css"):
+async def test_pages_and_static_files_are_served(client: httpx2.AsyncClient):
+    assert "dashboard.js" in (await client.get("/")).text
+    assert "settings.js" in (await client.get("/settings")).text
+    for name in ("manager.js", "dashboard.js", "settings.js", "form.js", "manager.css"):
         assert (await client.get(f"/static/{name}")).status_code == 200
 
 

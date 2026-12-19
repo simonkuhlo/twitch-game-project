@@ -51,6 +51,10 @@ header {
   border-bottom: 1px solid var(--line);
 }
 header .buttons { display: flex; gap: 6px; }
+header nav { display: flex; gap: 2px; }
+header nav a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 6px; }
+header nav a:hover { color: var(--text); }
+header nav a.active { background: var(--raised); color: var(--text); }
 .connection { margin-left: auto; color: var(--bad); }
 .connection.up { color: var(--ok); }
 
@@ -79,6 +83,7 @@ header .buttons { display: flex; gap: 6px; }
 .banner.error { border-color: var(--bad); }
 .banner.notice { border-color: var(--warn); }
 .banner a { color: var(--accent); font-weight: 600; }
+.banner pre { margin-top: 6px; }
 .banner .grow { flex: 1; }
 
 main {
@@ -88,6 +93,7 @@ main {
   padding: 16px 18px;
   height: calc(100vh - 54px);
 }
+main.settings-page { grid-template-columns: minmax(0, 1fr); }
 main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto; }
 #services { width: 100%; border-collapse: collapse; }
 #services td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -124,7 +130,7 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .connection.disconnected { color: var(--warn); }
 
 /* --- settings ----------------------------------------------------------- */
-.settings { flex-direction: row; }
+.settings { flex-direction: row; overflow: hidden; }
 #sections { list-style: none; margin: 0; padding: 10px; width: 190px; border-right: 1px solid var(--line); overflow: auto; }
 #sections button { width: 100%; text-align: left; border: none; background: none; padding: 5px 8px; }
 #sections button.active { background: var(--raised); }

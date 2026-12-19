@@ -1,6 +1,6 @@
 # Manager UI
 
-The manager is a web page for operating the system: start and stop services, watch everything that happens, and edit the settings. It starts with `tgame`:
+The manager is a web UI for operating the system: start and stop services, watch everything that happens, and edit the settings. It starts with `tgame`:
 
 ```powershell
 uv run tgame
@@ -10,10 +10,13 @@ Then open **http://127.0.0.1:8091/**. (`tgame` alone is short for `tgame run`; `
 
 The manager keeps running while services are stopped, restarted or failing, so the page always works as long as `tgame` runs. If it can't start at all (the port is taken), `tgame` prints why and exits.
 
+It has two pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log) and **[Settings](#settings)** (`/settings`). The header and the banners are the same on both.
+
 ## The header
 
 | Element | Meaning |
 |---------|---------|
+| **Dashboard**, **Settings** | Switch between the two pages |
 | Status | `running` (all services), `partly running`, `stopped`, `failed` (at least one service crashed), `stopping`, or `config error` (the configuration is invalid, nothing could be built) |
 | **Start** | Start every service that isn't running. If *no* service is running, the configuration files are read again first, so this also applies saved settings |
 | **Stop** | Stop all services, in reverse start order. Twitch rewards are disabled, as when quitting |
@@ -23,12 +26,12 @@ The manager keeps running while services are stopped, restarted or failing, so t
 Below the header, banners appear when something needs you:
 
 - **A service asks for something**, e.g. *Twitch login needed: confirm the code ABCD1234* with an **Open** link. Follow it; the banner disappears once the login is confirmed. See [Twitch → Log in](twitch.md#3-log-in-once).
-- **The configuration is invalid**: the error message, the same one `tgame check` prints. Fix it in *Settings* or in the files, then press **Start**.
+- **The configuration is invalid**: the error message, the same one `tgame check` prints. Fix it on the *Settings* page (the banner links there) or in the files, then press **Start**.
 - **Settings were saved**: they apply after **Restart now**.
 
 ## Services and scenario
 
-The left column lists every service with its state and a **Start**/**Stop** button. A failed service shows its error below its name; the full traceback is in the *Log* tab. Starting or stopping a single service keeps the configuration it was started with.
+The left column of the dashboard lists every service with its state and a **Start**/**Stop** button. A failed service shows its error below its name; the full traceback is in the *Log* tab. Starting or stopping a single service keeps the configuration it was started with.
 
 | Service | What it is |
 |---------|------------|
@@ -57,9 +60,13 @@ The same log lines as in the terminal (from `INFO` up), filtered by level, with 
 
 ## Settings
 
-One page per configuration file: `app`, `scenarios`, `overlay`, `web` (*Player page*), `obs`, `twitch`, one per installed feature (`features/<key>`), and `manager`. The form is generated from the settings models in the code, so new features and new settings show up here without changes to the manager. The help texts below the keys come from the code as well.
+The *Settings* page (**http://127.0.0.1:8091/settings**) lists the sections on the left, one per configuration file: `app`, `scenarios`, `overlay`, `web` (*Player page*), `obs`, `twitch`, one per installed feature (`features/<key>`), and `manager`. The form is generated from the settings models in the code, so new features and new settings show up here without changes to the manager. The help texts below the keys come from the code as well.
 
 The form shows the **effective** values: defaults, the config file, the local file and environment variables combined, as the system would use them.
+
+The open section is part of the address (`/settings#obs`), so a reload or a bookmark opens it again.
+
+**Save** and **Revert** stay greyed out until you change something in the form; changing a value back to what it was greys them out again. *Revert* throws your changes away and loads the section again. If you switch to another section or leave the page with unsaved changes, the browser asks first.
 
 ### What *Save* does
 
@@ -78,7 +85,7 @@ The form shows the **effective** values: defaults, the config file, the local fi
 - **Lists are saved as a whole.** Changing one card of the cards feature's card list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items.
 - **Clearing an optional value** (unticking *set*) removes the key from the file, so the default applies again. TOML has no "empty" value.
 - **Removing an entry that comes from the defaults** (e.g. a rarity the cards feature ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
-- If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident.
+- If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident. To see the file's new values without any changes of yours, click the section in the list again.
 - Overlay templates and images are not settings; they are read live, see [Overlay](overlay.md).
 
 ## Security

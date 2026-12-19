@@ -253,12 +253,12 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | `logs.py` | Where log lines go: console handler (`setup_console`) and the rotating JSON-lines file (`apply_settings`) |
 | `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file |
 | `web.py` | `create_app()` (FastAPI routes) and `WebServer` (uvicorn in the same event loop) |
-| `web/` | The page: `index.html`, `manager.css`, `manager.js` (state, event log, settings tab) and `form.js` (form from JSON schema) |
+| `web/` | Two pages: `index.html` + `dashboard.js` (services, scenario, event log, log) at `/`, and `settings.html` + `settings.js` (the settings editor) at `/settings`. Both load `manager.js` (HTTP helper, WebSocket, header and banners; a page script plugs in through its `page` hooks), `form.js` (form from JSON schema) and `manager.css` |
 | `cli.py` | The `tgame` command |
 
 **Rebuilding.** `Manager.build()` calls `build_system()` and keeps the result, or `None` plus the `ConfigError` text if the configuration is invalid. Each build has a **new bus**, so the manager re-subscribes its observers on every build (`Manager.observe()` lets others, like the dev console, do the same). `start_system()` rebuilds only when no service is running; `restart_system()` stops, rebuilds and starts. Starting a single service reuses the current build, because services take their settings in their constructor. An `asyncio.Lock` serializes these operations, so two clicks can't interleave a stop and a start.
 
-**What the UI receives.** One WebSocket (`/ws`) per page. On connect it gets `{"type": "history", "entries": [...]}` (the last `history_size` messages and log lines, a `deque`) and a `state` snapshot. Then live updates:
+**What the UI receives.** One WebSocket (`/ws`) per open page (both pages connect: the header needs the state). On connect it gets `{"type": "history", "entries": [...]}` (the last `history_size` messages and log lines, a `deque`) and a `state` snapshot. Then live updates:
 
 | `type` | Sent when | Content |
 |--------|-----------|---------|
@@ -277,6 +277,8 @@ Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` put
 3. It applies the changes to the file with **tomlkit**, a TOML library that keeps comments and formatting (the stdlib `tomllib` can only read). Setting `None` deletes a key. Lists and new tables are written in their minimal form (`model_dump(exclude_defaults=True)`), which is safe because lists replace lower layers entirely and a table is only written whole when its key is new.
 4. It validates the merged result with the section model (errors with their paths go back to the form), then copies the config folder to a temporary directory, writes the new file there and runs `build_system()` on it, which catches errors between sections.
 5. Only then it replaces the real file (write to a temporary file, then `replace`, so nothing ever reads half a file).
+
+In the page, `settings.js` enables *Save* and *Revert* only while the form differs from what was loaded: it serializes `form.get()` right after building the form and again on every `input`, `change` and `click` inside it (list and table buttons change the form without an input event). Comparing against the form's own first output, rather than the server's value, means normalisations in `form.js` (blank defaults, key order) never look like a change.
 
 **Protection.** The API changes files and stops services, and any web page open in the same browser could send requests to `127.0.0.1`. So: non-GET requests need an `X-Tgame` header (a cross-origin page can't add one without a CORS preflight, which the server never approves); the WebSocket refuses connections whose `Origin` isn't the manager's own host; and `TrustedHostMiddleware` rejects Host headers other than loopback names (against DNS rebinding), unless `host` is set to a non-loopback address.
 

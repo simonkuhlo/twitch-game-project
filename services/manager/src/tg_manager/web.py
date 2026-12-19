@@ -1,7 +1,7 @@
 """The manager web UI: a FastAPI app on uvicorn, inside the same event loop as the system.
 
 Routes:
-- ``/``                                  the page (plain HTML/JS from ``web/``)
+- ``/``, ``/settings``                    the pages (plain HTML/JS from ``web/``)
 - ``/ws``                                WebSocket: state snapshots, bus messages, log lines
 - ``/api/state``                         the current state snapshot
 - ``POST /api/system/{start,stop,restart}``
@@ -73,6 +73,10 @@ def create_app(manager: Manager) -> FastAPI:
     @app.get("/", include_in_schema=False)
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
         return FileResponse(WEB_DIR / "index.html", headers=NO_CACHE)
+
+    @app.get("/settings", include_in_schema=False)
+    async def settings_page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
+        return FileResponse(WEB_DIR / "settings.html", headers=NO_CACHE)
 
     @app.get("/api/state")
     async def state() -> Update:  # pyright: ignore[reportUnusedFunction]
