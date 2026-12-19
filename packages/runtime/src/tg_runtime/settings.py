@@ -1,7 +1,7 @@
 """Layered, typed configuration.
 
 A *section* is one TOML file below the config directory, e.g. ``app`` → ``config/app.toml``
-or ``features/looter`` → ``config/features/looter.toml``. Values are merged in three layers,
+or ``features/cards`` → ``config/features/cards.toml``. Values are merged in three layers,
 lowest priority first:
 
 1. ``defaults`` passed in by code (e.g. a feature's shipped ``defaults.toml``)

@@ -7,7 +7,7 @@ requires-python = ">=3.14"
 dependencies = [
     "tg-manager",
     # Features: one line per installed feature (plus its entry in [tool.uv.sources])
-    "tg-feature-looter",
+    "tg-feature-cards",
 ]
 
 [tool.uv]
@@ -18,7 +18,7 @@ members = ["packages/*", "services/*", "features/*"]
 
 [tool.uv.sources]
 tg-manager = { workspace = true }
-tg-feature-looter = { workspace = true }
+tg-feature-cards = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -68,7 +68,7 @@ root_packages = [
     "tg_twitch_gateway",
     "tg_manager",
     # Features
-    "tg_feature_looter",
+    "tg_feature_cards",
 ]
 
 [[tool.importlinter.contracts]]
@@ -85,7 +85,7 @@ layers = [
 name = "Features use only tg_runtime and tg_contracts"
 type = "forbidden"
 source_modules = [
-    "tg_feature_looter",
+    "tg_feature_cards",
 ]
 forbidden_modules = [
     "tg_manager",
@@ -99,7 +99,7 @@ forbidden_modules = [
 name = "Features don't import each other"
 type = "independence"
 modules = [
-    "tg_feature_looter",
+    "tg_feature_cards",
 ]
 
 [tool.pyright]

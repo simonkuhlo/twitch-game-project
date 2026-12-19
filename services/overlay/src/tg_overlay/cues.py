@@ -71,6 +71,6 @@ class CueResolver:
             cue=command.cue,
             template_url=f"{assets_url}/{cue.template}",
             assets_url=assets_url,
-            duration_ms=cue.duration_ms,
+            duration_ms=cue.duration_ms if command.duration_ms is None else command.duration_ms,
             data=command.data,
         )

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A card pack: default image for packs. -->
+  <rect x="14" y="6" width="36" height="52" rx="5" fill="#5b3d9a" stroke="#d9a441" stroke-width="3"/>
+  <path d="M14 16h36M14 48h36" stroke="#d9a441" stroke-width="2"/>
+  <path d="M32 22l3.5 7.5 8 1-6 5.5 1.5 8-7-4-7 4 1.5-8-6-5.5 8-1z" fill="#ffd36b"/>
+</svg>

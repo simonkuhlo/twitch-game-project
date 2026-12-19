@@ -13,6 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 class _TriggerBase(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
+    args: dict[str, str] = {}
+    """Passed to the action's handler in ``ActionTriggered.args``, so one action can have
+    several triggers that do slightly different things (e.g. ``{ pack = "starter" }``)."""
+
 
 class ChannelPointTrigger(_TriggerBase):
     """A Twitch channel point reward."""

@@ -20,7 +20,7 @@ Each feature documents itself in its own folder:
 
 | Feature | Docs |
 |---------|------|
-| `looter` | [features/looter/README.md](../features/looter/README.md) |
+| `cards` | [features/cards/README.md](../features/cards/README.md) |
 
 ## For developers
 
@@ -38,9 +38,10 @@ Each feature documents itself in its own folder:
 | Dev console for triggering actions | Implemented (M1) |
 | OBS scene → scenario switching | Implemented (M2) |
 | Twitch channel points and chat commands | Implemented (M3) |
-| Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4) |
+| Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4); the looter was replaced by the cards feature in M7 |
 | Manager web UI: services, live event log, settings editor, single entry point | Implemented (M5) |
 | Reconnects with backoff, connection state in the UI, exactly-once redemptions, structured logging (JSON log file), import rules checked by import-linter | Implemented (M6) |
+| Cards feature: card catalog, characters, packs with their own rewards, inventory, loadouts with auto-equip, `!cards`, `!loadout`, pack reveal cue; trigger `args`, cue duration per play, `{{#each}}` in templates | Implemented (M7) |
 
 ## Keeping these docs current
 

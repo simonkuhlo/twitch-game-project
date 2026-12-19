@@ -1,7 +1,7 @@
 """Feature-agnostic messages: the vocabulary infrastructure and features share.
 
 None of these name a specific feature. Features are identified only by keys,
-e.g. the action key ``looter.open_chest`` or the cue key ``looter.item_found``.
+e.g. the action key ``cards.open_pack`` or the cue key ``cards.pack_opened``.
 """
 
 from typing import Literal
@@ -37,6 +37,8 @@ class ActionTriggered(Event):
     """Set for channel point redemptions; needed to fulfill or refund them."""
     chat_message_id: str | None = None
     """Set for chat commands; lets the handler reply to that message."""
+    args: dict[str, str] = Field(default_factory=dict)
+    """The ``args`` of the trigger that was used, as configured."""
 
 
 class ActionTriggerBinding(BaseModel):
@@ -96,6 +98,8 @@ class PlayCue(Command):
     cue: str
     """Fully qualified cue key: ``<feature>.<cue>``."""
     data: dict[str, JsonValue] = Field(default_factory=dict)
+    duration_ms: int | None = Field(default=None, ge=0)
+    """How long to show it; ``None``: the cue's configured ``duration_ms``."""
 
 
 # --- System --------------------------------------------------------------

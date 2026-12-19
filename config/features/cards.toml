@@ -1,0 +1,9 @@
+# Cards feature. Everything here overrides the feature's shipped defaults.toml
+# (features/cards/src/tg_feature_cards/defaults.toml); remove a line to use the default.
+# All settings: features/cards/README.md
+#
+# Lists ([[settings.cards]], [[settings.characters]], [[settings.packs]]) replace the
+# defaults as a whole: to change one card, copy the whole card list here first.
+
+[settings]
+auto_equip = true

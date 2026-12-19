@@ -43,7 +43,7 @@ from tg_runtime import Backoff, ConnectionMonitor, EventBus, log_context
 from tg_twitch_gateway.auth import TwitchAuth, TwitchUser
 from tg_twitch_gateway.eventsub import EventSubClosed, Notification, run_session
 from tg_twitch_gateway.helix import Helix, Redemption, TwitchApiError
-from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome
+from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome, RewardTarget
 from tg_twitch_gateway.rewards import (
     Create,
     Disable,
@@ -121,8 +121,9 @@ class TwitchGateway:
         self._helix: Helix | None = None
         self._user: TwitchUser | None = None
         self._bindings: tuple[ActionTriggerBinding, ...] | None = None
-        self._chat_commands: dict[str, str] = {}  # command → action
-        self._reward_actions: dict[str, str] = {}  # reward id → action (also from the ledger)
+        self._chat_commands: dict[str, RewardTarget] = {}  # command → action and args
+        # reward id → action and args (also from the ledger, for rewards disabled meanwhile)
+        self._reward_targets: dict[str, RewardTarget] = {}
         self._ledger: Ledger | None = None
         self._sync_lock = asyncio.Lock()
         self._catch_up_lock = asyncio.Lock()
@@ -154,7 +155,7 @@ class TwitchGateway:
         ]
         ledger = self._ledger = Ledger(self._settings.state_file)
         try:
-            self._reward_actions = await ledger.reward_actions()
+            self._reward_targets = await ledger.reward_targets()
             forgotten = await ledger.forget_older_than(self._settings.redemption_history_days)
             if forgotten:
                 logger.debug("Forgot %d old redemptions", forgotten)
@@ -267,28 +268,29 @@ class TwitchGateway:
             logger.exception("Failed to handle %s", notification.type)
 
     async def _on_redemption(self, event: RedemptionEvent) -> None:
-        action = self._reward_actions.get(event.reward.id)
-        if action is None:
+        target = self._reward_targets.get(event.reward.id)
+        if target is None:
             logger.debug("Ignoring redemption of reward %s: not one of ours", event.reward.id)
             return
         if event.status != "unfulfilled":
             return  # already handled (or the reward skips the queue)
-        with log_context(redemption=event.id, action=action):
+        with log_context(redemption=event.id, action=target.action):
             if self._ledger is None or not await self._ledger.claim(event.id, event.reward.id):
                 logger.debug("Redemption %s was already handled", event.id)
                 return
-            await self._trigger(event, action)
+            await self._trigger(event, target)
 
-    async def _trigger(self, event: RedemptionEvent, action: str) -> None:
+    async def _trigger(self, event: RedemptionEvent, target: RewardTarget) -> None:
         await self._bus.publish(
             ActionTriggered(
-                action=action,
+                action=target.action,
                 viewer=Viewer(
                     id=event.user_id, login=event.user_login, display_name=event.user_name
                 ),
                 source="channel_points",
                 user_input=event.user_input or None,
                 redemption_id=event.id,
+                args=target.args,
             )
         )
 
@@ -298,12 +300,12 @@ class TwitchGateway:
         if not text.startswith(prefix):
             return
         command, _, rest = text.removeprefix(prefix).partition(" ")
-        action = self._chat_commands.get(command.lower())
-        if action is None:
+        target = self._chat_commands.get(command.lower())
+        if target is None:
             return
         await self._bus.publish(
             ActionTriggered(
-                action=action,
+                action=target.action,
                 viewer=Viewer(
                     id=event.chatter_user_id,
                     login=event.chatter_user_login,
@@ -312,6 +314,7 @@ class TwitchGateway:
                 source="chat_command",
                 user_input=rest.strip() or None,
                 chat_message_id=event.message_id,
+                args=target.args,
             )
         )
 
@@ -320,7 +323,7 @@ class TwitchGateway:
     async def _on_scenario_changed(self, event: ScenarioChanged) -> None:
         self._bindings = event.bindings
         self._chat_commands = {
-            binding.trigger.command: binding.action
+            binding.trigger.command: RewardTarget(binding.action, binding.trigger.args)
             for binding in event.bindings
             if isinstance(binding.trigger, ChatCommandTrigger)
         }
@@ -368,25 +371,25 @@ class TwitchGateway:
         match step:
             case Create(action, trigger):
                 reward = await helix.create_reward(broadcaster_id, reward_fields(trigger))
-                await self._remember_reward(reward.id, action)
+                await self._remember_reward(reward.id, RewardTarget(action, trigger.args))
                 logger.info("Created reward %r for %s (id %s)", reward.title, action, reward.id)
             case Update(action, trigger, reward_id):
                 reward = await helix.update_reward(
                     broadcaster_id, reward_id, reward_fields(trigger)
                 )
-                await self._remember_reward(reward.id, action)
+                await self._remember_reward(reward.id, RewardTarget(action, trigger.args))
                 logger.info("Enabled reward %r for %s (id %s)", reward.title, action, reward.id)
-            case Keep(action, reward_id):
-                await self._remember_reward(reward_id, action)
+            case Keep(action, trigger, reward_id):
+                await self._remember_reward(reward_id, RewardTarget(action, trigger.args))
             case Disable(reward):
                 await helix.update_reward(broadcaster_id, reward.id, {"is_enabled": False})
                 logger.info("Disabled reward %r", reward.title)
 
-    async def _remember_reward(self, reward_id: str, action: str) -> None:
-        if self._reward_actions.get(reward_id) != action:
-            self._reward_actions[reward_id] = action
+    async def _remember_reward(self, reward_id: str, target: RewardTarget) -> None:
+        if self._reward_targets.get(reward_id) != target:
+            self._reward_targets[reward_id] = target
             if self._ledger is not None:
-                await self._ledger.remember_reward(reward_id, action)
+                await self._ledger.remember_reward(reward_id, target)
 
     async def _disable_rewards_on_exit(self) -> None:
         """Best effort: rewards redeemed while the game isn't running would just pile up."""
@@ -463,17 +466,17 @@ class TwitchGateway:
                     with log_context(redemption=entry.redemption_id):
                         await self._send_outcome(entry)
                 ours = {reward.id for reward in await helix.get_manageable_rewards(user.user_id)}
-                for reward_id, action in list(self._reward_actions.items()):
+                for reward_id, target in list(self._reward_targets.items()):
                     if reward_id in ours:
                         for redemption in await helix.get_unfulfilled_redemptions(
                             user.user_id, reward_id
                         ):
-                            with log_context(redemption=redemption.id, action=action):
-                                await self._catch_up_on(redemption, action)
+                            with log_context(redemption=redemption.id, action=target.action):
+                                await self._catch_up_on(redemption, target)
             except (TwitchApiError, httpx2.TransportError) as error:
                 logger.warning("Catching up on redemptions failed (%s); retrying later", error)
 
-    async def _catch_up_on(self, redemption: Redemption, action: str) -> None:
+    async def _catch_up_on(self, redemption: Redemption, target: RewardTarget) -> None:
         ledger = self._ledger
         if ledger is None or await ledger.get(redemption.id) is not None:
             return  # known: handled, being handled, or ignored before
@@ -491,7 +494,7 @@ class TwitchGateway:
                         status="unfulfilled",
                         reward=_Reward(id=redemption.reward.id),
                     )
-                    self._spawn(self._trigger(event, action))
+                    self._spawn(self._trigger(event, target))
             case "refund":
                 if await ledger.claim(redemption.id, redemption.reward.id):
                     logger.info("%s: refunding it", missed)

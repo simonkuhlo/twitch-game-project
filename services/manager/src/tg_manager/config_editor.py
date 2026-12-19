@@ -43,7 +43,7 @@ class ConfigSection:
     """One editable configuration file and the model that validates it."""
 
     key: str
-    """Section name as the ConfigStore knows it: ``obs``, ``features/looter``."""
+    """Section name as the ConfigStore knows it: ``obs``, ``features/cards``."""
     title: str
     model: type[BaseModel]
     defaults: Mapping[str, Any] | None = None

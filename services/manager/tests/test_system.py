@@ -20,30 +20,30 @@ def write_config(path: Path, enabled: str) -> Path:
 
 
 def test_builds_from_config_with_discovered_features(tmp_path: Path):
-    system = build_system(write_config(tmp_path / "config", '"looter"'), environ={})
+    system = build_system(write_config(tmp_path / "config", '"cards"'), environ={})
 
-    assert [f.key for f in system.features] == ["looter"]
-    assert system.actions == ["looter.open_chest", "looter.show_inventory"]
+    assert [f.key for f in system.features] == ["cards"]
+    assert system.actions == ["cards.open_pack", "cards.show_collection", "cards.show_loadout"]
     assert system.supervisor.names == ["game", "overlay"]
     assert system.scenarios.names == ["all"]
 
 
 def test_obs_gateway_is_added_when_enabled(tmp_path: Path):
-    config = write_config(tmp_path / "config", '"looter"')
+    config = write_config(tmp_path / "config", '"cards"')
     (config / "obs.toml").write_text("enabled = true\n", encoding="utf-8")
 
     assert build_system(config, environ={}).supervisor.names == ["game", "overlay", "obs"]
 
 
 def test_twitch_gateway_is_added_when_enabled(tmp_path: Path):
-    config = write_config(tmp_path / "config", '"looter"')
+    config = write_config(tmp_path / "config", '"cards"')
     (config / "twitch.local.toml").write_text('enabled = true\nclient_id = "abc"\n', "utf-8")
 
     assert build_system(config, environ={}).supervisor.names == ["game", "overlay", "twitch"]
 
 
 def test_enabled_twitch_without_client_id_is_a_config_error(tmp_path: Path):
-    config = write_config(tmp_path / "config", '"looter"')
+    config = write_config(tmp_path / "config", '"cards"')
     (config / "twitch.toml").write_text("enabled = true\n", "utf-8")
 
     with pytest.raises(ConfigError, match="client_id is required"):
@@ -54,8 +54,9 @@ def test_shipped_config_is_valid():
     repo_config = Path(__file__).resolve().parents[3] / "config"
 
     assert build_system(repo_config, environ={}).actions == [
-        "looter.open_chest",
-        "looter.show_inventory",
+        "cards.open_pack",
+        "cards.show_collection",
+        "cards.show_loadout",
     ]
 
 
@@ -65,7 +66,7 @@ def test_unknown_feature_is_a_config_error(tmp_path: Path):
 
 
 async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
-    system = build_system(write_config(tmp_path / "config", '"looter"'), environ={})
+    system = build_system(write_config(tmp_path / "config", '"cards"'), environ={})
     cues: list[PlayCue] = []
 
     async def record(command: Command) -> None:
@@ -81,12 +82,13 @@ async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
         assert system.supervisor.state("overlay") == "running"
         await system.bus.publish(
             ActionTriggered(
-                action="looter.open_chest",
+                action="cards.open_pack",
                 viewer=Viewer(id="1", login="alice", display_name="Alice"),
                 source="dev",
+                args={"pack": "starter"},
             )
         )
     finally:
         await system.supervisor.stop_all()
 
-    assert [c.cue for c in cues] == ["looter.item_found"]
+    assert [c.cue for c in cues] == ["cards.pack_opened"]

@@ -10,12 +10,12 @@ import asyncio
 import contextlib
 import logging
 import socket
-from collections.abc import Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
@@ -70,6 +70,16 @@ class Broadcaster:
 
 def create_app(assets: AssetResolver, broadcaster: Broadcaster) -> FastAPI:
     app = FastAPI(title="Overlay", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def revalidate_scripts(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            # Revalidate on every load: after an update, OBS must not keep an old script.
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/", include_in_schema=False)
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]

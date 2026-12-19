@@ -2,7 +2,7 @@
 
 A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except registering it in the root `pyproject.toml` (installation and import rules) and enabling it in `config/app.toml`.
 
-The [looter](../../features/looter/) is the reference example; copy it as a starting point.
+The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `defaults.toml`, `store.py` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO.
 
 ## 1. Create the package
 
@@ -125,7 +125,8 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.key` | The feature key |
 | `ctx.settings` | The validated settings model instance (type `S`) |
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
-| `await ctx.play_cue(name, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible |
+| `ctx.triggers(name)` | The configured triggers of `[actions.<name>]`, e.g. to check in `setup` that their `args` make sense (raise `ConfigError` if not) |
+| `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
@@ -139,6 +140,8 @@ Handlers are `async` functions. If an action handler raises, the error is logged
 If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; publish `SendChatMessage(text=..., reply_to_message_id=event.chat_message_id)` to answer in a thread.
 
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
+
+`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in `setup` with `ctx.triggers(name)`, so a typo fails at startup.
 
 ### Storage
 
@@ -184,8 +187,8 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## 7. Document and test
 
-- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, and every cue with the data its template receives. Use the [looter README](../../features/looter/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
-- **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/looter/tests/test_looter.py`. At minimum:
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, and every cue with the data its template receives. Use the [cards README](../../features/cards/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
+- **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/cards/tests/test_feature.py`. At minimum:
   - the feature is discoverable: `discover_features()["duel"] is feature`
   - the shipped defaults are valid and every cue template exists
   - each action publishes what it should

@@ -1,0 +1,260 @@
+# Defaults shipped with the cards feature.
+# Override any of these in config/features/cards.toml (or TGAME_FEATURES__CARDS__* variables).
+# Lists ([[settings.cards]], [[settings.characters]], [[settings.packs]]) replace these
+# defaults as a whole; tables (like [settings.rarities]) are merged key by key.
+# Every setting is described in features/cards/README.md.
+
+[settings]
+auto_equip = true
+default_character = "gunslinger"
+weapon_types = ["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]
+action_types = ["single", "double", "triple"]
+
+[settings.reveal]
+cards_per_page = 6
+page_ms = 6000
+
+# Rarities from most common to rarest. How often each drops is decided per pack.
+[settings.rarities.common]
+name = "Common"
+color = "#B8B8B8"
+
+[settings.rarities.uncommon]
+name = "Uncommon"
+color = "#5CC46B"
+
+[settings.rarities.rare]
+name = "Rare"
+color = "#3D8BFF"
+
+[settings.rarities.epic]
+name = "Epic"
+color = "#B05CFF"
+
+# --- Characters -------------------------------------------------------------------
+
+[[settings.characters]]
+id = "gunslinger"
+name = "Gunslinger"
+stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
+  { id = "traits", name = "Traits", amount = 3, kinds = ["trait"] },
+  { id = "burn_traits", name = "Burn traits", amount = 3, kinds = ["burn_trait"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+
+[[settings.characters]]
+id = "sharpshooter"
+name = "Sharpshooter"
+stats = { max_health = 80, accuracy = 90, crit_chance = 20, action_rate = 1.4 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 2, kinds = ["weapon"] },
+  { id = "traits", name = "Traits", amount = 4, kinds = ["trait"] },
+  { id = "burn_traits", name = "Burn traits", amount = 2, kinds = ["burn_trait"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+
+# --- Cards ------------------------------------------------------------------------
+# Weapons. Times in seconds, accuracy in percent. max_loaded_ammo = 0: never reloads.
+
+[[settings.cards]]
+id = "pocket_pistol"
+name = "Pocket Pistol"
+kind = "weapon"
+rarity = "common"
+weapon_type = "pistol"
+action_type = "single"
+damage = 8
+accuracy = 75
+cycle_time = 0.4
+reload_time = 1.5
+max_loaded_ammo = 8
+crit_multiplier = 1.5
+
+[[settings.cards]]
+id = "rusty_revolver"
+name = "Rusty Revolver"
+kind = "weapon"
+rarity = "common"
+weapon_type = "revolver"
+action_type = "double"
+damage = 12
+accuracy = 70
+cycle_time = 0.6
+reload_time = 2.5
+max_loaded_ammo = 6
+crit_multiplier = 1.5
+
+[[settings.cards]]
+id = "sawed_off"
+name = "Sawed-off Shotgun"
+kind = "weapon"
+rarity = "common"
+weapon_type = "shotgun"
+action_type = "double"
+damage = 25
+accuracy = 55
+cycle_time = 0.8
+reload_time = 2.0
+max_loaded_ammo = 2
+crit_multiplier = 1.5
+
+[[settings.cards]]
+id = "bowie_knife"
+name = "Bowie Knife"
+kind = "weapon"
+rarity = "common"
+weapon_type = "melee"
+action_type = "single"
+damage = 6
+accuracy = 90
+cycle_time = 0.5
+reload_time = 0
+max_loaded_ammo = 0
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "hunting_rifle"
+name = "Hunting Rifle"
+kind = "weapon"
+rarity = "uncommon"
+weapon_type = "rifle"
+action_type = "single"
+damage = 30
+accuracy = 85
+cycle_time = 1.5
+reload_time = 3.0
+max_loaded_ammo = 5
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "longbow"
+name = "Longbow"
+kind = "weapon"
+rarity = "uncommon"
+weapon_type = "arrow"
+action_type = "single"
+damage = 18
+accuracy = 80
+cycle_time = 0.2
+reload_time = 1.0
+max_loaded_ammo = 1
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "marksman_rifle"
+name = "Marksman Rifle"
+kind = "weapon"
+rarity = "rare"
+weapon_type = "rifle"
+action_type = "single"
+damage = 40
+accuracy = 90
+cycle_time = 1.8
+reload_time = 3.5
+max_loaded_ammo = 4
+crit_multiplier = 2.5
+
+[[settings.cards]]
+id = "golden_revolver"
+name = "Golden Revolver"
+kind = "weapon"
+rarity = "epic"
+weapon_type = "revolver"
+action_type = "double"
+damage = 18
+accuracy = 80
+cycle_time = 0.5
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.5
+
+# Traits. Their effects in combat come with the combat engine (M9); for now they are
+# collectible and equippable, and the description says what they will do.
+
+[[settings.cards]]
+id = "quick_hand"
+name = "Quick Hand"
+kind = "trait"
+rarity = "uncommon"
+description = "Makes your action rate faster."
+
+[[settings.cards]]
+id = "scoped_weapon"
+name = "Scoped Weapon"
+kind = "trait"
+rarity = "uncommon"
+description = "Increases rifle accuracy and crit chance, but slows your action rate."
+
+[[settings.cards]]
+id = "fanning"
+name = "Fanning"
+kind = "trait"
+rarity = "rare"
+description = "Double action revolvers fire much faster, but less accurately."
+
+[[settings.cards]]
+id = "unnamed"
+name = "Unnamed"
+kind = "trait"
+rarity = "rare"
+description = "Every hit raises your crit chance; a miss resets it."
+
+[[settings.cards]]
+id = "smoke_bomb"
+name = "Smoke Bomb"
+kind = "burn_trait"
+rarity = "uncommon"
+description = "At the start of combat, everyone's accuracy drops for a few seconds. Used up."
+
+[[settings.cards]]
+id = "resilience"
+name = "Resilience"
+kind = "burn_trait"
+rarity = "epic"
+description = "An attack that would kill you leaves you at 1 health instead. Used up."
+
+# --- Packs ------------------------------------------------------------------------
+# amounts: how many cards (count = weight); rarities: how often each rarity drops.
+# Whitelist: `cards` (ids) and `kinds`; both empty means every card can drop.
+
+[[settings.packs]]
+id = "starter"
+name = "Starter Pack"
+amounts = { 1 = 69, 2 = 29, 3 = 2 }
+rarities = { common = 70, uncommon = 22, rare = 6, epic = 2 }
+
+[[settings.packs]]
+id = "armory"
+name = "Armory Pack"
+amounts = { 2 = 80, 3 = 20 }
+kinds = ["weapon"]
+rarities = { common = 60, uncommon = 28, rare = 9, epic = 3 }
+
+[[settings.packs]]
+id = "tricks"
+name = "Bag of Tricks"
+amounts = { 1 = 70, 2 = 30 }
+kinds = ["trait", "burn_trait"]
+rarities = { uncommon = 70, rare = 25, epic = 5 }
+
+# --- Actions ----------------------------------------------------------------------
+# open_pack: one trigger per pack; `args.pack` says which pack it opens.
+
+[actions.open_pack]
+triggers = [
+  { kind = "channel_points", title = "Open Starter Pack", cost = 300, prompt = "Open a pack of 1-3 random cards!", args = { pack = "starter" } },
+  { kind = "channel_points", title = "Open Armory Pack", cost = 1000, prompt = "Open a pack of 2-3 weapons!", args = { pack = "armory" } },
+  { kind = "channel_points", title = "Open Bag of Tricks", cost = 800, prompt = "Open a pack of traits!", args = { pack = "tricks" } },
+]
+
+[actions.show_collection]
+triggers = [{ kind = "chat_command", command = "cards" }]
+
+[actions.show_loadout]
+triggers = [{ kind = "chat_command", command = "loadout" }]
+
+[cues.pack_opened]
+template = "cues/pack_opened.html"  # relative to this feature's assets/ folder
+duration_ms = 6000  # replaced at runtime: page_ms × number of pages

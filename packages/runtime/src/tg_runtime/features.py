@@ -4,7 +4,7 @@ A feature package exposes one :class:`FeatureDefinition` and announces it throug
 ``tgame.features`` entry point group in its ``pyproject.toml``::
 
     [project.entry-points."tgame.features"]
-    looter = "tg_feature_looter:feature"
+    cards = "tg_feature_cards:feature"
 
 Every feature has one config file, ``config/features/<key>.toml``, layered on top of the
 ``defaults.toml`` shipped in the feature package. Its structure is the same for all features::
@@ -115,7 +115,7 @@ class LoadedFeature[S: BaseModel]:
         return self.definition.root / "assets"
 
     def qualify(self, name: str) -> str:
-        """``open_chest`` → ``looter.open_chest``."""
+        """``open_pack`` → ``cards.open_pack``."""
         return f"{self.key}.{name}"
 
     @property
@@ -166,6 +166,13 @@ class FeatureContext[S: BaseModel]:
             )
         self._handlers[self._feature.qualify(name)] = handler
 
+    def triggers(self, name: str) -> tuple[TriggerSpec, ...]:
+        """The configured triggers of action ``name``, e.g. to check their ``args`` in setup."""
+        action = self._feature.config.actions.get(name)
+        if action is None:
+            raise ConfigError(f"Feature {self.key!r} has no action {name!r} configured")
+        return action.triggers
+
     def open_storage(self, migrations: Sequence[str]) -> FeatureStorage:
         """This feature's own SQLite database, created and migrated on first use.
 
@@ -179,11 +186,19 @@ class FeatureContext[S: BaseModel]:
         self._storage = FeatureStorage(self._data_dir / f"{self.key}.sqlite3", migrations)
         return self._storage
 
-    async def play_cue(self, name: str, /, **data: JsonValue) -> None:
-        """Ask the overlay to play one of this feature's cues."""
+    async def play_cue(
+        self, name: str, /, *, duration_ms: int | None = None, **data: JsonValue
+    ) -> None:
+        """Ask the overlay to play one of this feature's cues.
+
+        ``duration_ms`` overrides the configured duration, for cues whose length depends on
+        their data (e.g. the number of cards shown).
+        """
         if name not in self._feature.config.cues:
             raise ConfigError(f"Feature {self.key!r} has no cue {name!r} configured")
-        await self._bus.publish(PlayCue(cue=self._feature.qualify(name), data=data))
+        await self._bus.publish(
+            PlayCue(cue=self._feature.qualify(name), data=data, duration_ms=duration_ms)
+        )
 
     async def publish(self, message: Message) -> None:
         await self._bus.publish(message)

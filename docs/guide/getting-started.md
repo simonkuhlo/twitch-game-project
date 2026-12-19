@@ -27,8 +27,8 @@ Expected output:
 
 ```
 Configuration OK
-Features: looter
-Actions:  looter.open_chest, looter.show_inventory
+Features: cards
+Actions:  cards.open_pack, cards.show_collection, cards.show_loadout
 Scenarios: lobby
 Services: game, overlay, obs
 ```
@@ -53,11 +53,11 @@ uv run tgame dev
 
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
-3. Type `open_chest Alice` and press Enter.
-4. A "Alice opened a chest!" cue appears at the bottom of the page for 5 seconds, showing a random item in its rarity's color.
-5. Type `show_inventory Alice`. The console prints the reply that would go to chat: `[chat] Alice's inventory: ...`. Inventories are kept in `data/looter.sqlite3` and survive restarts.
+3. Type `open_pack Alice pack=armory` and press Enter.
+4. An "Alice opened the Armory Pack!" cue appears at the bottom of the page for 6 seconds, revealing two or three random weapon cards, framed in their rarity's color.
+5. Type `show_collection Alice`. The console prints the reply that would go to chat: `[chat] Alice's cards: ...`. `show_loadout Alice` shows that the cards were equipped on Alice's character. Everything is kept in `data/cards.sqlite3` and survives restarts.
 
-Chests only open while a scenario that includes the looter is active. That's the point of scenarios.
+Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.
 
 Type `quit` or press Ctrl+C to stop. See [Command line](cli.md) for all commands. Meanwhile, the manager UI's *Events* tab shows each step as a message: `ActionTriggered`, `PlayCue`, `SendChatMessage`.
 
@@ -88,4 +88,4 @@ To create channel point rewards and react to redemptions and chat commands, regi
 
 - Change texts, costs and timings: [Configuration](configuration.md)
 - Change how cues look: [Overlay](overlay.md)
-- What the looter does: [looter feature](../../features/looter/README.md)
+- What the card game does: [cards feature](../../features/cards/README.md)
