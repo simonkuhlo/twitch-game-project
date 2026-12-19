@@ -291,7 +291,9 @@ async def test_websocket_sends_history_state_and_live_messages(server: str, mana
         assert manager.system is not None
         await manager.system.bus.publish(Demo(note="hi"))
         message = await receive(socket, "message")
-        assert (message["name"], message["data"]) == ("Demo", {"note": "hi"})
+        while message["name"] != "Demo":  # startup messages may still arrive live
+            message = await receive(socket, "message")
+        assert message["data"] == {"note": "hi"}
 
 
 async def test_websocket_from_another_site_is_refused(server: str):

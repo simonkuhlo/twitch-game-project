@@ -307,6 +307,25 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`).
 
+## Admin panel
+
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character, *Give a pack*, the whole catalog with owned counts, every character's loadout and the latest 50 duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
+
+API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
+
+| Route | Body | Answer / effect |
+|-------|------|-----------------|
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, then cards owned but no longer in the catalog with `known: false`), `characters` (slot groups and cleaned `loadout`), `active_character`, `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
+| `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
+| `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character |
+| `PUT /players/<id>/loadout/<character>` | `{"slots": {...}}` | Checked like the player page's; `422` with the problems |
+| `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels stay |
+| `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
+| `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
+
+Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`), `pages/admin.js` (the panel).
+
 ## Settings
 
 `[settings]` in `config/features/cards.toml`:
@@ -327,6 +346,7 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
+| `admin_title` | text | `"Cards"` | Heading of this feature's panel in the [admin area](#admin-panel) |
 
 A rarity, `[settings.rarities.<key>]`:
 

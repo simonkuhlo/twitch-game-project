@@ -48,6 +48,7 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 72 | The replay is **pure CSS** from precomputed steps (`at_ms` per health state and popup) | Overlay templates run no scripts; keeps the overlay generic and the template swappable |
 | 73 | *(generic)* **`ctx.spawn`**: background tasks for features, cancelled by the host on shutdown | Handlers are awaited in line, so the replay queue can't wait inside one |
 | 74 | Both fighters need **a weapon equipped**; only players who **played before** (opened a pack) can be named | A fight without weapons is always a draw; unknown logins can't be resolved to Twitch ids without the API |
+| 75 | The **admin area lives on the player page** (`/admin`), not in the manager: admins are the broadcaster (announced by the Twitch gateway as `BroadcasterIdentified`, remembered in `web.sqlite3`) and the logins in `admins` (`web.toml`); dev logins only by `dev-<name>`. Features contribute an admin router (guarded by the server), a panel module and a player finder via `ctx.admin`. Per-player duel stats are edited by deleting duels, not by offsets. The overlay stays its own service for now; moving it under `/overlay` is #80 (chosen by the user) | One login for players and admins, reachable on the LAN; the manager keeps no player data UI, so #76 is no longer needed for #62. Stats stay consistent with the duel history and the leaderboard |
 
 ## How it fits the current architecture
 
@@ -168,7 +169,7 @@ Small open questions:
 
 Candidates, to be cut down when we get there:
 
-- Admin actions in the manager: grant cards or packs, reset or inspect a player.
+- ~~Admin actions~~: done on the player page's admin area instead of the manager (#62, decision #75).
 - Balancing tool: simulate many duels between loadouts and show win rates.
 - Duel stats and history on the player page.
 - A comfortable catalog editor (the generated settings form gets unwieldy with many cards).

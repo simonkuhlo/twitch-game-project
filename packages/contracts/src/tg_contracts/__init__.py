@@ -3,6 +3,8 @@
 from tg_contracts.generic import (
     ActionTriggerBinding,
     ActionTriggered,
+    BroadcasterIdentified,
+    BroadcasterRequested,
     CompleteRedemption,
     ConnectionState,
     ConnectionStateChanged,
@@ -24,6 +26,8 @@ from tg_contracts.triggers import ChannelPointTrigger, ChatCommandTrigger, Trigg
 __all__ = [
     "ActionTriggerBinding",
     "ActionTriggered",
+    "BroadcasterIdentified",
+    "BroadcasterRequested",
     "ChannelPointTrigger",
     "ChatCommandTrigger",
     "Command",

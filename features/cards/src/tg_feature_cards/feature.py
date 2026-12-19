@@ -8,8 +8,9 @@ from typing import Literal
 
 from pydantic import Field, JsonValue
 
-from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
+from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
+from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
 from tg_feature_cards.domain.combat import CombatRules
@@ -59,6 +60,8 @@ class CardsSettings(Catalog):
     texts: ChatTexts = ChatTexts()
     page_title: str = Field(default="Your cards", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
+    admin_title: str = Field(default="Cards", min_length=1)
+    """Heading of this feature's panel on a player in the admin area."""
 
     def image_of(self, card: Card) -> str:
         return card.image or self.images.of(card.kind)
@@ -113,6 +116,16 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     storage = ctx.open_storage(store.MIGRATIONS)
     ctx.web(title=settings.page_title, router=player_router(settings, storage), pages="pages")
     rng = random.Random()
+
+    async def find_players(query: str, limit: int) -> list[Viewer]:
+        return await storage.run(partial(store.find_players, query=query, limit=limit))
+
+    ctx.admin(
+        title=settings.admin_title,
+        router=admin_router(settings, storage, rng),
+        panel="admin.js",
+        find_players=find_players,
+    )
 
     async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:
         if event.redemption_id is not None:

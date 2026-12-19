@@ -29,7 +29,7 @@ from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
 from tg_runtime.bus import EventBus, Handler, Subscription
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
-from tg_runtime.web import WebContribution
+from tg_runtime.web import AdminContribution, PlayerFinder, WebContribution
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,7 @@ class FeatureContext[S: BaseModel]:
         self._tasks: set[asyncio.Task[None]] = set()
         self._storage: FeatureStorage | None = None
         self._web: WebContribution | None = None
+        self._admin: AdminContribution | None = None
 
     @property
     def key(self) -> str:
@@ -161,6 +162,11 @@ class FeatureContext[S: BaseModel]:
     def web_contribution(self) -> WebContribution | None:
         """What this feature registered with :meth:`web`, for the web server."""
         return self._web
+
+    @property
+    def admin_contribution(self) -> AdminContribution | None:
+        """What this feature registered with :meth:`admin`, for the web server."""
+        return self._admin
 
     @property
     def handlers(self) -> Mapping[str, ActionHandler]:
@@ -218,6 +224,40 @@ class FeatureContext[S: BaseModel]:
             router=router,
             pages_dir=pages_dir,
             assets_dir=assets_dir,
+        )
+
+    def admin(
+        self,
+        *,
+        title: str,
+        router: APIRouter | None = None,
+        panel: str | None = None,
+        find_players: PlayerFinder | None = None,
+    ) -> None:
+        """Contribute to the player page's admin area (see :mod:`tg_runtime.web`).
+
+        ``router`` is served under ``/f/<feature>/api/admin/``, to admins only. ``panel`` is
+        a module in the folder given to :meth:`web` as ``pages`` (like ``"admin.js"``) that
+        exports ``PlayerPanel``; it is shown, under ``title``, for each player the admin
+        opens. ``find_players`` lets the admin search find this feature's players.
+        Call once in ``setup``, after :meth:`web` if there is a ``panel``.
+        """
+        if self._admin is not None:
+            raise RuntimeError(f"Feature {self.key!r} registered its admin part twice")
+        panel_url = None
+        if panel is not None:
+            pages_dir = self._web.pages_dir if self._web is not None else None
+            if pages_dir is None:
+                raise RuntimeError(f"Feature {self.key!r}: an admin panel needs ctx.web(pages=...)")
+            if not (pages_dir / panel).is_file():
+                raise ConfigError(f"Feature {self.key!r}: no admin panel {panel} in {pages_dir}")
+            panel_url = f"/f/{self.key}/{panel}"
+        self._admin = AdminContribution(
+            feature=self.key,
+            title=title,
+            router=router,
+            panel=panel_url,
+            find_players=find_players,
         )
 
     async def play_cue(

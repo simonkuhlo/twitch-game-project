@@ -18,6 +18,8 @@ from websockets.asyncio.server import ServerConnection, serve
 from tg_contracts import (
     ActionTriggerBinding,
     ActionTriggered,
+    BroadcasterIdentified,
+    BroadcasterRequested,
     ChannelPointTrigger,
     ChatCommandTrigger,
     CompleteRedemption,
@@ -374,6 +376,33 @@ async def test_requests_scenario_and_creates_its_rewards(tmp_path: Path):
         assert all(s["transport"]["session_id"] == "session-1" for s in api.subscriptions)
 
     assert api.enabled_titles() == [], "rewards are disabled when the gateway stops"
+
+
+async def test_announces_the_broadcaster_on_sign_in_and_on_request(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with eventsub_server() as eventsub:
+        bus = InMemoryBus()
+        announced: list[BroadcasterIdentified] = []
+
+        async def record(event: BroadcasterIdentified) -> None:
+            announced.append(event)
+
+        bus.subscribe(BroadcasterIdentified, record)
+        gateway = TwitchGateway(bus, settings(tmp_path, eventsub.url), transport=api.transport)
+        supervisor = Supervisor(bus)
+        supervisor.add(gateway)
+        await supervisor.start_all()
+        try:
+            async with asyncio.timeout(2):
+                await gateway.listening.wait()
+            await bus.publish(BroadcasterRequested())
+            await wait_for(lambda: len(announced) == 2)
+        finally:
+            await supervisor.stop_all()
+
+    assert {e.broadcaster.id for e in announced} == {BROADCASTER}
+    assert announced[0].broadcaster.login == "streamer"
 
 
 async def test_login_prompt_is_raised_and_cleared(tmp_path: Path):

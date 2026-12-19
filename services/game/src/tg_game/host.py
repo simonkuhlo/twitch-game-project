@@ -13,6 +13,8 @@ from typing import Any
 from tg_contracts import (
     ActionTriggerBinding,
     ActionTriggered,
+    BroadcasterIdentified,
+    BroadcasterRequested,
     CompleteRedemption,
     CurrentScenarioRequested,
     CurrentSceneRequested,
@@ -72,11 +74,15 @@ class GameHost:
             self._bus.subscribe(ActionTriggered, self._route),
             self._bus.subscribe(SceneChanged, self._on_scene_changed),
             self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
+            self._bus.subscribe(BroadcasterIdentified, self._on_broadcaster_identified),
         ]
         logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
         contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
+        admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
         web = (
-            self._web.serving(contributions) if self._web is not None else contextlib.nullcontext()
+            self._web.serving(contributions, admin)
+            if self._web is not None
+            else contextlib.nullcontext()
         )
         try:
             async with web:
@@ -100,6 +106,8 @@ class GameHost:
         await self._publish_scenario()
         # Ask whoever knows the scene (OBS gateway) to tell us, in case it started first.
         await self._bus.publish(CurrentSceneRequested())
+        if self._web is not None:  # the broadcaster is an admin of the player page
+            await self._bus.publish(BroadcasterRequested())
         await run_forever()
 
     def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
@@ -115,6 +123,10 @@ class GameHost:
             )
         self._handlers.update({k: h for k, h in context.handlers.items() if k in enabled})
         return context
+
+    async def _on_broadcaster_identified(self, event: BroadcasterIdentified) -> None:
+        if self._web is not None:
+            await self._web.set_broadcaster(event.broadcaster)
 
     # --- Scenarios ---------------------------------------------------------
 

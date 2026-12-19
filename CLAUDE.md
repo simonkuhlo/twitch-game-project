@@ -9,6 +9,7 @@ Learning project: a Twitch-driven stream game (Python 3.14, uv workspace). Desig
 - **Features are self-contained.** Everything belonging to a feature (actions, handlers, settings model, default config, cue templates, assets, its storage) lives in `features/<name>/`. Adding/removing a feature must not require edits outside that folder and `config/`. If a change seems to need one, extend the generic feature API in `tg_runtime`/`tg_contracts` instead.
 - **Infrastructure is feature-agnostic.** `packages/` and `services/` never import or name a specific feature.
 - **Dependency direction:** features → `tg_runtime`, `tg_contracts`. Services → `tg_runtime`, `tg_contracts`. Services never import each other or features; features never import each other or services (not even in tests). All communication goes through the bus. Only exception: `tg_manager` is the composition root and imports services (never features; those are discovered via entry points).
+- **The admin area stays complete.** Everything a feature stores about a player must be visible and editable in its admin panel (`ctx.admin`, player page `/admin`). Any change that adds player data or a new way to change it extends the feature's admin router, panel, tests and README in the same change. See `docs/dev/writing-features.md#admin-area`.
 - **Strict typing everywhere:** pyright strict must pass; prefer Pydantic models, `Protocol`s and PEP 695 generics over untyped dicts. Messages are frozen Pydantic models (`Event` = past tense, `Command` = imperative, one handler).
 
 ## Working conventions

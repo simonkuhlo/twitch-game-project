@@ -15,7 +15,7 @@ Configuration is read **when the system starts**. After editing, press **Restart
 | [`config/obs.toml`](#obstoml) | Connection to OBS |
 | [`config/twitch.toml`](#twitchtoml) | Connection to Twitch |
 | [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
-| [`config/web.toml`](#webtoml) | The player page: address, how viewers log in |
+| [`config/web.toml`](#webtoml) | The player page: address, how viewers log in, who is an admin |
 | [`config/manager.toml`](#managertoml) | The manager UI's address, and whether services start automatically |
 | [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
 
@@ -221,6 +221,7 @@ dev_login = false
 | `redirect_url` | text | `"http://localhost:8092/login/callback"` | For `login = "redirect"`: where Twitch sends viewers back. Must be registered in your Twitch application exactly like this. Change the port here if you change `port` |
 | `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page |
 | `session_days` | number ≥ 1 | `30` | How long a login lasts |
+| `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
 
 ## `manager.toml`
 
