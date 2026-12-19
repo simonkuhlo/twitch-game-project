@@ -13,6 +13,7 @@ from tg_feature_cards import store
 from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
 from tg_feature_cards.domain.combat import CombatRules
+from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.player_api import player_router
 from tg_runtime import ConfigError, FeatureContext, log_fields
 
@@ -35,6 +36,8 @@ class DefaultImages(StrictModel):
     trait: str = "images/trait.svg"
     burn_trait: str = "images/burn_trait.svg"
     pack: str = "images/pack.svg"
+    character: str = "images/character.svg"
+    """For characters without their own ``image``, in the duel replay."""
 
     def of(self, kind: CardKind) -> str:
         match kind:
@@ -50,6 +53,7 @@ class CardsSettings(Catalog):
     auto_equip: bool = True
     """Put newly pulled cards into free matching slots of the player's active character."""
     combat: CombatRules = CombatRules()
+    duels: DuelSettings = DuelSettings()
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
@@ -168,3 +172,4 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     ctx.action("open_pack", open_pack)
     ctx.action("show_collection", show_collection)
     ctx.action("show_loadout", show_loadout)
+    setup_duels(ctx, settings, settings.combat, settings.duels, settings.images.character, storage)

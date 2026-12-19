@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A cowboy silhouette: default image for characters in the duel replay. -->
+  <path d="M14 22c4-2 8-3 18-3s14 1 18 3c-2 2-6 3-18 3s-16-1-18-3z" fill="#7a4a22" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M22 20c0-7 4-12 10-12s10 5 10 12" fill="#8a5a2b" stroke="#2b2f3a" stroke-width="2"/>
+  <circle cx="32" cy="31" r="7" fill="#e0b48a" stroke="#2b2f3a" stroke-width="2"/>
+  <path d="M16 60c0-12 7-20 16-20s16 8 16 20z" fill="#4a5a78" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M26 41l6 8 6-8" fill="#c8402f" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+</svg>

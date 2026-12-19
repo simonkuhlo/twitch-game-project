@@ -24,7 +24,16 @@ def test_builds_from_config_with_discovered_features(tmp_path: Path):
     system = build_system(write_config(tmp_path / "config", '"cards"'), environ={})
 
     assert [f.key for f in system.features] == ["cards"]
-    assert system.actions == ["cards.open_pack", "cards.show_collection", "cards.show_loadout"]
+    assert system.actions == [
+        "cards.open_pack",
+        "cards.show_collection",
+        "cards.show_loadout",
+        "cards.duel",
+        "cards.accept_duel",
+        "cards.decline_duel",
+        "cards.duel_stats",
+        "cards.duel_leaderboard",
+    ]
     assert system.supervisor.names == ["game", "overlay"]
     assert system.scenarios.names == ["all"]
 
@@ -58,6 +67,11 @@ def test_shipped_config_is_valid():
         "cards.open_pack",
         "cards.show_collection",
         "cards.show_loadout",
+        "cards.duel",
+        "cards.accept_duel",
+        "cards.decline_duel",
+        "cards.duel_stats",
+        "cards.duel_leaderboard",
     ]
 
 

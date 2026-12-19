@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. A [combat engine](#combat) simulates fights between loadouts; duels on stream come in M10, until then fights run with the [`tgame-duel`](#dev-command-tgame-duel) dev command. The design is in [docs/game-plan.md](../../docs/game-plan.md).
+The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. The design is in [docs/game-plan.md](../../docs/game-plan.md).
 
 | | |
 |---|---|
@@ -16,6 +16,7 @@ The card game. Viewers open **packs** with channel points, collect **cards** and
 - **Character**: an archetype with base stats and **slot groups** (e.g. 3 weapon slots). Every player has one active character, the `default_character` until they choose another one on the player page.
 - **Inventory**: per player, a count per card.
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
+- **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
 - **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
 
 ## Actions
@@ -66,6 +67,44 @@ Alice plays Gunslinger: Weapons: Hunting Rifle, Rusty Revolver | Traits: Quick H
 
 Default trigger: chat command **`!loadout`**. Dev console: `show_loadout Alice`.
 
+### `cards.duel`
+
+`!duel @name` challenges a viewer; `!duel` alone is an **open challenge** anyone can accept. See [Duels](#duels). Refused (with a chat reply) if the viewer is still in their `cooldown`, names themselves or someone who has never played, or has no weapon equipped. A new challenge replaces the viewer's pending one.
+
+Default trigger: chat command **`!duel`**. Dev console: `duel Alice @bob`, `duel Alice`.
+
+### `cards.accept_duel`
+
+Accepts the oldest challenge addressed to the viewer, or else the oldest open challenge (not their own). The fight is simulated and stored at once, burn traits are used up, and the replay is queued for the overlay. Refused if there's no challenge for the viewer, if one of the two has no weapon equipped, or if the arena is full (`max_waiting` replays already wait); in that case the challenge stays and can be accepted again.
+
+Default trigger: chat command **`!accept`**. Dev console: `accept_duel Bob`.
+
+### `cards.decline_duel`
+
+Declines the oldest challenge addressed to the viewer. Open challenges can't be declined; they expire.
+
+Default trigger: chat command **`!decline`**.
+
+### `cards.duel_stats`
+
+Replies with the viewer's wins, losses and draws, or another viewer's with `!duelstats @name`:
+
+```
+Alice: 3 wins, 1 losses, 0 draws.
+```
+
+Default trigger: chat command **`!duelstats`**.
+
+### `cards.duel_leaderboard`
+
+Replies with the `leaderboard_size` players with the most wins (then fewest losses):
+
+```
+🏆 Top duelists: 1. Alice (3W/1L), 2. Bob (1W/3L)
+```
+
+Default trigger: chat command **`!leaderboard`**.
+
 ## Pack rolls
 
 A pack first rolls **how many cards** (`amounts`, a weight per count). Then each card is rolled in two steps:
@@ -87,9 +126,19 @@ With `auto_equip = true`, each new card goes into the **first** slot group (in t
 
 Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
 
+## Duels
+
+1. **Challenge.** `!duel @bob` challenges Bob, `!duel` challenges anyone. The challenger needs a weapon equipped. A challenge waits `challenge_timeout` seconds; it then expires without a message. Between two challenges, a viewer waits `cooldown` seconds.
+2. **Answer.** Bob types `!accept` or `!decline`; an open challenge is accepted by whoever types `!accept` first. Pending challenges live in memory: a restart forgets them.
+3. **Fight.** On accept, both players' **active characters** with their current loadouts fight (the challenger is side 0). The fight is [simulated](#combat) right away; its result is stored and used-up burn traits are removed from the inventory (and from loadouts holding more copies than are left), in one transaction.
+4. **Replay.** The [`cards.duel`](#cardsduel) cue replays the fight in the overlay. Replays play **one after another**: at most `max_waiting` wait while one plays; accepting more is refused ("the arena is full"). Chat gets `starting` when a replay begins and the result (`won` or `draw`) when it ends, so chat doesn't spoil the fight. `!duelstats` already counts a duel whose replay is still waiting.
+5. **Glory only.** Duels change no cards except used-up burn traits; they count wins, losses and draws.
+
+**Replay speed** is set in `[settings.duels.replay]`: `speed = 1` replays in real combat time (the default), `speed = 2` twice as fast. With `max_seconds` set, longer fights are sped up so the fight part takes at most that long.
+
 ## Combat
 
-Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay will replay in M10. The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings).
+Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings).
 
 ### How a fight runs
 
@@ -174,7 +223,7 @@ Effects, told apart by `type`:
 | `"reset"` | `stack`, `target` (default `"self"`) | Removes all stacks with that name |
 | `"set_health"` | `health` (> 0) | Sets the owner's health, at most their max health. On `lethal_damage` it saves them |
 
-**Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (from M10 on, one copy is then removed from the inventory). Each equipped copy fires on its own.
+**Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels), one copy each is then removed from the inventory). Each equipped copy fires on its own.
 
 Cards are checked at startup: an unknown trigger, stat, effect type, weapon type or action type fails with a message naming the card.
 
@@ -273,8 +322,9 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 | `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
 | `auto_equip` | boolean | `true` | Put new cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `combat` | table | see below | Rules for every fight |
+| `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |
-| `images` | table | see below | Default images for cards and packs without their own |
+| `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
 
@@ -323,6 +373,7 @@ A character, `[[settings.characters]]`:
 | `name` | text | Shown to viewers |
 | `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
 | `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
+| `image` | path, or omit | Duel replay image, relative to the assets folder. Default: `images.character` |
 
 A slot group, an entry of `slots`: `id` (stable key), `name` (shown to viewers), `amount` (capacity, ≥ 1) and `kinds` (list of card kinds it accepts; empty or omitted: any kind).
 
@@ -345,6 +396,53 @@ A pack, `[[settings.packs]]`:
 | `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
 | `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
+`[settings.duels]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `challenge_timeout` | `60` | Seconds a challenge waits for `!accept` (at least 5) |
+| `cooldown` | `60` | Seconds a viewer waits between two challenges |
+| `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
+| `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
+| `replay` | see below | Replay speed and timing |
+| `texts` | see below | Chat texts of duels |
+
+`[settings.duels.replay]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `speed` | `1.0` | Combat seconds per real second: `1` = real time, `2` = twice as fast |
+| `max_seconds` | not set | If set, longer fights are sped up so the fight part of the replay takes at most this many seconds |
+| `intro_ms` | `1500` | Shown before the fight (names, loadouts) |
+| `outro_ms` | `4000` | Shown after the fight (the winner) |
+| `texts` | see below | Texts in the overlay |
+
+`[settings.duels.replay.texts]`: `miss` (`"MISS"`), `hit` (`"-{damage}"`), `crit` (`"CRIT -{damage}"`), `reloading` (`"Reloading"`), `knocked_out` (`"K.O."`), `saved` (`"{health} HP!"`, when a trait sets health), `win` (`"{winner} wins!"`), `draw` (`"Draw!"`).
+
+`[settings.duels.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
+
+| Key | Placeholders | When |
+|-----|--------------|------|
+| `challenge` | `{challenger}`, `{target}`, `{timeout}` | A named challenge |
+| `open_challenge` | `{challenger}`, `{timeout}` | An open challenge |
+| `unknown_player` | `{viewer}`, `{target}` | The named viewer never played |
+| `self_challenge` | `{viewer}` | A viewer named themselves |
+| `no_weapon` | `{viewer}`, `{player}` (who lacks the weapon) | Challenger or accepter has no weapon equipped |
+| `cooldown` | `{viewer}`, `{seconds}` | Still in the cooldown |
+| `nothing_to_accept` | `{viewer}` | `!accept` / `!decline` without a challenge |
+| `declined` | `{challenger}`, `{target}` | A challenge was declined |
+| `busy` | `{viewer}` | The arena is full (`max_waiting`) |
+| `starting` | `{a}`, `{b}` | A replay starts in the overlay |
+| `won` | `{winner}`, `{loser}`, `{burned}` | The replay ended with a winner |
+| `draw` | `{a}`, `{b}`, `{burned}` | The replay ended in a draw |
+| `burned` | `{player}`, `{cards}` | Appended as `{burned}` per player who used up burn traits |
+| `stats` | `{player}`, `{wins}`, `{losses}`, `{draws}` | `!duelstats` |
+| `leaderboard` | `{entries}` | `!leaderboard` |
+| `leaderboard_entry` | `{rank}`, `{player}`, `{wins}`, `{losses}`, `{draws}` | One entry of it |
+| `leaderboard_empty` | | No duels yet |
+
+The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelTexts`).
+
 `[settings.reveal]`:
 
 | Key | Default | Meaning |
@@ -352,7 +450,7 @@ A pack, `[[settings.packs]]`:
 | `cards_per_page` | `6` | Cards shown at once. Packs with more cards show them in pages, one after another |
 | `page_ms` | `6000` | How long each page is shown, in milliseconds. The cue lasts `page_ms` × number of pages |
 
-`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`) and `pack` (`"images/pack.svg"`).
+`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `pack` (`"images/pack.svg"`) and `character` (`"images/character.svg"`, for the duel replay).
 
 `[settings.texts]`. `{placeholders}` are filled in; an unknown placeholder fails at startup.
 
@@ -395,6 +493,26 @@ Template data:
 
 To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
+### `cards.duel`
+
+Replays a duel: both fighters with name, character, image, health bar and equipped cards; over each fighter, popups for misses, damage, crits, traits, reloads and the knock-out; at the end the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
+
+| Config (`[cues.duel]`) | Default |
+|------------------------|---------|
+| `template` | `"cues/duel.html"` |
+| `duration_ms` | `30000`, but replaced when the cue is played: `intro_ms` + the fight at replay speed + `outro_ms` |
+
+Template data:
+
+| Placeholder | Value |
+|-------------|-------|
+| `{{ intro_ms }}`, `{{ combat_ms }}`, `{{ end_ms }}`, `{{ outro_ms }}` | Timing: the fight runs from `intro_ms` to `end_ms` |
+| `{{ result }}` | `replay.texts.win` or `draw` |
+| `{{#each fighters}}` | Side 0 first. Per fighter: `{{ name }}`, `{{ side }}`, `{{ character }}` (its name), `{{ image }}`, `{{ max_health }}`, `{{ won }}` (`true`/`false`), `{{#each weapons}}` and `{{#each traits}}` (card names as `{{ $item }}`), `{{#each health}}` (`{{ at_ms }}`, `{{ pct }}`, `{{ value }}`: the health after each change) and `{{#each popups}}` (`{{ at_ms }}`, `{{ text }}`, `{{ kind }}`: `miss`, `hit`, `crit`, `trait`, `burn`, `debuff`, `reload`, `ko` or `saved`; `{{ lane }}`: 0, or more for popups at the same moment) |
+| `{{ $assets }}` | Asset folder URL |
+
+Customize it like the other cue: copy [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html) to `assets/cards/cues/duel.html`; character images go to `assets/cards/images/`.
+
 ## Data
 
 `data/cards.sqlite3` (the folder is `storage.data_dir` in [`app.toml`](../../docs/guide/configuration.md#apptoml)). Tables:
@@ -404,6 +522,7 @@ To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/asse
 | `players` | Twitch user id, login, display name, active character (empty: `default_character`) |
 | `inventory` | player id, card `id`, count |
 | `loadouts` | player id, character `id`, slot group `id`, position, card `id` |
+| `duels` | time (UTC), the engine's random seed, both player ids and character ids, winner's player id (empty: a draw), duration in combat seconds |
 
 Delete the file to reset all players. Stop the system first.
 

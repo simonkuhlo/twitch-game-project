@@ -8,11 +8,13 @@ tgame dev     like run, plus a console for triggering actions by hand
 import argparse
 import asyncio
 import contextlib
+import io
 import logging
 import re
 import sys
 import threading
 from pathlib import Path
+from typing import TextIO
 
 from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage, Viewer
 from tg_manager import logs
@@ -43,6 +45,7 @@ def main() -> None:
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
     args = parser.parse_args()
 
+    safe_console(sys.stdout, sys.stderr)
     logs.setup_console(verbose=args.verbose)
     try:
         if args.command == "check":
@@ -98,6 +101,14 @@ async def _serve(manager: Manager, *, dev_console: bool) -> None:
                 await manager.stop_system()
     finally:
         logging.getLogger().removeHandler(ui_log)
+
+
+def safe_console(*streams: TextIO) -> None:
+    """Never crash on characters the console can't show (e.g. emoji in chat texts or viewer
+    names on a Windows code page, or when piped): print them as escapes instead."""
+    for stream in streams:
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
 
 
 async def _dev_console(manager: Manager) -> None:
