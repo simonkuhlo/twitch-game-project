@@ -1,0 +1,151 @@
+# Game plan: cards, packs, characters, duels
+
+Status: draft, 2026-12-19. Source: the Anytype pages *Tgame core gameplay features* and *Tgame traits* (space *General GameDev*). This page is the implementation roadmap for them; it settles the questions that shape the architecture and lists the smaller open questions per milestone. Like [mvp-plan.md](mvp-plan.md), it holds plans and decisions, not status (that is on GitHub).
+
+## Goal
+
+Viewers collect **cards** by opening **packs** with channel points, build a **loadout** for their **character** in a player web page, and fight other viewers in **duels** that the overlay shows on stream. The existing looter (chests → items) is replaced by pack opening.
+
+Out of scope for this roadmap: the co-op boss fight, mid-fight viewer interventions, player control over combat action order, more combat actions than *Use weapon*, making the player page reachable from the internet, a Twitch Extension.
+
+## Decisions
+
+Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
+
+| # | Decision | Why |
+|---|----------|-----|
+| 41 | The whole card game is **one feature** (working name `cards`) that replaces `looter`. Inside, it is layered: a pure `domain` package (models, pack roller, combat engine: no IO, no bus, no asyncio), `store` (SQLite), `actions` (Twitch-facing handlers), `web` (player page API) | Cards, packs, inventory, characters and combat can't be removed independently, so they are one unit by the "features are self-contained" rule. No changes to the import rules or the one-database-per-feature decision (#28). The pure core keeps the logic testable and could become its own library if a second, independently removable mode (boss fight) ever needs it |
+| 42 | The first combat mode is a **PvP duel** (1v1). Duels give **glory and stats only** (win/loss counters, leaderboard); no cards change hands | Needs no enemy content and has a clear outcome; small screen footprint. Rewards can be added through config later |
+| 43 | Combat is **simulated instantly** as a discrete-event simulation on a virtual clock, with a seeded RNG, and returns a **timeline** of events (shot, hit, miss, crit, reload, trait fired, card burned, death). The overlay **replays** the timeline in real time | Deterministic and fully unit-testable; fits the existing one-shot `PlayCue` model; the same engine doubles as a balancing tool (simulate thousands of duels). A real-time driver around the same engine can come with the boss fight |
+| 44 | **Traits are composed from building blocks in config.** Code provides a typed vocabulary of triggers (combat start, before/after own attack, on hit, on miss, on crit, on taking damage, on lethal damage, ...), filters (weapon type, action type, ...) and effects (stat modifier add/multiply, stacking modifier, reset, set health, ...); each trait card combines them with values in TOML. New *kinds* of behaviour need code, new cards don't | Configuration over code without an untyped scripting language; every block is a Pydantic model (tagged union), so cards validate at startup and the manager can show a form for them |
+| 45 | Effect **durations are seconds of combat time** | Matches the timer-driven engine; "3 rounds" in the trait notes becomes e.g. `duration = 6.0` |
+| 46 | **Burn traits are permanently consumed**: when one fires in a duel, one copy is removed from the owner's inventory after the fight (and unequipped if none are left) | Makes burn traits consumables that keep pack opening relevant |
+| 47 | Card ownership is stored as **counts per card id**, not as unique card instances | Cards have no per-copy state outside combat (runtime state like loaded ammo exists only inside the simulation), and consumption is a decrement |
+| 48 | Characters are **archetypes in config** (base stats + slot groups). A player has **one inventory**, one **active character** (the configured default for new players), and a **loadout per player + character**, so switching characters keeps each setup | Keeps the data model small while allowing several characters |
+| 49 | A **player web page** for inventory, character choice and loadout is built early, **reachable on localhost/LAN only** for now, with **Twitch login** for viewers | Chat commands are too clumsy for equipping cards. Exposing the page publicly (tunnel, hosting) is a separate later decision |
+
+## How it fits the current architecture
+
+- **Feature `cards`** owns: settings (card catalog, packs, characters, rarities, duel rules, texts), actions (open pack, duel, stats), cues (pack opened, duel), its SQLite file (players, inventory counts, active character, loadouts, duel results) and its web page.
+- **Infrastructure stays feature-agnostic.** The milestones below need a few **generic extensions** to `tg_runtime` / `tg_contracts` / services, listed per milestone and marked *(generic)*.
+- **Configuration:** the card catalog, packs and characters are settings of the `cards` feature, validated by Pydantic. Card types are a tagged union (`kind = "weapon" | "trait" | "burn_trait"`).
+
+```
+features/cards/src/tg_feature_cards/
+  domain/        pure: models, rarities, pack roller, stats & modifiers, traits, combat engine, timeline
+  store.py       SQLite: players, inventory, loadouts, duel results (migrations)
+  actions.py     Twitch handlers: open pack, duel, stats
+  web.py         player page API (M8)
+  feature.py     settings model + setup()
+  assets/        cue templates (pack opening, duel replay), card images, player page
+```
+
+## Milestones
+
+Continuing the MVP numbering. Each milestone is a [GitHub milestone](https://github.com/simonkuhlo/twitch-game-project/milestones) with one issue per work piece below (#43–#65); the issues carry the small open questions. M8 (player page) and M9 (combat engine) don't depend on each other and could be built in either order.
+
+| # | Milestone | Done when |
+|---|-----------|-----------|
+| 7 | **Cards and packs** (replaces looter) | Redeeming a pack's channel point reward pulls cards by the pack's rules, stores them, and the overlay shows them; looter is gone |
+| 8 | **Player web page** (localhost/LAN) | A viewer logs in with Twitch on the local page, sees their inventory, picks a character and equips cards, with slot rules enforced |
+| 9 | **Combat engine** (pure) | Two loadouts can be simulated into a timeline; all example traits from the design doc are expressible in config and covered by tests; a dev command simulates duels |
+| 10 | **Duels on stream** | Two viewers duel via chat, the overlay replays the fight, burned cards are consumed, stats and leaderboard work |
+| 11 | **Polish, admin and balancing** | The streamer can manage players and the catalog comfortably and check balance with simulated win rates |
+
+### M7: Cards and packs
+
+Work pieces:
+
+- `cards` feature skeleton; remove the `looter` feature (package, config, docs, import-linter entries).
+- Domain models: card base (`id`, `name`, `kind`, `size`, `rarity`, image), weapon card attributes (weapon type, action type, damage, accuracy, cycle time, reload time, max loaded ammo, crit multiplier), trait and burn trait cards (trait definitions are only stored here; their behaviour comes in M9).
+- Rarities configurable like the looter's (key, name, color), not a fixed enum in code.
+- Characters: base stats (max health, accuracy, crit chance, action rate), slot groups (amount, name, whitelist by card kind or none), default character.
+- Packs: card amount as a weighted pool, whitelist (card ids and/or card kinds; empty = all), rarity pool with weights. Validation at startup: every pack can actually produce a card for each rarity with weight > 0.
+- Pack roller (pure, seeded) and storage (players, inventory counts).
+- Open-pack action, overlay cue showing all pulled cards, chat command for the own collection.
+
+Small open questions:
+
+- **One reward per pack.** Actions are declared in code with fixed names, but packs are configured by the streamer, and each pack needs its own reward. Recommended: a *(generic)* `args` table on triggers that is passed through in `ActionTriggered`, so one `open_pack` action has one trigger per pack (`{ kind = "channel_points", title = "Open starter pack", args = { pack = "starter" } }`). Alternative: features may register actions dynamically from their settings.
+- How does a pack roll combine amount, whitelist and rarity: roll rarity per card, then a card of that rarity within the whitelist (the looter's two-step roll)? What if a rolled rarity has no card in the whitelist: reroll, or forbid by validation?
+- Should duplicates be capped (max copies per card)?
+- Overlay: one cue for the whole pack (cards revealed one after another) or one cue per card?
+- Until M8 exists, are new cards auto-equipped into free slots? (Cheap, and makes the M10 demo work without the page.)
+- Existing looter inventories are not migrated (assumption: test data only).
+- Feature key / name: `cards`, `tgame`, `arena`, ...?
+- Large catalogs in one `config/features/cards.toml`: fine at first; splitting a feature's config into several files would be a *(generic)* config loader extension.
+
+### M8: Player web page (localhost/LAN)
+
+Work pieces:
+
+- *(generic)* A way for features to contribute HTTP routes and static pages that infrastructure serves without knowing the feature. Recommended: `FeatureContext` gets a method to register an API router and a page folder, and a web server mounts them under `/f/<feature>/`. Which service hosts it is an open question (see below).
+- *(generic)* Viewer login with Twitch OAuth (the viewer's Twitch user id must match `Viewer.id` from EventSub) and a session cookie; a dev login (pick a viewer) for testing.
+- Feature API: inventory, characters, active character, loadout read/write with slot validation (size, whitelist, card counts).
+- Player page: inventory, character choice, loadout editor.
+
+Small open questions:
+
+- Which server hosts the player page: the game host (it already runs the features, so feature routes can call feature code directly), the overlay service, or a new web service? Issue #42 suggests one game web server that also serves the overlay under `/overlay`.
+- Twitch OAuth flow for viewers: authorization code (needs the client secret on the streamer's machine) or implicit flow (public client, no secret)? Which redirect URL works for localhost *and* LAN clients?
+- Slot rules: does `size` take several slots within one slot group, or count against a group capacity? What happens to a loadout when the streamer changes a character's slots in config?
+- Frontend technology: plain HTML/JS like the overlay and manager (decision #8), or a framework now that a real UI is needed?
+- Security: the page changes player data, so it needs the same protections as the manager UI (#34), plus binding to a LAN address.
+
+### M9: Combat engine (pure)
+
+Work pieces:
+
+- Stats and modifiers: base values plus modifiers (add, multiply), with a defined order of application and an optional duration in seconds. Applies to character stats (accuracy, crit chance, action rate, health) and weapon stats (damage, accuracy, cycle/reload time, crit multiplier).
+- Weapon state machine (ready → cycling / reloading → ready) on the virtual clock; ammo (`max loaded ammo = 0` means infinite).
+- Character loop: wait for the action rate, pick the first available action (*Use weapon*: first ready weapon in slot order), else *do nothing*.
+- Use weapon: the steps from the design doc (ammo check, ammo, hit roll, base damage, crit roll, apply damage, cycle/reload).
+- Trait building blocks (#44) with triggers, filters, effects; burn traits fire once and are reported as consumed.
+- Timeline output: typed events with timestamps; the result (winner, burned cards per side).
+- Seeded RNG; a dev command that simulates a duel between two configured loadouts and prints the timeline.
+- Tests: every step of *Use weapon*, the weapon states, and each example trait (Fanning, Quick hand, Unnamed, Scoped Weapon, Smoke bomb, Resilience).
+
+Small open questions:
+
+- How are accuracy values combined (character accuracy × weapon accuracy, or additive)? Same for crit chance.
+- What ends a fight that nobody can win (both out of weapons, no damage)? Time limit and a draw rule.
+- Does a weapon need a *target* concept now (1v1: the opponent), or should the engine already support sides with several characters (for the boss fight)? Recommended: sides of N characters, simplest targeting (first living enemy).
+- What happens at fight start: do all characters act at t=0, or after their first action-rate wait? Is there a start offset to avoid both always acting at the same moment?
+- Event ordering for simultaneous events (same timestamp): deterministic tie-break rule.
+- Exact vocabulary of triggers, filters and effects needed for the six example traits; "all players" in Smoke bomb: enemies only, or everyone?
+- Do weapons start loaded?
+
+### M10: Duels on stream
+
+Work pieces:
+
+- Matchmaking via chat: challenge a viewer (`!duel @name`) with accept, and/or a queue (`!duel` pairs the next two). Cooldowns and timeouts in config.
+- Run the simulation, store the result (win/loss counters, duel history), consume burned cards (#46) in one transaction.
+- Overlay duel cue that replays the timeline: characters, health bars, shots, misses, crits, trait activations.
+- *(generic)* `PlayCue` with a duration chosen at runtime (a duel lasts as long as its timeline), since cue durations are fixed in config today.
+- Chat result message, `!duelstats` / leaderboard.
+- Scenario config: which scene enables duels.
+
+Small open questions:
+
+- Challenge + accept, open queue, or both? What if a challenged viewer has no character or no weapon equipped?
+- Are duels triggered by chat command (free) or channel points (cost)?
+- Several duels requested at once: queue them for the overlay, or refuse while one is playing?
+- Replay speed: real combat time, or sped up / capped to a maximum length on stream?
+- How is the overlay replay visualized (sprites per character archetype, card images, plain bars and text)? Which assets are needed?
+
+### M11: Polish, admin and balancing
+
+Candidates, to be cut down when we get there:
+
+- Admin actions in the manager: grant cards or packs, reset or inspect a player.
+- Balancing tool: simulate many duels between loadouts and show win rates.
+- Duel stats and history on the player page.
+- A comfortable catalog editor (the generated settings form gets unwieldy with many cards).
+
+## Later (not on this roadmap)
+
+- Co-op boss fight with a real-time driver around the engine and viewer interventions via channel points.
+- More combat actions (Heal) and player-controlled action order.
+- Making the player page public (tunnel or hosting) or a Twitch Extension.
+- Duel rewards (packs) with anti-farming rules.
