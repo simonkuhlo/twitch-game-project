@@ -7,10 +7,15 @@
   <link rel="stylesheet" href="/static/manager.css">
   <script src="/static/form.js" defer></script>
   <script src="/static/manager.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
 </head>
 <body>
   <header>
     <h1>tgame manager</h1>
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/settings">Settings</a>
+    </nav>
     <span id="system-status" class="pill">…</span>
     <div class="buttons">
       <button id="system-start">Start</button>
@@ -39,7 +44,6 @@
       <nav class="tabs">
         <button data-tab="events" class="active">Events</button>
         <button data-tab="log">Log</button>
-        <button data-tab="settings">Settings</button>
       </nav>
 
       <div id="tab-events" class="tab">
@@ -62,13 +66,6 @@
           <button id="log-clear">Clear</button>
         </div>
         <ol id="log" class="entries"></ol>
-      </div>
-
-      <div id="tab-settings" class="tab settings" hidden>
-        <ul id="sections"></ul>
-        <div id="section">
-          <p class="muted">Choose a section.</p>
-        </div>
       </div>
     </section>
   </main>
