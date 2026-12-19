@@ -36,6 +36,7 @@ color = "#FFA43D"
 id = "rusty_dagger"
 name = "Rusty Dagger"
 rarity = "common"
+image = "dagger.png"
 
 [[settings.items]]
 id = "wooden_shield"
@@ -81,9 +82,6 @@ rarity = "epic"
 id = "crown_of_ages"
 name = "Crown of Ages"
 rarity = "legendary"
-
-# --- Actions ----------------------------------------------------------------------
-
 [actions.open_chest]
 triggers = [
   { kind = "channel_points", title = "Open chest", cost = 500, prompt = "Open a chest and find a random item!" },
