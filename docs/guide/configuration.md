@@ -15,6 +15,7 @@ Configuration is read **when the system starts**. After editing, press **Restart
 | [`config/obs.toml`](#obstoml) | Connection to OBS |
 | [`config/twitch.toml`](#twitchtoml) | Connection to Twitch |
 | [`config/overlay.toml`](#overlaytoml) | Overlay web server and asset override folder |
+| [`config/web.toml`](#webtoml) | The player page: address, how viewers log in |
 | [`config/manager.toml`](#managertoml) | The manager UI's address, and whether services start automatically |
 | [`config/features/<feature>.toml`](#feature-files) | One per feature: its settings, actions and cues |
 
@@ -198,6 +199,28 @@ assets_override_dir = "assets"
 | `host` | text | `"127.0.0.1"` | Network address the overlay server listens on. `127.0.0.1` means only this computer can reach it, which is what OBS on the same machine needs. Use `"0.0.0.0"` only if OBS runs on another computer |
 | `port` | number | `8090` | Port of the overlay page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
+
+## `web.toml`
+
+The [player page](player-page.md), where viewers log in with Twitch and use what features offer them (the cards feature: characters, loadouts, collection).
+
+```toml
+host = "127.0.0.1"
+port = 8092
+login = "device_code"
+redirect_url = "http://localhost:8092/login/callback"
+dev_login = false
+```
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `enabled` | `true`/`false` | `true` | Serve the player page |
+| `host` | text | `"127.0.0.1"` | Network address. `127.0.0.1`: this computer only. `"0.0.0.0"`: also phones and other computers in your network (LAN). The page is plain HTTP, so only open it to a network you trust; see [Player page → Security](player-page.md#security) |
+| `port` | number | `8092` | Port of the player page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
+| `login` | `"device_code"` or `"redirect"` | `"device_code"` | How viewers log in with Twitch; see [Player page → Logging in](player-page.md#logging-in). Both need `client_id` in [`twitch.toml`](#twitchtoml) |
+| `redirect_url` | text | `"http://localhost:8092/login/callback"` | For `login = "redirect"`: where Twitch sends viewers back. Must be registered in your Twitch application exactly like this. Change the port here if you change `port` |
+| `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page |
+| `session_days` | number ≥ 1 | `30` | How long a login lasts |
 
 ## `manager.toml`
 

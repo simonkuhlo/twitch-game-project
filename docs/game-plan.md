@@ -29,6 +29,11 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 53 | **Auto-equip** (setting, default on): new cards go into the first slot group with room that accepts their kind (chosen by the user) | Makes loadouts usable before the player page exists |
 | 54 | Cards, characters and packs are **lists with `id`s** in config; rarities stay a table | Lists replace the defaults as a whole, so shipped cards/packs can be removed (a table only merges, like the looter's items in #29) |
 | 55 | Pack reveal: **all cards at once in a grid**, split into **pages** shown one after another when a pack has more than `cards_per_page` (chosen by the user). Needs a cue duration per play (issue #60, **moved into M7**: `PlayCue.duration_ms`) and list rendering in templates (`{{#each}}...{{/each}}` in the overlay) | The grid gives a "pack" moment; pages keep large packs readable; both template extensions are generic |
+| 56 | The **game host serves the player page** (`config/web.toml`, port 8092) with its own FastAPI server; features contribute through `ctx.web(title, router, pages)`: the router under `/f/<feature>/api/`, pages under `/f/<feature>/`, assets under `/f/<feature>/assets/`. The logged-in viewer reaches routes as the `CurrentViewer` dependency from `tg_runtime` (chosen by the user) | Feature setup already runs in the game host, so routes call feature code directly; no registry hand-over between services or late route mounting. `tg_runtime` depends on FastAPI for the router type. The overlay can still move in later (#42) |
+| 57 | **Viewer login: device code flow by default, implicit (redirect) flow as a setting** (`login = "device_code" \| "redirect"`), plus an opt-in **dev login** for testing (chosen by the user). No scopes; the token is checked to belong to our client id, used once for the identity and revoked. Sessions: random cookie token, SHA-256 stored in `data/web.sqlite3` | Twitch allows plain-HTTP redirects only to `localhost`, so a redirect login can't return to a LAN address; the device code flow needs no redirect and no client secret (the app stays a public client). An empty scope list was checked against Twitch and is accepted |
+| 58 | Player page frontend: **Preact + htm, vendored** as one ES module (`htm@3.1.1` `preact/standalone.module.js`, checksum-verified), no build step (chosen by the user). The game host serves shared helpers (`/static/player.js`: `api()`, `<Page>`, logins) that feature pages import by URL | Components and hooks for a real UI without Node.js in the toolchain; extends decision #8 instead of replacing it |
+| 59 | Player page **bound to 127.0.0.1 by default**, LAN by `host = "0.0.0.0"` with a startup warning; same protections as the manager UI (#34): `X-Tgame` header on changes, Host check, plus an `HttpOnly`, `SameSite=Strict` session cookie (chosen by the user) | The page changes player data; plain HTTP is acceptable at home only |
+| 60 | Saving a loadout **replaces the character's whole loadout** and is validated on the server by `loadout_problems` (groups, kinds, capacity, owned copies per character); a broken loadout is refused with every reason, nothing is saved. Copies are counted **per character** | One simple write path; only the active character fights, so a copy may sit in several characters' loadouts |
 
 ## How it fits the current architecture
 
@@ -85,6 +90,8 @@ Small open questions:
 
 ### M8: Player web page (localhost/LAN)
 
+Done; decisions #56–#60.
+
 Work pieces:
 
 - *(generic)* A way for features to contribute HTTP routes and static pages that infrastructure serves without knowing the feature. Recommended: `FeatureContext` gets a method to register an API router and a page folder, and a web server mounts them under `/f/<feature>/`. Which service hosts it is an open question (see below).
@@ -94,11 +101,11 @@ Work pieces:
 
 Small open questions:
 
-- Which server hosts the player page: the game host (it already runs the features, so feature routes can call feature code directly), the overlay service, or a new web service? Issue #42 suggests one game web server that also serves the overlay under `/overlay`.
-- Twitch OAuth flow for viewers: authorization code (needs the client secret on the streamer's machine) or implicit flow (public client, no secret)? Which redirect URL works for localhost *and* LAN clients?
+- ~~Which server hosts the player page~~: the game host (#56).
+- ~~Twitch OAuth flow for viewers~~: device code by default, redirect as an option (#57).
 - ~~Slot rules~~: settled in M7 (#52): capacity per group, invalid entries ignored.
-- Frontend technology: plain HTML/JS like the overlay and manager (decision #8), or a framework now that a real UI is needed?
-- Security: the page changes player data, so it needs the same protections as the manager UI (#34), plus binding to a LAN address.
+- ~~Frontend technology~~: Preact + htm, vendored (#58).
+- ~~Security~~: #59.
 
 ### M9: Combat engine (pure)
 

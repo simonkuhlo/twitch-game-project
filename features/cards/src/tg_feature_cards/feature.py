@@ -12,6 +12,7 @@ from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
 from tg_feature_cards import store
 from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
+from tg_feature_cards.player_api import player_router
 from tg_runtime import ConfigError, FeatureContext, log_fields
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,8 @@ class CardsSettings(Catalog):
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
+    page_title: str = Field(default="Your cards", min_length=1)
+    """Name of this feature's part of the player page, in its navigation."""
 
     def image_of(self, card: Card) -> str:
         return card.image or self.images.of(card.kind)
@@ -102,6 +105,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     settings = ctx.settings
     _pack_triggers_are_valid(ctx)
     storage = ctx.open_storage(store.MIGRATIONS)
+    ctx.web(title=settings.page_title, router=player_router(settings, storage), pages="pages")
     rng = random.Random()
 
     async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:

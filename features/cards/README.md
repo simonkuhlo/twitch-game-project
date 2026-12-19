@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. Combat (duels) comes in later milestones; for now cards are collected, stored and equipped. The design is in [docs/game-plan.md](../../docs/game-plan.md).
+The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. Combat (duels) comes in later milestones; for now cards are collected, stored and equipped. The design is in [docs/game-plan.md](../../docs/game-plan.md).
 
 | | |
 |---|---|
@@ -13,7 +13,7 @@ The card game. Viewers open **packs** with channel points, collect **cards** and
 
 - **Card**: a collectible with a `kind`. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate. Each card has a **rarity** and a **size** (how much slot capacity it takes).
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. Every pack gets its own channel point reward.
-- **Character**: an archetype with base stats and **slot groups** (e.g. 3 weapon slots). Every player has one active character, the `default_character` until they choose another one (choosing comes with the player page, M8).
+- **Character**: an archetype with base stats and **slot groups** (e.g. 3 weapon slots). Every player has one active character, the `default_character` until they choose another one on the player page.
 - **Inventory**: per player, a count per card.
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
 
@@ -86,6 +86,22 @@ With `auto_equip = true`, each new card goes into the **first** slot group (in t
 
 Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
 
+## Player page
+
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: character choice, the active character's loadout editor and the collection. See the guide for what viewers see.
+
+Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: each slot group exists and accepts the kinds put into it, the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
+
+API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name and weapon stats), `owned` (card id → copies), `characters` (stats and slot groups), `active_character`, `loadouts` (character id → slot group id → card ids, as the current rules allow) |
+| `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character |
+| `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}`; `404` for an unknown character |
+
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`).
+
 ## Settings
 
 `[settings]` in `config/features/cards.toml`:
@@ -103,6 +119,7 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
+| `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
 
 A rarity, `[settings.rarities.<key>]`:
 

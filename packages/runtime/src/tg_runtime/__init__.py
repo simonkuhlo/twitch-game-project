@@ -32,6 +32,7 @@ from tg_runtime.reconnect import Backoff, ConnectionMonitor
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
 from tg_runtime.storage import FeatureStorage
+from tg_runtime.web import CurrentViewer, WebContribution, require_viewer, viewer_of
 
 __all__ = [
     "ActionConfig",
@@ -43,6 +44,7 @@ __all__ = [
     "ConsoleFormatter",
     "ContextFilter",
     "CueConfig",
+    "CurrentViewer",
     "DuplicateCommandHandlerError",
     "EventBus",
     "FeatureConfig",
@@ -58,11 +60,14 @@ __all__ = [
     "Subscription",
     "Supervisor",
     "UnknownServiceError",
+    "WebContribution",
     "bind_log_context",
     "discover_features",
     "load_features",
     "log_context",
     "log_fields",
     "record_fields",
+    "require_viewer",
     "run_forever",
+    "viewer_of",
 ]

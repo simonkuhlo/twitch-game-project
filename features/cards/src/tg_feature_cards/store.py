@@ -104,6 +104,28 @@ def append_to_loadout(
     )
 
 
+def set_active_character(db: sqlite3.Connection, player_id: str, character_id: str) -> None:
+    db.execute("UPDATE players SET character = ? WHERE id = ?", (character_id, player_id))
+
+
+def replace_loadout(
+    db: sqlite3.Connection, player_id: str, character_id: str, loadout: Loadout
+) -> None:
+    """Store ``loadout`` as the whole loadout of the player's ``character_id``."""
+    db.execute(
+        "DELETE FROM loadouts WHERE player_id = ? AND character = ?", (player_id, character_id)
+    )
+    db.executemany(
+        "INSERT INTO loadouts (player_id, character, slot, position, card_id)"
+        " VALUES (?, ?, ?, ?, ?)",
+        [
+            (player_id, character_id, slot, position, card_id)
+            for slot, card_ids in loadout.items()
+            for position, card_id in enumerate(card_ids)
+        ],
+    )
+
+
 def receive_cards(
     db: sqlite3.Connection,
     catalog: Catalog,

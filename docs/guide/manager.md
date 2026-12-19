@@ -57,7 +57,7 @@ The same log lines as in the terminal (from `INFO` up), filtered by level, with 
 
 ## Settings
 
-One page per configuration file: `app`, `scenarios`, `overlay`, `obs`, `twitch`, one per installed feature (`features/<key>`), and `manager`. The form is generated from the settings models in the code, so new features and new settings show up here without changes to the manager. The help texts below the keys come from the code as well.
+One page per configuration file: `app`, `scenarios`, `overlay`, `web` (*Player page*), `obs`, `twitch`, one per installed feature (`features/<key>`), and `manager`. The form is generated from the settings models in the code, so new features and new settings show up here without changes to the manager. The help texts below the keys come from the code as well.
 
 The form shows the **effective** values: defaults, the config file, the local file and environment variables combined, as the system would use them.
 

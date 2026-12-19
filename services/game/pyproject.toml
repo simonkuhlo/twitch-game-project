@@ -3,7 +3,13 @@ name = "tg-game"
 version = "0.1.0"
 description = "Game host: loads features and routes actions to them"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime"]
+dependencies = [
+    "tg-contracts",
+    "tg-runtime",
+    "fastapi>=0.120",
+    "httpx2>=2.18",
+    "uvicorn>=0.38",
+]
 
 [tool.uv.sources]
 tg-contracts = { workspace = true }

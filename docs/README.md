@@ -11,6 +11,7 @@ This folder documents **what the system does today**. Plans and decisions for th
 | [Command line](guide/cli.md) | `tgame check`, `run`, `dev` and the dev console |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
+| [Player page](guide/player-page.md) | The page where viewers log in with Twitch and manage their cards; login methods, security |
 | [OBS](guide/obs.md) | Connecting to OBS, mapping scenes to scenarios, troubleshooting |
 | [Twitch](guide/twitch.md) | Twitch app setup, login, how rewards are managed, testing with the Twitch CLI |
 
@@ -42,6 +43,7 @@ Each feature documents itself in its own folder:
 | Manager web UI: services, live event log, settings editor, single entry point | Implemented (M5) |
 | Reconnects with backoff, connection state in the UI, exactly-once redemptions, structured logging (JSON log file), import rules checked by import-linter | Implemented (M6) |
 | Cards feature: card catalog, characters, packs with their own rewards, inventory, loadouts with auto-equip, `!cards`, `!loadout`, pack reveal cue; trigger `args`, cue duration per play, `{{#each}}` in templates | Implemented (M7) |
+| Player page (localhost/LAN): Twitch login (device code or redirect, plus a dev login), sessions; features contribute pages and API routes (`ctx.web`); cards page with character choice, loadout editor and collection | Implemented (M8) |
 
 ## Keeping these docs current
 

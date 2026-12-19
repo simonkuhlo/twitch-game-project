@@ -71,6 +71,12 @@ def _print_summary(system: System) -> None:
     print(f"Actions:  {', '.join(system.actions) or 'none'}")
     print(f"Scenarios: {', '.join(system.scenarios.names) or 'none'}")
     print(f"Services: {', '.join(system.supervisor.names)}")
+    web = system.game.web
+    if web is None:
+        print("Player page: off")
+    else:
+        host = "localhost" if web.settings.host in ("127.0.0.1", "::1") else web.settings.host
+        print(f"Player page: http://{host}:{web.settings.port}/")
 
 
 async def _serve(manager: Manager, *, dev_console: bool) -> None:

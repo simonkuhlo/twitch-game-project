@@ -14,6 +14,7 @@ from tg_feature_cards.domain.characters import (
     SlotGroup,
     auto_equip,
     clean_loadout,
+    loadout_problems,
 )
 from tg_feature_cards.domain.packs import Pack, roll_pack
 
@@ -34,5 +35,6 @@ __all__ = [
     "WeaponCard",
     "auto_equip",
     "clean_loadout",
+    "loadout_problems",
     "roll_pack",
 ]

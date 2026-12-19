@@ -1,0 +1,14 @@
+# The player page, where viewers log in with Twitch and manage their cards: http://localhost:8092/
+# Guide: docs/guide/player-page.md
+host = "127.0.0.1"          # "0.0.0.0" opens it to other devices in your network (plain HTTP)
+port = 8092
+
+# How viewers log in: "device_code" (confirm a code on twitch.tv/activate, works from any
+# device) or "redirect" (classic Twitch login, works on this computer only; register
+# redirect_url in your Twitch application first).
+login = "device_code"
+redirect_url = "http://localhost:8092/login/callback"
+
+# A login without Twitch (type any name), for testing. Put `dev_login = true` into
+# config/web.local.toml (git-ignored) instead of here.
+dev_login = false

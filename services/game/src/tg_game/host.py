@@ -4,6 +4,7 @@ The host is deliberately ignorant of what any feature does. It only knows the ge
 feature API (settings, actions, handlers) and the scenario table from config.
 """
 
+import contextlib
 import logging
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,6 +21,7 @@ from tg_contracts import (
     TriggerSpec,
 )
 from tg_game.scenarios import Scenario, ScenarioTable
+from tg_game.web import PlayerWeb
 from tg_runtime import (
     ActionHandler,
     ConfigError,
@@ -44,8 +46,10 @@ class GameHost:
         scenarios: ScenarioTable,
         *,
         data_dir: Path,
+        web: PlayerWeb | None = None,
     ) -> None:
         self._bus = bus
+        self._web = web
         self._data_dir = data_dir
         self._features = features
         self._scenarios = scenarios
@@ -70,13 +74,13 @@ class GameHost:
             self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
         ]
         logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
+        contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
+        web = (
+            self._web.serving(contributions) if self._web is not None else contextlib.nullcontext()
+        )
         try:
-            # Until a scene is known, the fallback scenario (if any) is active.
-            self._scenario = self._scenarios.for_scene(None)
-            await self._publish_scenario()
-            # Ask whoever knows the scene (OBS gateway) to tell us, in case it started first.
-            await self._bus.publish(CurrentSceneRequested())
-            await run_forever()
+            async with web:
+                await self._serve()
         finally:
             for subscription in subscriptions:
                 subscription.cancel()
@@ -84,6 +88,19 @@ class GameHost:
                 await context.close()
             self._handlers.clear()
             self._scenario = None
+
+    @property
+    def web(self) -> PlayerWeb | None:
+        """The player page, if enabled."""
+        return self._web
+
+    async def _serve(self) -> None:
+        # Until a scene is known, the fallback scenario (if any) is active.
+        self._scenario = self._scenarios.for_scene(None)
+        await self._publish_scenario()
+        # Ask whoever knows the scene (OBS gateway) to tell us, in case it started first.
+        await self._bus.publish(CurrentSceneRequested())
+        await run_forever()
 
     def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
         context = FeatureContext(feature, self._bus, data_dir=self._data_dir)

@@ -19,7 +19,7 @@ Without a command, `tgame` means `tgame run`.
 
 ## `tgame check`
 
-Validates the whole configuration and prints the enabled features, their enabled actions, the scenarios and the services, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.
+Validates the whole configuration and prints the enabled features, their enabled actions, the scenarios, the services and the [player page](player-page.md) address, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.
 
 ## `tgame run`
 

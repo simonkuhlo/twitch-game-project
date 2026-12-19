@@ -1,0 +1,129 @@
+"""The player page's API, behind a stand-in for the web server that logs viewers in."""
+
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from pathlib import Path
+
+import httpx2
+import pytest
+from fastapi import FastAPI, Request, Response
+
+from tg_contracts import Viewer
+from tg_feature_cards import CardsSettings, feature, store
+from tg_feature_cards.player_api import player_router
+from tg_runtime import ConfigStore, FeatureStorage
+
+ALICE = Viewer(id="1", login="alice", display_name="Alice")
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> CardsSettings:
+    return feature.load(ConfigStore(tmp_path, environ={})).settings
+
+
+@pytest.fixture
+async def storage(tmp_path: Path) -> AsyncGenerator[FeatureStorage]:
+    storage = FeatureStorage(tmp_path / "cards.sqlite3", store.MIGRATIONS)
+    yield storage
+    await storage.close()
+
+
+@pytest.fixture
+async def client(
+    settings: CardsSettings, storage: FeatureStorage
+) -> AsyncGenerator[httpx2.AsyncClient]:
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def log_in(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # What the game host's server does after checking the session cookie.
+        request.state.viewer = ALICE if request.headers.get("x-viewer") == "alice" else None
+        return await call_next(request)
+
+    app.include_router(player_router(settings, storage), prefix="/api")
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="http://test", headers={"x-viewer": "alice"}
+    ) as client:
+        yield client
+
+
+async def give(storage: FeatureStorage, settings: CardsSettings, *card_ids: str) -> None:
+    cards = [settings.card_by_id[card_id] for card_id in card_ids]
+    await storage.run(lambda db: store.receive_cards(db, settings, ALICE, cards, equip=False))
+
+
+async def test_routes_need_a_viewer(client: httpx2.AsyncClient):
+    response = await client.get("/api/player", headers={"x-viewer": ""})
+    assert response.status_code == 401
+
+
+async def test_a_new_player_sees_characters_but_no_cards(
+    client: httpx2.AsyncClient, settings: CardsSettings
+):
+    data = (await client.get("/api/player")).json()
+    assert data["cards"] == []
+    assert data["owned"] == {}
+    assert data["active_character"] == settings.default_character
+    assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
+    assert all(all(not ids for ids in lo.values()) for lo in data["loadouts"].values())
+
+
+async def test_player_data_lists_owned_cards_rarest_first(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    await give(storage, settings, "pocket_pistol", "golden_revolver", "pocket_pistol")
+    data = (await client.get("/api/player")).json()
+
+    assert [c["id"] for c in data["cards"]] == ["golden_revolver", "pocket_pistol"]
+    assert data["owned"] == {"golden_revolver": 1, "pocket_pistol": 2}
+    revolver = data["cards"][0]
+    assert revolver["image"] == "/f/cards/assets/images/weapon.svg"
+    assert revolver["kind_name"] == "Weapon"
+    assert revolver["weapon"]["damage"] > 0
+
+
+async def test_choosing_a_character(client: httpx2.AsyncClient):
+    response = await client.put("/api/character", json={"character": "sharpshooter"})
+    assert response.json()["active_character"] == "sharpshooter"
+    assert (await client.get("/api/player")).json()["active_character"] == "sharpshooter"
+
+    response = await client.put("/api/character", json={"character": "nobody"})
+    assert response.status_code == 422
+
+
+async def test_saving_a_loadout(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    await give(storage, settings, "pocket_pistol", "longbow", "fanning")
+    slots = {"weapons": ["longbow", "pocket_pistol"], "traits": ["fanning"]}
+    response = await client.put("/api/loadout/gunslinger", json={"slots": slots})
+
+    assert response.status_code == 200
+    saved = response.json()["loadouts"]["gunslinger"]
+    assert saved["weapons"] == ["longbow", "pocket_pistol"]
+    assert saved["traits"] == ["fanning"]
+    loadout = await storage.run(lambda db: store.loadout_of(db, ALICE.id, "gunslinger"))
+    assert loadout == {"weapons": ["longbow", "pocket_pistol"], "traits": ["fanning"]}
+
+
+async def test_a_loadout_breaking_the_rules_is_refused_with_reasons(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    await give(storage, settings, "pocket_pistol", "fanning")
+    slots = {"weapons": ["pocket_pistol", "pocket_pistol", "fanning"]}
+    response = await client.put("/api/loadout/gunslinger", json={"slots": slots})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == [
+        "Fanning can't go into Weapons.",
+        "Pocket Pistol: 2 equipped, but you own 1.",
+    ]
+    loadout = await storage.run(lambda db: store.loadout_of(db, ALICE.id, "gunslinger"))
+    assert loadout == {}, "nothing is saved"
+
+
+async def test_unknown_character_loadout_is_404(client: httpx2.AsyncClient):
+    response = await client.put("/api/loadout/nobody", json={"slots": {}})
+    assert response.status_code == 404

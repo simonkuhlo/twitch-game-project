@@ -14,6 +14,7 @@ from tg_feature_cards.domain import (
     WeaponCard,
     auto_equip,
     clean_loadout,
+    loadout_problems,
     roll_pack,
 )
 
@@ -296,3 +297,39 @@ def test_clean_loadout_drops_what_the_config_no_longer_allows():
         "traits": [],
         "any": [],
     }
+
+
+def test_a_loadout_within_the_rules_has_no_problems():
+    c = catalog()
+    owned = {"stick": 2, "lucky": 1, "phoenix": 1}
+    loadout = {"weapons": ["stick", "stick"], "traits": ["lucky"], "any": ["phoenix"]}
+    assert loadout_problems(c.character("hero"), loadout, owned, c.card_by_id) == []
+
+
+@pytest.mark.parametrize(
+    ("loadout", "owned", "problem"),
+    [
+        ({"weapons": ["lucky"]}, {"lucky": 1}, "Lucky can't go into Weapons."),
+        (
+            {"weapons": ["stick", "stone", "gem"]},
+            {"stick": 1, "stone": 1, "gem": 1},
+            "Weapons holds 2, but the cards need 3.",
+        ),
+        ({"weapons": ["stick", "stick"]}, {"stick": 1}, "Stick: 2 equipped, but you own 1."),
+        ({"weapons": ["stick"]}, {}, "Stick: 1 equipped, but you own 0."),
+        ({"weapons": ["nothing"]}, {}, "There is no card 'nothing'."),
+        ({"pockets": []}, {}, "Hero has no slot group 'pockets'."),
+    ],
+)
+def test_loadout_problems_name_the_broken_rule(
+    loadout: Loadout, owned: dict[str, int], problem: str
+):
+    c = catalog()
+    assert loadout_problems(c.character("hero"), loadout, owned, c.card_by_id) == [problem]
+
+
+def test_copies_count_across_slot_groups():
+    c = catalog()
+    loadout = {"weapons": ["stick"], "any": ["stick"]}
+    problems = loadout_problems(c.character("hero"), loadout, {"stick": 1}, c.card_by_id)
+    assert problems == ["Stick: 2 equipped, but you own 1."]

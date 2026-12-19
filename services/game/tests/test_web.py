@@ -1,0 +1,311 @@
+"""The player web page: logins, sessions, protections and feature contributions."""
+
+import asyncio
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx2
+import pytest
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from tg_contracts import Viewer
+from tg_game.host import GameHost
+from tg_game.scenarios import ScenariosSettings, ScenarioTable
+from tg_game.web import PlayerWeb, SessionStore, TwitchApp, TwitchLogin, WebSettings, create_app
+from tg_game.web.server import CSRF_HEADER, SESSION_COOKIE, STATE_COOKIE
+from tg_runtime import (
+    ConfigStore,
+    CurrentViewer,
+    FeatureContext,
+    FeatureDefinition,
+    InMemoryBus,
+    WebContribution,
+    load_features,
+)
+
+HEADERS = {CSRF_HEADER: "1"}
+APP = TwitchApp("cid", auth_url="https://id.test/oauth2", api_url="https://api.test/helix")
+
+
+class NoSettings(BaseModel):
+    pass
+
+
+class FakeTwitch:
+    """Twitch's OAuth endpoints, as far as the player page uses them."""
+
+    def __init__(self) -> None:
+        self.polls_until_confirmed = 1
+        self.token_client_id = "cid"
+        self.revoked: list[str] = []
+        self.device_scopes: list[str] = []
+
+    @property
+    def transport(self) -> httpx2.MockTransport:
+        return httpx2.MockTransport(self.handle)
+
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        form = {
+            k: v[0] for k, v in parse_qs(request.content.decode(), keep_blank_values=True).items()
+        }
+        match request.url.path:
+            case "/oauth2/device":
+                self.device_scopes.append(form["scopes"])
+                return httpx2.Response(
+                    200,
+                    json={
+                        "device_code": "dev-code",
+                        "user_code": "ABCD-EFGH",
+                        "verification_uri": "https://www.twitch.tv/activate?device-code=ABCDEFGH",
+                        "expires_in": 1800,
+                        "interval": 0,
+                    },
+                )
+            case "/oauth2/token":
+                if form["device_code"] != "dev-code":
+                    return httpx2.Response(
+                        400, json={"status": 400, "message": "invalid device code"}
+                    )
+                if self.polls_until_confirmed > 0:
+                    self.polls_until_confirmed -= 1
+                    return httpx2.Response(
+                        400, json={"status": 400, "message": "authorization_pending"}
+                    )
+                return httpx2.Response(200, json={"access_token": "viewer-token"})
+            case "/oauth2/validate":
+                token = request.headers["Authorization"].removeprefix("OAuth ")
+                if token not in ("viewer-token", "implicit-token"):
+                    return httpx2.Response(401, json={"status": 401, "message": "invalid"})
+                return httpx2.Response(
+                    200,
+                    json={"client_id": self.token_client_id, "login": "alice", "user_id": "42"},
+                )
+            case "/oauth2/revoke":
+                self.revoked.append(form["token"])
+                return httpx2.Response(200)
+            case "/helix/users":
+                return httpx2.Response(200, json={"data": [{"id": "42", "display_name": "Alice"}]})
+            case path:
+                return httpx2.Response(404, json={"message": f"unexpected {path}"})
+
+
+def hello_router() -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/hello")
+    async def hello(viewer: CurrentViewer) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return {"hello": viewer.display_name}
+
+    return router
+
+
+@pytest.fixture
+def twitch() -> FakeTwitch:
+    return FakeTwitch()
+
+
+@pytest.fixture
+def pages(tmp_path: Path) -> Path:
+    folder = tmp_path / "demo-web"
+    folder.mkdir()
+    (folder / "index.html").write_text("<p>demo page</p>", encoding="utf-8")
+    return folder
+
+
+async def client_for(
+    tmp_path: Path,
+    twitch: FakeTwitch | None,
+    pages: Path | None = None,
+    **settings: Any,
+) -> AsyncGenerator[httpx2.AsyncClient]:
+    sessions = SessionStore(tmp_path / "web.sqlite3", days=1)
+    async with httpx2.AsyncClient(transport=twitch.transport if twitch else None) as http:
+        login = TwitchLogin(APP, http) if twitch else None
+        contribution = WebContribution(
+            feature="demo", title="Demo", router=hello_router(), pages_dir=pages
+        )
+        app = create_app(WebSettings(**settings), sessions, login, [contribution])
+        transport = httpx2.ASGITransport(app=app)
+        # The host of the default redirect_url, so the redirect login starts right here.
+        base = "http://localhost:8092"
+        async with httpx2.AsyncClient(transport=transport, base_url=base) as client:
+            yield client
+    await sessions.close()
+
+
+@pytest.fixture
+async def client(
+    tmp_path: Path, twitch: FakeTwitch, pages: Path
+) -> AsyncGenerator[httpx2.AsyncClient]:
+    async for c in client_for(tmp_path, twitch, pages, dev_login=True):
+        yield c
+
+
+async def test_feature_routes_need_a_login(client: httpx2.AsyncClient):
+    assert (await client.get("/f/demo/api/hello")).status_code == 401
+
+    response = await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+    assert response.json() == {"id": "dev-Bob", "login": "bob", "display_name": "Bob"}
+    assert (await client.get("/f/demo/api/hello")).json() == {"hello": "Bob"}
+    assert "demo page" in (await client.get("/f/demo/")).text
+
+
+async def test_session_lists_pages_and_login_method(client: httpx2.AsyncClient):
+    session = (await client.get("/api/session")).json()
+    assert session == {
+        "viewer": None,
+        "login": "device_code",
+        "twitch_ready": True,
+        "dev_login": True,
+        "pages": [{"feature": "demo", "title": "Demo", "url": "/f/demo/"}],
+    }
+
+
+async def test_changes_need_the_header(client: httpx2.AsyncClient):
+    response = await client.post("/api/login/dev", json={"name": "Bob"})
+    assert response.status_code == 403
+    assert SESSION_COOKIE not in client.cookies
+
+
+async def test_foreign_host_names_are_rejected(client: httpx2.AsyncClient):
+    # DNS rebinding: an attacker's domain resolving to 127.0.0.1.
+    response = await client.get("/api/session", headers={"Host": "evil.example"})
+    assert response.status_code == 400
+
+
+async def test_dev_login_is_off_by_default(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch):
+        response = await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+        assert response.status_code == 404
+        assert (await client.get("/api/session")).json()["dev_login"] is False
+
+
+async def test_logout_ends_the_session(client: httpx2.AsyncClient):
+    await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+    await client.post("/api/logout", headers=HEADERS)
+    assert (await client.get("/api/session")).json()["viewer"] is None
+    assert (await client.get("/f/demo/api/hello")).status_code == 401
+
+
+async def test_sessions_survive_a_restart(tmp_path: Path):
+    viewer = Viewer(id="42", login="alice", display_name="Alice")
+    first = SessionStore(tmp_path / "web.sqlite3", days=1)
+    token = await first.create(viewer)
+    await first.close()
+
+    second = SessionStore(tmp_path / "web.sqlite3", days=1)
+    try:
+        assert await second.viewer(token) == viewer
+        assert await second.viewer("guessed") is None
+    finally:
+        await second.close()
+
+
+async def test_device_login(client: httpx2.AsyncClient, twitch: FakeTwitch):
+    started = (await client.post("/api/login/device", headers=HEADERS)).json()
+    assert started["user_code"] == "ABCD-EFGH"
+    assert twitch.device_scopes == [""], "identity only: no scopes"
+
+    first = await client.post(f"/api/login/device/{started['id']}", headers=HEADERS)
+    assert first.json()["status"] == "pending"
+    second = await client.post(f"/api/login/device/{started['id']}", headers=HEADERS)
+    assert second.json()["status"] == "done"
+
+    assert (await client.get("/f/demo/api/hello")).json() == {"hello": "Alice"}
+    assert twitch.revoked == ["viewer-token"], "the token is thrown away right after"
+    gone = await client.post(f"/api/login/device/{started['id']}", headers=HEADERS)
+    assert gone.json()["status"] == "failed"
+
+
+async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        response = await client.get("/login/twitch")
+        assert response.status_code == 307
+        target = urlsplit(response.headers["location"])
+        query = parse_qs(target.query, keep_blank_values=True)
+        assert target.netloc == "id.test"
+        assert query["redirect_uri"] == ["http://localhost:8092/login/callback"]
+        assert query["scope"] == [""]
+        state = query["state"][0]
+        assert client.cookies[STATE_COOKIE] == state
+
+        body = {"access_token": "implicit-token", "state": state}
+        response = await client.post("/api/login/token", json=body, headers=HEADERS)
+        assert response.json()["display_name"] == "Alice"
+        assert (await client.get("/f/demo/api/hello")).json() == {"hello": "Alice"}
+
+
+async def test_redirect_login_starts_on_the_redirect_host(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        response = await client.get("/login/twitch", headers={"Host": "127.0.0.1:8092"})
+        assert response.headers["location"] == "http://localhost:8092/login/twitch"
+
+
+async def test_redirect_login_needs_the_state_of_this_browser(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        body = {"access_token": "implicit-token", "state": "forged"}
+        response = await client.post("/api/login/token", json=body, headers=HEADERS)
+        assert response.status_code == 400
+        assert (await client.get("/api/session")).json()["viewer"] is None
+
+
+async def test_tokens_of_other_apps_are_refused(tmp_path: Path, twitch: FakeTwitch):
+    twitch.token_client_id = "someone-elses-app"
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        await client.get("/login/twitch")
+        body = {"access_token": "implicit-token", "state": client.cookies[STATE_COOKIE]}
+        response = await client.post("/api/login/token", json=body, headers=HEADERS)
+        assert response.status_code == 400
+        assert "not for this app" in response.json()["detail"]
+
+
+async def test_without_client_id_only_dev_login_works(tmp_path: Path):
+    async for client in client_for(tmp_path, None, dev_login=True):
+        assert (await client.get("/api/session")).json()["twitch_ready"] is False
+        assert (await client.post("/api/login/device", headers=HEADERS)).status_code == 409
+        response = await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+        assert response.status_code == 200
+
+
+async def test_game_host_serves_feature_contributions(tmp_path: Path):
+    root = tmp_path / "feature"
+    (root / "web").mkdir(parents=True)
+    (root / "web" / "index.html").write_text("<p>pages</p>", encoding="utf-8")
+    (root / "defaults.toml").write_text("", encoding="utf-8")
+
+    def setup(ctx: FeatureContext[Any]) -> None:
+        ctx.web(title="Demo", router=hello_router(), pages="web")
+
+    definition = FeatureDefinition(key="demo", root=root, settings_model=NoSettings, setup=setup)
+    (tmp_path / "config").mkdir()
+    features = load_features(
+        ConfigStore(tmp_path / "config", environ={}), ["demo"], {"demo": definition}
+    )
+    web = PlayerWeb(WebSettings(port=0, dev_login=True), TwitchApp(None), data_dir=tmp_path)
+    bus = InMemoryBus()
+    host = GameHost(
+        bus,
+        features,
+        ScenarioTable(ScenariosSettings(), []),
+        data_dir=tmp_path,
+        web=web,
+    )
+    task = asyncio.create_task(host.run())
+    try:
+        for _ in range(200):
+            if web.bound_port:
+                break
+            await asyncio.sleep(0.01)
+        base = f"http://127.0.0.1:{web.bound_port}"
+        async with httpx2.AsyncClient(base_url=base) as client:
+            assert "pages" in (await client.get("/f/demo/")).text
+            await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+            assert (await client.get("/f/demo/api/hello")).json() == {"hello": "Bob"}
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert web.bound_port is None
