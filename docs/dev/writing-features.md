@@ -131,8 +131,9 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
+| `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
 
-Handlers are `async` functions. If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
+Handlers are `async` functions. Return quickly: the game host waits for a handler before routing the next action, so long waits (e.g. until an overlay cue has finished) belong in a task started with `ctx.spawn`. The cards feature's duel replay queue is an example (`features/cards/src/tg_feature_cards/duels.py`). If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
 
 **Logging:** use `logging.getLogger(__name__)`. Lines logged while an action handler runs automatically carry `service=game`, `action`, `viewer` and `redemption` as fields, so you don't need to repeat them in the message. To add your own, `logger.info("Rolled %s", item, extra=log_fields(rarity=rarity))` (`from tg_runtime import log_fields`). See [Architecture → Logging](architecture.md#logging).
 

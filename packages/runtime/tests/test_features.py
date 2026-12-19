@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -132,3 +133,35 @@ async def test_unconfigured_action_or_cue_is_an_error(tmp_path: Path, config_dir
         ctx.action("typo", handler)
     with pytest.raises(ConfigError, match="no cue"):
         await ctx.play_cue("typo")
+
+
+async def test_spawned_tasks_run_and_are_cancelled_on_close(
+    tmp_path: Path, config_dir: Path, caplog: pytest.LogCaptureFixture
+):
+    loaded = make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+    ctx = FeatureContext(loaded, InMemoryBus())
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def worker() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def broken() -> None:
+        raise RuntimeError("boom")
+
+    task = ctx.spawn(worker(), name="worker")
+    failing = ctx.spawn(broken(), name="broken")
+    await started.wait()
+    await asyncio.gather(failing, return_exceptions=True)
+    await asyncio.sleep(0)  # let the done callback run
+
+    assert task.get_name() == "demo.worker"
+    assert "Background task demo.broken failed" in caplog.text
+    await ctx.close()
+    assert cancelled.is_set()
+    assert task.cancelled()

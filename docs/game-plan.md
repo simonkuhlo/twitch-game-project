@@ -41,6 +41,13 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 65 | **Sides of N fighters**, target = first living enemy; everyone's first action comes after one action-rate wait; a seeded **initiative** order breaks ties at the same timestamp, timers (weapon, modifier expiry) before actions; dead fighters don't act; weapons start loaded; reloading → cycling → ready (design doc) | Ready for the boss fight without changing the engine; no side has a built-in advantage; deterministic per seed |
 | 66 | Trait vocabulary: triggers `combat_start`, `before_attack`, `after_attack`, `hit`, `miss`, `crit`, `damage_taken`, `lethal_damage`; a rule-level weapon filter; effects `modify` (add/multiply, duration, target, weapon filter, named stacks with `max_stacks`), `reset` (a stack), `set_health`. Modifiers: `(base + adds) × multiplies`, clamped. A burn trait is used up on its first firing; once saved, further `lethal_damage` traits don't fire | The smallest vocabulary that expresses the six example traits; stacks cover Unnamed without a special counter type |
 | 67 | The simulate dev command is a **script of the feature package** (`uv run tgame-duel`), not part of the `tgame` CLI | Stays inside the feature folder; needs no generic "feature CLI" extension until a second feature wants one |
+| 68 | **Matchmaking: named and open challenges.** `!duel @name` challenges a player, `!duel` anyone; `!accept` / `!decline` answer within `challenge_timeout`; a new challenge replaces the pending one. Pending challenges live in memory (chosen by the user) | Covers "I want to fight Bob" and "anyone up for a fight?" without a separate queue command |
+| 69 | Duels are **free chat commands** with a **cooldown** per challenger (chosen by the user) | Low friction; channel points can be added later through triggers |
+| 70 | Accepted duels are **simulated, stored and consumed at once**; **replays queue** in the overlay (`max_waiting`, refused beyond); chat posts the result when the replay ends (chosen by the user) | No lost results if the system stops mid-replay; no overlapping replays; no spoilers |
+| 71 | **Replay speed is configurable**: `speed` (default 1 = real combat time) and an optional `max_seconds` cap (chosen by the user) | The streamer decides between drama and pace |
+| 72 | The replay is **pure CSS** from precomputed steps (`at_ms` per health state and popup) | Overlay templates run no scripts; keeps the overlay generic and the template swappable |
+| 73 | *(generic)* **`ctx.spawn`**: background tasks for features, cancelled by the host on shutdown | Handlers are awaited in line, so the replay queue can't wait inside one |
+| 74 | Both fighters need **a weapon equipped**; only players who **played before** (opened a pack) can be named | A fight without weapons is always a draw; unknown logins can't be resolved to Twitch ids without the API |
 
 ## How it fits the current architecture
 
@@ -138,6 +145,8 @@ Small open questions:
 
 ### M10: Duels on stream
 
+Done; decisions #68–#74.
+
 Work pieces:
 
 - Matchmaking via chat: challenge a viewer (`!duel @name`) with accept, and/or a queue (`!duel` pairs the next two). Cooldowns and timeouts in config.
@@ -149,11 +158,11 @@ Work pieces:
 
 Small open questions:
 
-- Challenge + accept, open queue, or both? What if a challenged viewer has no character or no weapon equipped?
-- Are duels triggered by chat command (free) or channel points (cost)?
-- Several duels requested at once: queue them for the overlay, or refuse while one is playing?
-- Replay speed: real combat time, or sped up / capped to a maximum length on stream?
-- How is the overlay replay visualized (sprites per character archetype, card images, plain bars and text)? Which assets are needed?
+- ~~Challenge, queue or both; missing weapon~~: #68, #74.
+- ~~Chat command or channel points~~: #69.
+- ~~Several duels at once~~: queued (#70).
+- ~~Replay speed~~: #71.
+- ~~Visualization~~: bars, popups and a character image per archetype (`image`, default SVG), pure CSS (#72).
 
 ### M11: Polish, admin and balancing
 

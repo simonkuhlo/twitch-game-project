@@ -41,7 +41,16 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
     loaded = feature.load(ConfigStore(tmp_path, environ={}))
     settings = loaded.settings
 
-    assert set(loaded.config.actions) == {"open_pack", "show_collection", "show_loadout"}
+    assert set(loaded.config.actions) == {
+        "open_pack",
+        "show_collection",
+        "show_loadout",
+        "duel",
+        "accept_duel",
+        "decline_duel",
+        "duel_stats",
+        "duel_leaderboard",
+    }
     assert (loaded.assets_dir / loaded.config.cues["pack_opened"].template).is_file()
     for card in settings.cards:
         assert (loaded.assets_dir / settings.image_of(card)).is_file()

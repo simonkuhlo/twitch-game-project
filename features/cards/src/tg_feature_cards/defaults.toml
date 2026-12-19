@@ -14,6 +14,18 @@ action_types = ["single", "double", "triple"]
 time_limit = 60        # seconds of combat time; a fight still running then is a draw
 min_action_rate = 0.1  # shortest wait between two actions, whatever traits do
 
+[settings.duels]
+challenge_timeout = 60  # seconds a challenge waits for !accept
+cooldown = 60           # seconds between two challenges of one viewer
+max_waiting = 3         # replays that may wait while one plays
+leaderboard_size = 5
+
+[settings.duels.replay]
+speed = 1.0             # 1 = real combat time, 2 = twice as fast
+# max_seconds = 30      # speed up longer fights so the fight part takes at most this long
+intro_ms = 1500
+outro_ms = 4000
+
 [settings.reveal]
 cards_per_page = 6
 page_ms = 6000
@@ -286,6 +298,26 @@ triggers = [{ kind = "chat_command", command = "cards" }]
 [actions.show_loadout]
 triggers = [{ kind = "chat_command", command = "loadout" }]
 
+# Duels: `!duel @name` (or `!duel` for an open challenge), answered with !accept / !decline.
+[actions.duel]
+triggers = [{ kind = "chat_command", command = "duel" }]
+
+[actions.accept_duel]
+triggers = [{ kind = "chat_command", command = "accept" }]
+
+[actions.decline_duel]
+triggers = [{ kind = "chat_command", command = "decline" }]
+
+[actions.duel_stats]
+triggers = [{ kind = "chat_command", command = "duelstats" }]
+
+[actions.duel_leaderboard]
+triggers = [{ kind = "chat_command", command = "leaderboard" }]
+
 [cues.pack_opened]
 template = "cues/pack_opened.html"  # relative to this feature's assets/ folder
 duration_ms = 6000  # replaced at runtime: page_ms × number of pages
+
+[cues.duel]
+template = "cues/duel.html"
+duration_ms = 30000  # replaced at runtime: intro + the fight at replay speed + outro

@@ -48,6 +48,9 @@ class Character(StrictModel):
     stats: BaseStats
     slots: tuple[SlotGroup, ...] = Field(min_length=1)
     """Slot groups in order. Auto-equip fills the first group that fits."""
+    image: str | None = None
+    """Image for the duel replay, relative to the feature's assets folder. Default:
+    ``images.character``."""
 
 
 def clean_loadout(

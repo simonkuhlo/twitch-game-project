@@ -14,8 +14,9 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
     [cues.<name>]         # overlay template and timing (generic, see CueConfig)
 """
 
+import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -144,6 +145,7 @@ class FeatureContext[S: BaseModel]:
         self._data_dir = data_dir
         self._handlers: dict[str, ActionHandler] = {}
         self._subscriptions: list[Subscription] = []
+        self._tasks: set[asyncio.Task[None]] = set()
         self._storage: FeatureStorage | None = None
         self._web: WebContribution | None = None
 
@@ -239,8 +241,29 @@ class FeatureContext[S: BaseModel]:
         """Like ``EventBus.subscribe``, but cancelled automatically when the host stops."""
         self._subscriptions.append(self._bus.subscribe(message_type, handler))
 
+    def spawn(self, coroutine: Coroutine[Any, Any, None], *, name: str) -> asyncio.Task[None]:
+        """Run ``coroutine`` in the background, e.g. a loop that works through a queue.
+
+        For work that must outlive the action handler that starts it (handlers should
+        return quickly). Call it from a handler, not in ``setup``. The host cancels the task
+        when it stops; an exception in it is logged.
+        """
+        task = asyncio.create_task(coroutine, name=f"{self.key}.{name}")
+        self._tasks.add(task)
+        task.add_done_callback(self._task_done)
+        return task
+
+    def _task_done(self, task: asyncio.Task[None]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("Background task %s failed", task.get_name(), exc_info=error)
+
     async def close(self) -> None:
         """Called by the host on shutdown. Features don't call this."""
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         for subscription in self._subscriptions:
             subscription.cancel()
         self._subscriptions.clear()

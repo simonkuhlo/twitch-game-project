@@ -9,7 +9,9 @@ in the catalog are kept, but ignored (see :func:`~tg_feature_cards.domain.clean_
 """
 
 import sqlite3
+from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from tg_contracts import Viewer
 from tg_feature_cards.domain import Card, Catalog, Loadout, auto_equip, clean_loadout
@@ -37,6 +39,22 @@ MIGRATIONS = [
         card_id TEXT NOT NULL,
         PRIMARY KEY (player_id, character, slot, position)
     );
+    """,
+    # 2: duel results; wins, losses and draws are counted from them.
+    """
+    CREATE TABLE duels (
+        id INTEGER PRIMARY KEY,
+        fought_at TEXT NOT NULL,  -- ISO 8601, UTC
+        seed INTEGER NOT NULL,    -- the combat engine's random seed
+        player_a TEXT NOT NULL REFERENCES players (id),
+        player_b TEXT NOT NULL REFERENCES players (id),
+        character_a TEXT NOT NULL,
+        character_b TEXT NOT NULL,
+        winner TEXT REFERENCES players (id),  -- NULL: a draw
+        duration REAL NOT NULL    -- seconds of combat time
+    );
+    CREATE INDEX duels_by_a ON duels (player_a);
+    CREATE INDEX duels_by_b ON duels (player_b);
     """,
 ]
 
@@ -157,3 +175,124 @@ def player_view(
     character = catalog.character(active_character_id(db, player_id))
     loadout = clean_loadout(character, loadout_of(db, player_id, character.id), catalog.card_by_id)
     return inventory_of(db, player_id), character.id, loadout
+
+
+# --- Duels ---------------------------------------------------------------------------
+
+
+def player_by_login(db: sqlite3.Connection, login: str) -> tuple[str, str] | None:
+    """``(id, display name)`` of the player with this Twitch login (any case), if known."""
+    row: tuple[str, str] | None = db.execute(
+        "SELECT id, display_name FROM players WHERE login = ? COLLATE NOCASE", (login,)
+    ).fetchone()
+    return row
+
+
+def consume_cards(db: sqlite3.Connection, player_id: str, card_ids: Sequence[str]) -> None:
+    """Remove one copy per entry from the inventory, and unequip copies no longer owned.
+
+    Loadouts are checked per character (each may hold every owned copy); the last equipped
+    copies are removed first.
+    """
+    owned = inventory_of(db, player_id)
+    for card_id, used in Counter(card_ids).items():
+        left = owned.get(card_id, 0) - used
+        if left > 0:
+            owned[card_id] = left
+            db.execute(
+                "UPDATE inventory SET count = ? WHERE player_id = ? AND card_id = ?",
+                (left, player_id, card_id),
+            )
+        else:  # the table only holds counts above 0
+            owned.pop(card_id, None)
+            db.execute(
+                "DELETE FROM inventory WHERE player_id = ? AND card_id = ?", (player_id, card_id)
+            )
+    characters: list[tuple[str]] = db.execute(
+        "SELECT DISTINCT character FROM loadouts WHERE player_id = ?", (player_id,)
+    ).fetchall()
+    for (character_id,) in characters:
+        loadout = loadout_of(db, player_id, character_id)
+        equipped = Counter(card_id for ids in loadout.values() for card_id in ids)
+        if all(count <= owned.get(card_id, 0) for card_id, count in equipped.items()):
+            continue
+        for ids in reversed(loadout.values()):
+            for index in range(len(ids) - 1, -1, -1):
+                card_id = ids[index]
+                if equipped[card_id] > owned.get(card_id, 0):
+                    del ids[index]
+                    equipped[card_id] -= 1
+        replace_loadout(db, player_id, character_id, loadout)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DuelRecord:
+    fought_at: str
+    seed: int
+    player_a: str
+    player_b: str
+    character_a: str
+    character_b: str
+    winner: str | None
+    duration: float
+    burned_a: tuple[str, ...] = ()
+    burned_b: tuple[str, ...] = ()
+
+
+def record_duel(db: sqlite3.Connection, duel: DuelRecord) -> None:
+    """Store a duel's result and use up the burn traits that fired, in one transaction."""
+    db.execute(
+        "INSERT INTO duels (fought_at, seed, player_a, player_b, character_a, character_b,"
+        " winner, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            duel.fought_at,
+            duel.seed,
+            duel.player_a,
+            duel.player_b,
+            duel.character_a,
+            duel.character_b,
+            duel.winner,
+            duel.duration,
+        ),
+    )
+    consume_cards(db, duel.player_a, duel.burned_a)
+    consume_cards(db, duel.player_b, duel.burned_b)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DuelStats:
+    name: str
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
+
+
+_STATS = """
+    SELECT p.display_name,
+           COUNT(CASE WHEN d.winner = p.id THEN 1 END),
+           COUNT(CASE WHEN d.winner IS NOT NULL AND d.winner != p.id THEN 1 END),
+           COUNT(CASE WHEN d.id IS NOT NULL AND d.winner IS NULL THEN 1 END)
+    FROM players p
+    LEFT JOIN duels d ON p.id IN (d.player_a, d.player_b)
+"""
+
+
+def duel_stats(db: sqlite3.Connection, player_id: str) -> DuelStats | None:
+    """Wins, losses and draws of a player; ``None`` if there is no such player."""
+    row: tuple[str, int, int, int] | None = db.execute(
+        _STATS + " WHERE p.id = ? GROUP BY p.id", (player_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    name, wins, losses, draws = row
+    return DuelStats(name=name, wins=wins, losses=losses, draws=draws)
+
+
+def leaderboard(db: sqlite3.Connection, size: int) -> list[DuelStats]:
+    """The players with the most wins (then fewest losses), at most ``size``, who dueled."""
+    rows: list[tuple[str, int, int, int]] = db.execute(
+        _STATS + " WHERE d.id IS NOT NULL GROUP BY p.id"
+        " ORDER BY 2 DESC, 3 ASC, p.display_name COLLATE NOCASE LIMIT ?",
+        (size,),
+    ).fetchall()
+    return [DuelStats(name=n, wins=w, losses=lo, draws=dr) for n, w, lo, dr in rows]

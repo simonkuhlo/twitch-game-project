@@ -56,7 +56,16 @@ async def test_starts_and_stops_the_system(manager: Manager):
     assert states(manager) == {"game": "running", "overlay": "running"}
     assert manager.snapshot()["scenario"] == {
         "name": "all",
-        "actions": ["cards.open_pack", "cards.show_collection", "cards.show_loadout"],
+        "actions": [
+            "cards.open_pack",
+            "cards.show_collection",
+            "cards.show_loadout",
+            "cards.duel",
+            "cards.accept_duel",
+            "cards.decline_duel",
+            "cards.duel_stats",
+            "cards.duel_leaderboard",
+        ],
     }
 
     await manager.stop_service("overlay")
