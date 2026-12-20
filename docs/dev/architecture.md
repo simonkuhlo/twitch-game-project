@@ -193,7 +193,7 @@ While running:
 - **`SceneChanged`**: it looks up the scenario for the scene (or the fallback). If that differs from the active one, it switches and publishes `ScenarioChanged`.
 - **`ActionTriggered`**: unknown and disabled actions are logged and ignored. Actions the active scenario doesn't offer are ignored too, and a channel point redemption is refunded with `CompleteRedemption(outcome="canceled")`. Otherwise the feature's handler runs inside `log_context(action=..., viewer=..., redemption=...)`. If the handler raises, the error is logged and a channel point redemption is refunded (if the handler had completed it already, the Twitch gateway ignores the second completion).
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
-- **`BroadcasterIdentified`**: it hands the broadcaster to the player page (`PlayerWeb.set_broadcaster`), which makes it an admin and stores it in `data/web.sqlite3`.
+- **`BroadcasterIdentified`**: it hands the broadcaster to the player page (`PlayerWeb.set_broadcaster`), which stores it in `data/web.sqlite3` and then makes it an admin: stored first, so the game stopping in between never leaves an admin that is not remembered.
 
 `GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
 
@@ -269,7 +269,7 @@ Redemption states in the ledger:
      └──────────────────► ignored ─────────────┘
 ```
 
-`listening` is set while EventSub is connected and subscribed. Tests (`services/twitch_gateway/tests`) replace the network with `httpx2.MockTransport` (a fake Helix and OAuth server) and a local `websockets` server playing EventSub.
+`listening` is set while EventSub is connected and subscribed; `caught_up` once a catch-up has finished (cleared while the next one runs). Tests wait for these events, never for a fixed time; their timeouts only guard against hangs. Tests (`services/twitch_gateway/tests`) replace the network with `httpx2.MockTransport` (a fake Helix and OAuth server) and a local `websockets` server playing EventSub.
 
 References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/), [Device Code Flow](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#device-code-grant-flow), [Helix reference](https://dev.twitch.tv/docs/api/reference/).
 

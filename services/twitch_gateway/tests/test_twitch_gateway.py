@@ -327,8 +327,13 @@ LOBBY = ScenarioChanged(
 NOTHING = ScenarioChanged(scenario=None, actions=(), bindings=())
 
 
+HANG_GUARD = 30
+"""Seconds before a wait gives up. Only a guard against hangs, not a deadline: a slow CI
+runner can take seconds to create the SQLite ledger, so tests wait for events instead."""
+
+
 async def wait_for(condition: Callable[[], object]) -> None:
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(HANG_GUARD):
         while not condition():  # noqa: ASYNC110 - polling is simplest in tests
             await asyncio.sleep(0.01)
 
@@ -356,8 +361,9 @@ async def running_gateway(
         supervisor.add(gateway)
         await supervisor.start_all()
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(HANG_GUARD):
                 await gateway.listening.wait()
+                await gateway.caught_up.wait()  # the first catch-up runs right after
             yield bus, eventsub, triggered
         finally:
             await supervisor.stop_all()
@@ -394,7 +400,7 @@ async def test_announces_the_broadcaster_on_sign_in_and_on_request(tmp_path: Pat
         supervisor.add(gateway)
         await supervisor.start_all()
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(HANG_GUARD):
                 await gateway.listening.wait()
             await bus.publish(BroadcasterRequested())
             await wait_for(lambda: len(announced) == 2)
@@ -421,7 +427,7 @@ async def test_login_prompt_is_raised_and_cleared(tmp_path: Path):
         supervisor.add(gateway)
         await supervisor.start_all()
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(HANG_GUARD):
                 await gateway.listening.wait()
         finally:
             await supervisor.stop_all()
@@ -607,7 +613,6 @@ async def test_redemption_is_not_handled_again_after_a_restart(tmp_path: Path):
     # Stopped before the game completed it: it is still in Twitch's queue.
 
     async with running_gateway(tmp_path, api) as (bus, _, triggered):
-        await asyncio.sleep(0.1)  # time for the catch-up
         assert triggered == [], "known redemptions are never triggered twice"
         await bus.publish(CompleteRedemption(redemption_id="r-1", outcome="fulfilled"))
         assert api.redemption_updates == [(reward_id, "r-1", "FULFILLED")]
@@ -625,9 +630,9 @@ async def test_missed_redemptions_follow_the_pending_setting(tmp_path: Path, pol
     api.queue.append(queued("r-9", reward_id))  # redeemed while the game was down
 
     async with running_gateway(tmp_path, api, pending_redemptions=policy) as (_, _, triggered):
-        await asyncio.sleep(0.1)
         match policy:
             case "process":
+                await wait_for(lambda: triggered)  # sent on its own once claimed
                 [event] = triggered
                 assert (event.redemption_id, event.action) == ("r-9", "looter.open_chest")
                 assert event.args == {"chest": "wooden"}
@@ -678,7 +683,7 @@ async def test_retries_sign_in_until_twitch_is_reachable(tmp_path: Path):
             await wait_for(lambda: len(states) >= 2)
             assert supervisor.state("twitch") == "running"
             api.offline = False
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(HANG_GUARD):
                 await gateway.listening.wait()
         finally:
             await supervisor.stop_all()

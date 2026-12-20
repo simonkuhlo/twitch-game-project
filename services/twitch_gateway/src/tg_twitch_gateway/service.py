@@ -138,6 +138,9 @@ class TwitchGateway:
         )
         self.listening = asyncio.Event()
         """Set while EventSub is connected and subscribed (used by tests)."""
+        self.caught_up = asyncio.Event()
+        """Set once a catch-up on owed outcomes and queued redemptions has finished, cleared
+        while the next one runs (used by tests)."""
 
     async def _ask_for_login(self, url: str, code: str) -> None:
         await self._bus.publish(
@@ -184,6 +187,7 @@ class TwitchGateway:
             self._helix = None
             self._user = None
             self.listening.clear()
+            self.caught_up.clear()
 
     async def _on_broadcaster_requested(self, _: BroadcasterRequested) -> None:
         if self._user is not None:
@@ -474,23 +478,31 @@ class TwitchGateway:
     async def _catch_up(self) -> None:
         """Send owed outcomes, then handle redemptions that waited in the queue meanwhile."""
         async with self._catch_up_lock:
-            if self._helix is None or self._user is None or self._ledger is None:
-                return
-            helix, user, ledger = self._helix, self._user, self._ledger
+            self.caught_up.clear()
             try:
-                for entry in await ledger.owed():
-                    with log_context(redemption=entry.redemption_id):
-                        await self._send_outcome(entry)
-                ours = {reward.id for reward in await helix.get_manageable_rewards(user.user_id)}
-                for reward_id, target in list(self._reward_targets.items()):
-                    if reward_id in ours:
-                        for redemption in await helix.get_unfulfilled_redemptions(
-                            user.user_id, reward_id
-                        ):
-                            with log_context(redemption=redemption.id, action=target.action):
-                                await self._catch_up_on(redemption, target)
-            except (TwitchApiError, httpx2.TransportError) as error:
-                logger.warning("Catching up on redemptions failed (%s); retrying later", error)
+                await self._catch_up_now()
+            finally:
+                self.caught_up.set()
+
+    async def _catch_up_now(self) -> None:
+        """The catch-up itself (see :meth:`_catch_up`)."""
+        if self._helix is None or self._user is None or self._ledger is None:
+            return
+        helix, user, ledger = self._helix, self._user, self._ledger
+        try:
+            for entry in await ledger.owed():
+                with log_context(redemption=entry.redemption_id):
+                    await self._send_outcome(entry)
+            ours = {reward.id for reward in await helix.get_manageable_rewards(user.user_id)}
+            for reward_id, target in list(self._reward_targets.items()):
+                if reward_id in ours:
+                    for redemption in await helix.get_unfulfilled_redemptions(
+                        user.user_id, reward_id
+                    ):
+                        with log_context(redemption=redemption.id, action=target.action):
+                            await self._catch_up_on(redemption, target)
+        except (TwitchApiError, httpx2.TransportError) as error:
+            logger.warning("Catching up on redemptions failed (%s); retrying later", error)
 
     async def _catch_up_on(self, redemption: Redemption, target: RewardTarget) -> None:
         ledger = self._ledger
