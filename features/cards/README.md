@@ -326,8 +326,10 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 
-| `GET /catalog` | | For the balancing page: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `default_runs`, `max_duels` |
+| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `all_cards` (every card), `packs`, `default_runs`, `max_duels` |
 | `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
+| `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
+| `POST /simulate/duel` | `{"contenders": [two contenders], "seed": n}` (`seed` optional; contender shape like `/balance`) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winner", "duration"}`. `409` when the replay arena is full, `422` for a bad loadout |
 | `GET /catalog/edit` | | The `cards` as saved in config (each like a `[[settings.cards]]` table), `version`, `error` (if the saved settings are invalid), `locked` (cards set in a local file or variable), `rarities`, `weapon_types`, `action_types`, `kind_names`, `owned` (card id → copies all players own), `restart_needed` (saved cards differ from the running ones) |
 | `PUT /catalog/edit` | `{"cards": [...], "version": "<from GET>"}` | `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (each `path` inside `settings`, e.g. `["cards", 3, "weapon", "damage"]`, and `message`), `version`. `503` while no manager runs |
 
@@ -338,6 +340,13 @@ Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `re
 The admin area's **Balancing** page (title `balancing_title`) answers "is this card too strong?": build two or more loadouts (a character and its cards, put into slots like auto-equip does), or add a player's current loadout by searching for them. *Simulate* runs `n` duels for every pair with the current catalog and `combat` rules, and shows a win-rate matrix (row against column, green at 60 % and above, red at 40 % and below; hover for wins, losses, draws and the average length) plus each loadout's overall win rate.
 
 Sides alternate between duels, so the engine's side order can't skew the result, and duel `k` uses the seed `seed + k`: the same loadouts and seed always give the same numbers. Leave the seed empty for a random one (shown with the result). The loadouts are kept in the browser. The same simulation is behind [`tgame-duel`](#dev-command-tgame-duel).
+
+### Simulators
+
+The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data:
+
+- **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
+- **Duel replay**: build two loadouts (same builder as Balancing, with player-loadout import), optionally set a seed, then simulate one real fight and play its `duel` replay on the overlay. No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
 
 ### Card catalog editor
 
@@ -369,6 +378,7 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 | `admin_title` | text | `"Cards"` | Heading of this feature's panel in the [admin area](#admin-panel) |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
+| `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
 
 A rarity, `[settings.rarities.<key>]`:

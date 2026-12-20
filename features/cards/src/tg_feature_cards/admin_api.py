@@ -28,7 +28,7 @@ import asyncio
 import logging
 import random
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from fastapi import APIRouter, HTTPException
@@ -38,13 +38,23 @@ from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, Settings
 from tg_feature_cards import store
 from tg_feature_cards.domain import (
     CARD_KINDS,
+    Card,
     Loadout,
+    Pack,
     clean_loadout,
     is_equipable,
     loadout_problems,
     roll_pack,
 )
-from tg_feature_cards.domain.balance import BalanceReport, Contender, Matchup, balance
+from tg_feature_cards.domain.balance import (
+    BalanceReport,
+    Contender,
+    Matchup,
+    balance,
+    build_fighter,
+)
+from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
+from tg_feature_cards.duels import ArenaFull
 from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_runtime import CurrentAdmin, FeatureStorage, NoReplyError, log_fields
 
@@ -134,6 +144,14 @@ class SettingsAccess(Protocol):
     ) -> FeatureSettingsSaved: ...
 
 
+class PackPreviewer(Protocol):
+    async def __call__(self, *, viewer: str, pack: Pack, cards: Sequence[Card]) -> None: ...
+
+
+class DuelPreviewer(Protocol):
+    async def __call__(self, *, result: CombatResult, fighters: Sequence[Combatant]) -> None: ...
+
+
 class RarityName(BaseModel):
     name: str
     color: str
@@ -188,6 +206,10 @@ class CatalogSummary(BaseModel):
     characters: list[CatalogCharacter]
     cards: list[CatalogCard]
     """The equipable cards, rarest first."""
+    all_cards: list[CatalogCard]
+    """Every card, for overlay previews."""
+    packs: list[AdminPack]
+    """Packs that can be rolled for an overlay preview."""
     default_runs: int
     max_duels: int
 
@@ -244,6 +266,33 @@ class BalanceResult(BaseModel):
             matchups=[[m and MatchupInfo.of(m) for m in row] for row in report.matchups],
             overall=[MatchupInfo.of(report.overall(i)) for i in range(len(report.names))],
         )
+
+
+class PackPreviewRequest(BaseModel):
+    pack: str
+    viewer: str = Field(default="Preview", min_length=1, max_length=40)
+    cards: list[str] = Field(default_factory=list, max_length=60)
+    """Card ids to show. Leave empty to roll from the pack."""
+
+
+class PackPreviewResult(BaseModel):
+    pack: str
+    viewer: str
+    cards: list[str]
+    """Names of the cards shown."""
+
+
+class DuelPreviewRequest(BaseModel):
+    contenders: list[ContenderRequest] = Field(min_length=2, max_length=2)
+    seed: int | None = None
+
+
+class DuelPreviewResult(BaseModel):
+    seed: int
+    winner: str | None
+    """Winner name, or ``null`` for a draw."""
+    duration: float
+    """Simulated fight length in seconds."""
 
 
 def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) -> AdminPlayerData:
@@ -303,6 +352,9 @@ def admin_router(
     storage: FeatureStorage,
     rng: random.Random,
     access: SettingsAccess,
+    *,
+    preview_pack: PackPreviewer | None = None,
+    preview_duel: DuelPreviewer | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -390,6 +442,18 @@ def admin_router(
                 for card in settings.by_rarity(settings.cards)
                 if is_equipable(card)
             ],
+            all_cards=[
+                CatalogCard(
+                    id=card.id,
+                    name=card.name,
+                    kind_name=settings.texts.kinds.of(card.kind),
+                    rarity=settings.rarities[card.rarity].name,
+                    color=settings.rarities[card.rarity].color,
+                    size=card.size if is_equipable(card) else 0,
+                )
+                for card in settings.by_rarity(settings.cards)
+            ],
+            packs=[AdminPack(id=pack.id, name=pack.name) for pack in settings.packs],
             default_runs=settings.balancing.default_runs,
             max_duels=settings.balancing.max_duels,
         )
@@ -423,6 +487,59 @@ def admin_router(
             extra=log_fields(admin=admin.login, duels=duels),
         )
         return BalanceResult.of(report)
+
+    @router.post("/simulate/pack")
+    async def simulate_pack(body: PackPreviewRequest, admin: CurrentAdmin) -> PackPreviewResult:  # pyright: ignore[reportUnusedFunction]
+        if preview_pack is None:
+            raise HTTPException(503, "The overlay simulator is not available here.")
+        pack = settings.pack_by_id.get(body.pack)
+        if pack is None:
+            raise HTTPException(404, f"There is no pack {body.pack!r}.")
+        if body.cards:
+            unknown = [card_id for card_id in body.cards if card_id not in settings.card_by_id]
+            if unknown:
+                raise HTTPException(422, [f"Unknown card id {card_id!r}." for card_id in unknown])
+            cards = [settings.card_by_id[card_id] for card_id in body.cards]
+        else:
+            cards = roll_pack(pack, settings.cards, rng)
+        await preview_pack(viewer=body.viewer, pack=pack, cards=cards)
+        logger.info(
+            "Admin %s previewed pack %s (%d cards)",
+            admin.login,
+            pack.id,
+            len(cards),
+            extra=log_fields(admin=admin.login, pack=pack.id),
+        )
+        return PackPreviewResult(pack=pack.name, viewer=body.viewer, cards=[c.name for c in cards])
+
+    @router.post("/simulate/duel")
+    async def simulate_duel(body: DuelPreviewRequest, admin: CurrentAdmin) -> DuelPreviewResult:  # pyright: ignore[reportUnusedFunction]
+        if preview_duel is None:
+            raise HTTPException(503, "The overlay simulator is not available here.")
+        try:
+            fighters = [
+                build_fighter(settings, c.character, c.cards, c.name) for c in body.contenders
+            ]
+        except ValueError as error:
+            raise HTTPException(422, [str(error)]) from None
+        seed = body.seed if body.seed is not None else rng.randrange(1_000_000)
+        result = await asyncio.to_thread(
+            simulate, [[fighters[0]], [fighters[1]]], settings.combat, random.Random(seed)
+        )
+        try:
+            await preview_duel(result=result, fighters=fighters)
+        except ArenaFull as error:
+            raise HTTPException(409, str(error)) from None
+        logger.info(
+            "Admin %s previewed a duel (%s vs %s, seed %d)",
+            admin.login,
+            fighters[0].name,
+            fighters[1].name,
+            seed,
+            extra=log_fields(admin=admin.login, seed=seed),
+        )
+        winner = None if result.winner is None else fighters[result.winner].name
+        return DuelPreviewResult(seed=seed, winner=winner, duration=result.duration)
 
     @router.get("/players/{player_id}")
     async def player(player_id: str) -> AdminPlayerData:  # pyright: ignore[reportUnusedFunction]

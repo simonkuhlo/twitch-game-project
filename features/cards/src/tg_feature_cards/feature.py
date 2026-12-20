@@ -15,9 +15,10 @@ from tg_feature_cards import store
 from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.chat import ChatTexts, format_loadout, format_player_page
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
-from tg_feature_cards.domain.combat import CombatRules
+from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.player_api import player_router
+from tg_feature_cards.replay import character_images, replay_data
 from tg_runtime import ConfigError, FeatureContext, log_fields
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ class CardsSettings(Catalog):
     """Name of the admin area's balancing page."""
     catalog_title: str = Field(default="Card catalog", min_length=1)
     """Name of the admin area's card catalog editor."""
+    simulators_title: str = Field(default="Simulators", min_length=1)
+    """Name of the admin area's overlay simulator page."""
     balancing: BalancingSettings = BalancingSettings()
 
     def image_of(self, card: Card) -> str:
@@ -141,12 +144,53 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     async def find_players(query: str, limit: int) -> list[Viewer]:
         return await storage.run(partial(store.find_players, query=query, limit=limit))
 
+    enqueue_duel = setup_duels(
+        ctx,
+        settings,
+        settings.combat,
+        settings.duels,
+        settings.images.character,
+        storage,
+        auto_equip=settings.auto_equip,
+    )
+
+    async def preview_pack(*, viewer: str, pack: Pack, cards: Sequence[Card]) -> None:
+        pages = -(-len(cards) // settings.reveal.cards_per_page)
+        await ctx.play_cue(
+            "pack_opened",
+            duration_ms=pages * settings.reveal.page_ms,
+            **reveal_data(settings, viewer, pack, cards),
+        )
+
+    images = character_images(settings.characters, settings.images.character)
+
+    async def preview_duel(*, result: CombatResult, fighters: Sequence[Combatant]) -> None:
+        cue, duration_ms = replay_data(
+            result,
+            fighters,
+            replay=settings.duels.replay,
+            cards=settings.card_by_id,
+            character_image=images,
+        )
+        await enqueue_duel(cue=cue, duration_ms=duration_ms)
+
     ctx.admin(
         title=settings.admin_title,
-        router=admin_router(settings, storage, rng, ctx),
+        router=admin_router(
+            settings,
+            storage,
+            rng,
+            ctx,
+            preview_pack=preview_pack,
+            preview_duel=preview_duel,
+        ),
         panel="admin.js",
         find_players=find_players,
-        tools={settings.catalog_title: "catalog.js", settings.balancing_title: "balance.js"},
+        tools={
+            settings.catalog_title: "catalog.js",
+            settings.balancing_title: "balance.js",
+            settings.simulators_title: "simulators.js",
+        },
     )
 
     async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:
@@ -215,12 +259,3 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     ctx.action("open_pack", open_pack)
     ctx.action("show_collection", show_collection)
     ctx.action("show_loadout", show_loadout)
-    setup_duels(
-        ctx,
-        settings,
-        settings.combat,
-        settings.duels,
-        settings.images.character,
-        storage,
-        auto_equip=settings.auto_equip,
-    )
