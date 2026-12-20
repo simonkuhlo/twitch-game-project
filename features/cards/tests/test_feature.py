@@ -19,7 +19,7 @@ from tg_contracts import (
 )
 from tg_feature_cards import CardsSettings, feature
 from tg_feature_cards.chat import ChatTexts, format_player_page
-from tg_feature_cards.domain import roll_pack
+from tg_feature_cards.domain import WeaponCard, is_equipable, roll_pack
 from tg_feature_cards.feature import reveal_data
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, discover_features
 
@@ -137,23 +137,37 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
         for page in pages
         if isinstance(page, dict) and isinstance(page["cards"], list)
     ] == [2, 2, 1]
+    first_card = cards[0]
+    assert isinstance(first_card, WeaponCard)
+    last_card = cards[-1]
     first: Any = pages[0]
     assert first["cards"][0] == {
-        "name": cards[0].name,
+        "name": first_card.name,
         "kind": "Weapon",
+        "kind_name": "Weapon",
         "rarity": "Common",
         "color": "#B8B8B8",
         "image": "images/weapon.svg",
         "description": "",
+        "size": first_card.size,
+        "weapon": {
+            "damage": first_card.damage,
+            "accuracy": first_card.accuracy,
+            "cycle_time": first_card.cycle_time,
+            "max_loaded_ammo": first_card.max_loaded_ammo,
+        },
     }
     last: Any = pages[2]
     assert last["cards"][0] == {
         "name": "Sharpshooter",
         "kind": "Character",
+        "kind_name": "Character",
         "rarity": "Rare",
         "color": settings.rarities["rare"].color,
         "image": "images/character.svg",
         "description": "",
+        "size": last_card.size if is_equipable(last_card) else None,
+        "weapon": None,
     }
 
 

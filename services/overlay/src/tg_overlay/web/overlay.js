@@ -5,6 +5,9 @@
 // {{#each list}}...{{/each}} repeats its content for every entry of a list (blocks can
 // nest); inside, the entry's fields are placeholders too, plus {{ $item }}, {{ $index }}
 // (0-based) and {{ $number }} (1-based).
+// {{> path }} includes another template from the feature's assets (path is relative to
+// {{ $assets }}, e.g. {{> cues/card.html }}). Included templates use the same context and
+// can contain placeholders, each blocks and further includes.
 // HTML comments are removed before rendering.
 // All values are HTML-escaped, so viewer names can't inject markup.
 
@@ -26,9 +29,9 @@ function lookup(context, path) {
   return path.split(".").reduce((value, key) => value?.[key], context);
 }
 
-const TAG = /\{\{\s*(#each\s+([$\w.]+)|\/each|[$\w.]+)\s*\}\}/g;
+const TAG = /\{\{\s*(#each\s+([$\w.]+)|\/each|>\s*([^\s{}]+)|[$\w.]+)\s*\}\}/g;
 
-// Parses a template into a tree of text, placeholder and each nodes.
+// Parses a template into a tree of text, placeholder, each and include nodes.
 function parse(template) {
   const root = { children: [] };
   const stack = [root];
@@ -44,6 +47,8 @@ function parse(template) {
     } else if (match[1] === "/each") {
       if (stack.length > 1) stack.pop();
       else parent.children.push({ text: match[0] }); // a stray {{/each}} stays visible
+    } else if (match[3] !== undefined) {
+      parent.children.push({ include: match[3] });
     } else {
       parent.children.push({ path: match[1] });
     }
@@ -52,27 +57,49 @@ function parse(template) {
   return root.children;
 }
 
-function renderNodes(nodes, context) {
-  return nodes
-    .map((node) => {
-      if (node.text !== undefined) return node.text;
-      if (node.path !== undefined) return escapeHtml(lookup(context, node.path));
+async function renderNodes(nodes, context, active) {
+  const parts = [];
+  for (const node of nodes) {
+    if (node.text !== undefined) {
+      parts.push(node.text);
+    } else if (node.path !== undefined) {
+      parts.push(escapeHtml(lookup(context, node.path)));
+    } else if (node.include !== undefined) {
+      parts.push(await renderInclude(node.include, context, active));
+    } else {
       const list = lookup(context, node.each);
-      if (!Array.isArray(list)) return "";
-      return list
-        .map((item, index) => {
-          const fields = item !== null && typeof item === "object" ? item : {};
-          const inner = { ...context, ...fields, $item: item, $index: index, $number: index + 1 };
-          return renderNodes(node.children, inner);
-        })
-        .join("");
-    })
-    .join("");
+      if (!Array.isArray(list)) continue;
+      for (const [index, item] of list.entries()) {
+        const fields = item !== null && typeof item === "object" ? item : {};
+        const inner = { ...context, ...fields, $item: item, $index: index, $number: index + 1 };
+        parts.push(await renderNodes(node.children, inner, active));
+      }
+    }
+  }
+  return parts.join("");
 }
 
-function render(template, context) {
+async function renderInclude(path, context, active) {
+  const base = context.$assets;
+  if (!base) return "";
+  const url = `${base}/${path.replace(/^\/+/, "")}`;
+  if (active.has(url)) {
+    console.error(`Template include cycle: ${url}`);
+    return "";
+  }
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) {
+    console.error(`Template include ${url}: ${response.status}`);
+    return "";
+  }
+  const nested = new Set(active);
+  nested.add(url);
+  return renderTemplate(await response.text(), context, nested);
+}
+
+async function renderTemplate(template, context, active = new Set()) {
   // Comments go first, so templates can document their {{ placeholders }} in them.
-  return renderNodes(parse(template.replace(/<!--[\s\S]*?-->/g, "")), context);
+  return renderNodes(parse(template.replace(/<!--[\s\S]*?-->/g, "")), context, active);
 }
 
 async function play(message) {
@@ -85,7 +112,10 @@ async function play(message) {
   const element = document.createElement("div");
   element.className = "cue";
   element.dataset.cue = message.cue;
-  element.innerHTML = render(await response.text(), { ...message.data, $assets: message.assets_url });
+  element.innerHTML = await renderTemplate(await response.text(), {
+    ...message.data,
+    $assets: message.assets_url,
+  });
   stage.append(element);
   setTimeout(() => element.remove(), message.duration_ms);
 }

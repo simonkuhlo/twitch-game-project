@@ -563,10 +563,10 @@ Template data:
 | `{{ pack_image }}` | The pack's `image`, or `images.pack`. Use it as `{{ $assets }}/{{ pack_image }}` |
 | `{{ count }}` | Number of cards |
 | `{{ page_ms }}`, `{{ page_count }}` | Page timing; the template uses them for its CSS animation delays |
-| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}` and `{{ description }}` |
+| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` / `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` and `{{ weapon }}` (object with `damage`, `accuracy`, `cycle_time`, `max_loaded_ammo`, or null) |
 | `{{ $assets }}` | Asset folder URL |
 
-To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
+To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The card face itself lives in [`assets/cues/card.html`](src/tg_feature_cards/assets/cues/card.html) (included by the cue) and can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
 ### `cards.duel`
 

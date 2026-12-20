@@ -11,6 +11,8 @@
 
   To customize without touching the feature, copy this file to
   assets/cards/cues/pack_opened.html in the project root and edit the copy.
+  The card face itself is in cues/card.html (included below) and can be overridden
+  the same way (assets/cards/cues/card.html).
 -->
 <style>
   .cards-opened {
@@ -94,12 +96,7 @@
     {{#each pages}}
     <div class="cards-page" style="--page: {{ $index }}">
       {{#each cards}}
-      <div class="cards-card" style="--color: {{ color }}; --i: {{ $index }}">
-        <img src="{{ $assets }}/{{ image }}" alt="">
-        <div class="cards-name">{{ name }}</div>
-        <div class="cards-meta">{{ rarity }} · {{ kind }}</div>
-        <div class="cards-text">{{ description }}</div>
-      </div>
+      {{> cues/card.html }}
       {{/each}}
     </div>
     {{/each}}

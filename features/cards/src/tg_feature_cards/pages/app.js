@@ -9,6 +9,7 @@
 import { html, render, useState, useEffect, useMemo, api, Page } from "/static/player.js";
 import { useDrag } from "./drag.js";
 import { applyDrop, canDropInto, cellsOf, copy, freeCopies, usedIn } from "./loadout.js";
+import { CardTile } from "./card.js";
 
 const API = "/f/cards/api";
 
@@ -232,23 +233,6 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip, dragga
         })}
       </div>
     </section>`;
-}
-
-function CardTile({ card, rarity, count, small, drag = {}, children }) {
-  const color = rarity?.color || "#888";
-  return html`
-    <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description} ...${drag}>
-      <img src=${card.image} alt="" draggable=${false} />
-      <div class="name">${card.name}${count > 1 ? html` <span class="count">×${count}</span>` : ""}</div>
-      <div class="meta">${rarity?.name || card.rarity} · ${card.kind_name}${card.size > 1 ? ` · size ${card.size}` : ""}</div>
-      ${!small && card.weapon && html`
-        <div class="stats small">
-          ${card.weapon.damage} dmg · ${card.weapon.accuracy}% acc · ${card.weapon.cycle_time}s ·
-          ${card.weapon.max_loaded_ammo} ammo
-        </div>`}
-      ${!small && card.description && html`<div class="desc small">${card.description}</div>`}
-      <div class="actions">${children}</div>
-    </div>`;
 }
 
 // --- helpers -------------------------------------------------------------------

@@ -1,0 +1,12 @@
+<!--
+  One card face (used by pack_opened.html). Expects the card fields in context:
+  {{ name }}, {{ kind }}, {{ rarity }}, {{ color }}, {{ image }}, {{ description }},
+  plus {{ $assets }} and {{ $index }} (position on the page).
+  To customize, copy this file to assets/cards/cues/card.html and edit the copy.
+-->
+      <div class="cards-card" style="--color: {{ color }}; --i: {{ $index }}">
+        <img src="{{ $assets }}/{{ image }}" alt="">
+        <div class="cards-name">{{ name }}</div>
+        <div class="cards-meta">{{ rarity }} · {{ kind }}</div>
+        <div class="cards-text">{{ description }}</div>
+      </div>
