@@ -316,7 +316,7 @@ Example with both kinds:
 [actions.show_collection]
 triggers = [
   { kind = "channel_points", title = "Show my cards", cost = 10, cooldown_seconds = 30 },
-  { kind = "chat_command", command = "cards" },
+  { kind = "chat_command", command = "inventory" },
 ]
 ```
 
