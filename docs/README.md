@@ -35,24 +35,15 @@ Each feature documents itself in its own folder:
 
 ## Implementation status
 
-| Area | Status |
-|------|--------|
-| Config loading, feature discovery, game host | Implemented (M1) |
-| Overlay with cues and asset overrides | Implemented (M1) |
-| Dev console for triggering actions | Implemented (M1) |
-| OBS scene → scenario switching | Implemented (M2) |
-| Twitch channel points and chat commands | Implemented (M3) |
-| Item pool, inventory, `!inventory` (looter), feature storage | Implemented (M4); the looter was replaced by the cards feature in M7 |
-| Manager web UI: services, live event log, settings editor, single entry point | Implemented (M5) |
-| Reconnects with backoff, connection state in the UI, exactly-once redemptions, structured logging (JSON log file), import rules checked by import-linter | Implemented (M6) |
-| Cards feature: card catalog, characters, packs with their own rewards, inventory, loadouts with auto-equip, `!inventory` (player-page link), `!loadout`, pack reveal cue; trigger `args`, cue duration per play, `{{#each}}` in templates | Implemented (M7) |
-| Player page (localhost/LAN): Twitch login (device code or redirect, plus a dev login), sessions; features contribute pages and API routes (`ctx.web`); cards page with character choice, loadout editor (drag and drop, #83) and collection | Implemented (M8) |
-| Combat engine: discrete-event simulation with seeded RNG and a typed timeline, stats and modifiers, weapon states, *Use weapon*, traits built from triggers and effects in config (all six example traits), `combat` settings, `tgame-duel` dev command | Implemented (M9) |
-| Duels on stream: `!duel` (named or open), `!accept`, `!decline`, cooldowns and timeouts, fights queued for a pure-CSS overlay replay with configurable speed, results and card consumption stored, `!duelstats`, `!leaderboard`; background tasks for features (`ctx.spawn`) | Implemented (M10) |
-| Admin area on the player page (`/admin`): broadcaster (`BroadcasterIdentified`) and `admins` from `web.toml` are admins; search players across features; features contribute admin routes, a panel and a player finder (`ctx.admin`); cards panel edits collection, packs, character, loadouts and duels | Implemented (M11, #42, #62) |
-| Web UI foundation: shared hardened web plumbing for all three web servers (the overlay gains Host and Origin checks), typed manager API and WebSocket messages with one error shape, one Preact + htm frontend kit for the manager and the player page, manager app shell with a page registry, settings form as components, Playwright browser smoke tests | Implemented (M12, #71–#75, #77; #76 dropped) |
-| Characters are cards (#87): `kind = "character"` in the card list, pulled from packs; players play characters they own (and always the default one); only weapons and traits are equipable and have a `size` | Implemented (#87) |
-| Duel stats and history on the cards page; admin tool pages (`ctx.admin(tools=...)`): card catalog editor saving through the manager (`ctx.read_settings`/`ctx.save_settings`, `request()` on the bus) and a balancing page with a win-rate matrix; long lists in the manager's settings form get filter, duplicate and live names, and keep union tags when saved | Implemented (M11, #63, #64, #65) |
+| Area | What exists |
+|------|-------------|
+| Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev` CLI and the dev console. Import rules are enforced by import-linter. |
+| Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration and project-level asset overrides. Served by a hardened web server (Host/Origin checks). |
+| OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
+| Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
+| Manager | Web UI to start/stop services, watch the live event log, edit settings and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
+| Player page & admin | Viewer login (Twitch device code or redirect, plus a dev login), sessions, and feature-contributed pages and API routes. An admin area (`/admin`, for the broadcaster and configured admins) with player search and feature-contributed panels and tool pages. |
+| Cards | Collectible card game (weapons, traits, burn traits, characters as cards) from configurable packs with rarity rolls, starter cards and per-pack channel-point rewards. Players keep an inventory, choose a character and build loadouts (auto-equip, drag-and-drop editor). `!duel` runs a deterministic combat simulation and replays it on the overlay; results, stats and a leaderboard are tracked. Admin tools cover player cards/loadouts/duels, a card catalog editor and a balancing simulator. |
 
 ## Keeping these docs current
 
