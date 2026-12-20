@@ -30,6 +30,7 @@ outro_ms = 4000
 [settings.reveal]
 cards_per_page = 6
 page_ms = 6000
+card_variant = "compact"  # or "detailed"
 
 # Rarities from most common to rarest. How often each drops is decided per pack.
 [settings.rarities.common]

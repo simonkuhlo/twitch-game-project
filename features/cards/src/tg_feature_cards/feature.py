@@ -46,6 +46,9 @@ class RevealSettings(StrictModel):
     """Cards shown at once. A pack with more cards shows them in several pages, one by one."""
     page_ms: int = Field(default=6000, ge=500)
     """How long each page is shown, in milliseconds."""
+    card_variant: Literal["compact", "detailed"] = "compact"
+    """Card face the reveal draws: ``compact`` (image, name, one line; reads well on stream)
+    or ``detailed`` (header, image, info bar, stats). Template ``cues/card-<variant>.html``."""
 
 
 class DefaultImages(StrictModel):
@@ -170,6 +173,7 @@ def reveal_data(
         "count": len(cards),
         "page_ms": settings.reveal.page_ms,
         "page_count": len(pages),
+        "variant": settings.reveal.card_variant,
         "pages": pages,
     }
 
