@@ -411,3 +411,12 @@ async def test_invalid_feature_settings_are_refused_with_paths(manager: Manager,
 
     unknown = await ask(manager, FeatureSettingsRequested(feature="nope"), FeatureSettingsReported)
     assert unknown.settings is None
+
+
+async def test_snapshot_exposes_web_ui_links(manager: Manager):
+    manager.build()
+    snapshot = manager.snapshot()
+    assert [(ui.name, ui.url) for ui in snapshot.web_uis] == [
+        ("Overlay", "http://127.0.0.1:0/"),
+        ("Player page", "http://127.0.0.1:0/"),
+    ]

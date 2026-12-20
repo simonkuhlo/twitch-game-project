@@ -27,6 +27,10 @@ export function Dashboard() {
           <h2>Scenario</h2>
           <${Scenario} />
         </section>
+        <section>
+          <h2>Open page</h2>
+          <${WebUis} />
+        </section>
       </aside>
       <section class="panel">
         <nav class="tabs">
@@ -91,6 +95,19 @@ function Scenario() {
           ? actions.map((a) => html`<span class="chip">${a}</span>`)
           : html`<span class="muted">no actions available</span>`}
       </div>
+    </div>`;
+}
+
+function WebUis() {
+  const { state } = useStore();
+  if (!state) return null;
+  if (!state.web_uis.length) return html`<p class="muted">No web pages.</p>`;
+  return html`
+    <div class="web-links">
+      ${state.web_uis.map((ui) => html`
+        <a key=${ui.name} class="open-link" href=${ui.url} target="_blank" rel="noopener">
+          Open ${ui.name}
+        </a>`)}
     </div>`;
 }
 

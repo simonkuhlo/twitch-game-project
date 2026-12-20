@@ -147,3 +147,15 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 
 /* The form itself is styled by the kit (/static/common/form/form.css). */
 .small { padding: 1px 7px; font-size: 12px; }
+
+.web-links { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.open-link {
+  display: inline-block;
+  color: var(--accent);
+  text-decoration: none;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+.open-link:hover { border-color: var(--accent); }

@@ -89,6 +89,7 @@ class System:
     features: list[LoadedFeature[Any]]
     game: GameHost
     scenarios: ScenarioTable
+    overlay: OverlayService
 
     @property
     def actions(self) -> list[str]:
@@ -127,9 +128,17 @@ def build_system(
         player_web = PlayerWeb(web, app_on_twitch, data_dir=app.storage.data_dir)
     game = GameHost(bus, features, scenarios, data_dir=app.storage.data_dir, web=player_web)
     supervisor.add(game)
-    supervisor.add(OverlayService(bus, features, store.load("overlay", OverlaySettings)))
+    overlay = OverlayService(bus, features, store.load("overlay", OverlaySettings))
+    supervisor.add(overlay)
     if obs.enabled:
         supervisor.add(ObsGateway(bus, obs))
     if twitch.enabled:
         supervisor.add(TwitchGateway(bus, twitch))
-    return System(bus=bus, supervisor=supervisor, features=features, game=game, scenarios=scenarios)
+    return System(
+        bus=bus,
+        supervisor=supervisor,
+        features=features,
+        game=game,
+        scenarios=scenarios,
+        overlay=overlay,
+    )

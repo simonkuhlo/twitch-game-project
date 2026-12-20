@@ -6,6 +6,7 @@ config and data folders. Needs ``uv run playwright install chromium`` once (see 
 
 import asyncio
 import logging
+import re
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -105,7 +106,7 @@ def live(tmp_path: Path) -> Iterator[LiveSystem]:
 
 def test_dashboard_shows_services_and_live_events(live: LiveSystem, page: Page):
     page.goto(live.manager_url)
-    expect(page).to_have_title("Dashboard · tgame manager")
+    expect(page).to_have_title("Dashboard Â· tgame manager")
     overlay = page.locator('tr[data-service="overlay"]')
     expect(overlay.locator(".pill")).to_have_text("running")
     expect(page.locator('tr[data-service="game"] .pill')).to_have_text("running")
@@ -225,3 +226,13 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     page.goto(f"{live.player_url}/f/cards/")
     expect(page.get_by_role("heading", name="Character")).to_be_visible()
     expect(page.get_by_text("Gunslinger").first).to_be_visible()
+
+
+def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    overlay = page.get_by_role("link", name="Open Overlay")
+    player = page.get_by_role("link", name="Open Player page")
+    expect(overlay).to_be_visible()
+    expect(player).to_be_visible()
+    expect(overlay).to_have_attribute("href", re.compile(r"http://127\.0\.0\.1:\d+/$"))
+    expect(player).to_have_attribute("href", re.compile(r"http://(localhost|127\.0\.0\.1):\d+/$"))
