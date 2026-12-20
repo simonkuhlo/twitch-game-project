@@ -223,5 +223,6 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     expect(page.locator(".who")).to_have_text("tester")
 
     page.goto(f"{live.player_url}/f/cards/")
-    expect(page.get_by_role("heading", name="Character")).to_be_visible()
-    expect(page.get_by_text("Gunslinger").first).to_be_visible()
+    # A new player only has the default character, so there is no character choice yet.
+    expect(page.get_by_role("heading", name="Gunslinger's loadout")).to_be_visible()
+    expect(page.get_by_role("heading", name="Character")).to_have_count(0)

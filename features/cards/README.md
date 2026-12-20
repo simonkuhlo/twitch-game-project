@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose their character and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. The design is in [docs/game-plan.md](../../docs/game-plan.md).
+The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. The design is in [docs/game-plan.md](../../docs/game-plan.md).
 
 | | |
 |---|---|
@@ -11,9 +11,9 @@ The card game. Viewers open **packs** with channel points, collect **cards** and
 
 ## Concepts
 
-- **Card**: a collectible with a `kind`. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate. Each card has a **rarity** and a **size** (how much slot capacity it takes).
+- **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable.
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. Every pack gets its own channel point reward.
-- **Character**: an archetype with base stats and **slot groups** (e.g. 3 weapon slots). Every player has one active character, the `default_character` until they choose another one on the player page.
+- **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
 - **Inventory**: per player, a count per card.
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
 - **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
@@ -29,7 +29,7 @@ The viewer opens a pack:
 
 1. The pack is the one named by the trigger's `args.pack` (one trigger per pack, see below).
 2. Its cards are rolled (see [Pack rolls](#pack-rolls)).
-3. They are added to the viewer's inventory and, with `auto_equip`, put into free matching slots of the viewer's active character.
+3. They are added to the viewer's inventory and, with `auto_equip`, equipable cards are put into free matching slots of the viewer's active character. A pulled character card only makes the character playable; the viewer switches to it on the player page.
 4. The [`pack_opened`](#cardspack_opened) cue shows them in the overlay.
 5. A channel point redemption is marked fulfilled. If something fails before the cards are stored (e.g. the database isn't writable), the handler fails and the game host refunds the redemption; no cue is shown.
 
@@ -120,9 +120,9 @@ Startup fails with a clear message if a pack gives a rarity (weight above 0) tha
 
 ## Loadouts and auto-equip
 
-A slot group holds cards up to its `amount`: every equipped card takes up its `size`. A group accepts the card kinds listed in its `kinds` (empty: any kind).
+A slot group holds cards up to its `amount`: every equipped card takes up its `size`. A group accepts the card kinds listed in its `kinds` (empty: any equipable kind). Character cards never go into slots.
 
-With `auto_equip = true`, each new card goes into the **first** slot group (in the character's order) that accepts its kind and still has room. If none has room, the card only goes to the inventory. A card is equipped at most as often as the player owns it.
+With `auto_equip = true`, each new equipable card goes into the **first** slot group (in the character's order) that accepts its kind and still has room. If none has room, the card only goes to the inventory. A card is equipped at most as often as the player owns it.
 
 Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
 
@@ -130,7 +130,7 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 
 1. **Challenge.** `!duel @bob` challenges Bob, `!duel` challenges anyone. The challenger needs a weapon equipped. A challenge waits `challenge_timeout` seconds; it then expires without a message. Between two challenges, a viewer waits `cooldown` seconds.
 2. **Answer.** Bob types `!accept` or `!decline`; an open challenge is accepted by whoever types `!accept` first. Pending challenges live in memory: a restart forgets them.
-3. **Fight.** On accept, both players' **active characters** with their current loadouts fight (the challenger is side 0). The fight is [simulated](#combat) right away; its result is stored and used-up burn traits are removed from the inventory (and from loadouts holding more copies than are left), in one transaction.
+3. **Fight.** On accept, both players' **active characters** (see [Concepts](#concepts)) with their current loadouts fight (the challenger is side 0). The fight is [simulated](#combat) right away; its result is stored and used-up burn traits are removed from the inventory (and from loadouts holding more copies than are left), in one transaction.
 4. **Replay.** The [`cards.duel`](#cardsduel) cue replays the fight in the overlay. Replays play **one after another**: at most `max_waiting` wait while one plays; accepting more is refused ("the arena is full"). Chat gets `starting` when a replay begins and the result (`won` or `draw`) when it ends, so chat doesn't spoil the fight. `!duelstats` already counts a duel whose replay is still waiting.
 5. **Glory only.** Duels change no cards except used-up burn traits; they count wins, losses and draws.
 
@@ -293,17 +293,17 @@ Each run uses the next seed, so `--seed 5 --runs 1` repeats the sixth fight of `
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: character choice, the active character's loadout editor, the collection, and their duels (stats and the latest `duels.page_history` duels). See the guide for what viewers see.
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: choice among the characters the viewer may play, the active character's loadout editor, the collection (character cards included), and their duels (stats and the latest `duels.page_history` duels). See the guide for what viewers see.
 
-Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: each slot group exists and accepts the kinds put into it, the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
+Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
 API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name and weapon stats), `owned` (card id → copies), `characters` (stats and slot groups), `active_character`, `loadouts` (character id → slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
-| `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character |
-| `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}`; `404` for an unknown character |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) and weapon stats), `owned` (card id → copies), `characters` the player may play (stats and slot groups), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
+| `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
 The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
 
@@ -311,22 +311,22 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 
 ## Admin panel
 
-In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character, *Give a pack*, the whole catalog with owned counts, every character's loadout and the latest 50 duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest 50 duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
 
 API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, then cards owned but no longer in the catalog with `known: false`), `characters` (slot groups and cleaned `loadout`), `active_character`, `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, then cards owned but no longer in the catalog with `known: false`), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
 | `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
-| `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character |
+| `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |
 | `PUT /players/<id>/loadout/<character>` | `{"slots": {...}}` | Checked like the player page's; `422` with the problems |
 | `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels stay |
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 
-| `GET /catalog` | | For the balancing page: `characters` (with slot groups), `cards` (rarest first), `default_runs`, `max_duels` |
+| `GET /catalog` | | For the balancing page: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `default_runs`, `max_duels` |
 | `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
 | `GET /catalog/edit` | | The `cards` as saved in config (each like a `[[settings.cards]]` table), `version`, `error` (if the saved settings are invalid), `locked` (cards set in a local file or variable), `rarities`, `weapon_types`, `action_types`, `kind_names`, `owned` (card id → copies all players own), `restart_needed` (saved cards differ from the running ones) |
 | `PUT /catalog/edit` | `{"cards": [...], "version": "<from GET>"}` | `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (each `path` inside `settings`, e.g. `["cards", 3, "weapon", "damage"]`, and `message`), `version`. `503` while no manager runs |
@@ -341,7 +341,7 @@ Sides alternate between duels, so the engine's side order can't skew the result,
 
 ### Card catalog editor
 
-The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, and a damage-per-second estimate for weapons. A trait's `rules` are edited as JSON (the manager's settings form has a structured form for them).
+The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list, characters included, more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. A trait's `rules` and a character's `slots` are edited as JSON (the manager's settings form has a structured form for them).
 
 *Save* goes through the manager over the bus (`ctx.save_settings`), which writes `config/features/cards.toml` exactly like its settings page: only the `cards` list changes, comments elsewhere are kept, and the whole system is checked first; problems come back next to the card. The new catalog is used **after a system restart** (the page says so while the saved cards differ from the running ones). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
 
@@ -354,12 +354,11 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 | `rarities` | table of rarities | Common, Uncommon, Rare, Epic | One `[settings.rarities.<key>]` table per rarity, **from most common to rarest** (this order sorts the collection reply). Tables merge with the defaults key by key |
 | `weapon_types` | list of text | `["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]` | Allowed `weapon_type` values of weapon cards |
 | `action_types` | list of text | `["single", "double", "triple"]` | Allowed `action_type` values of weapon cards |
-| `cards` | list of cards, at least 1 | see `defaults.toml` | One `[[settings.cards]]` entry per card. Your list **replaces** the default list as a whole |
-| `characters` | list of characters, at least 1 | Gunslinger, Sharpshooter | One `[[settings.characters]]` entry per character. Replaces the default list as a whole |
-| `default_character` | character id | `"gunslinger"` | The character of players who haven't chosen one |
+| `cards` | list of cards, at least 1 character | see `defaults.toml` (Gunslinger, Sharpshooter and their cards) | One `[[settings.cards]]` entry per card, characters included. Your list **replaces** the default list as a whole |
+| `default_character` | id of a character card | `"gunslinger"` | Every player can play it without owning it; the character of players who haven't chosen one |
 | `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
-| `auto_equip` | boolean | `true` | Put new cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
-| `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Example: `{ pocket_pistol = 1, quick_hand = 1 }` |
+| `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
+| `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ pocket_pistol = 1, quick_hand = 1 }` |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |
@@ -386,12 +385,17 @@ A card, `[[settings.cards]]`. All cards:
 |-----|------|---------|---------|
 | `id` | text: lowercase letters, digits, `_` | required | Stable key stored in inventories and loadouts. Keep it when renaming the card, or players lose it |
 | `name` | text, 1–60 characters | required | Shown to viewers |
-| `kind` | `"weapon"`, `"trait"` or `"burn_trait"` | required | Decides the other fields and how combat uses the card |
+| `kind` | `"weapon"`, `"trait"`, `"burn_trait"` or `"character"` | required | Decides the other fields and how the game uses the card |
 | `rarity` | rarity key | required | Must be one of the `rarities` |
-| `size` | number ≥ 1 | `1` | Slot capacity it takes up when equipped |
 | `weight` | number > 0 | `1` | Relative chance among the cards of the same rarity in a pack |
 | `description` | text | `""` | Shown on the card in the overlay, e.g. what a trait does |
-| `image` | path, or omit | per kind, see `images` | Overlay image, relative to the feature's assets folder. Put new images in `assets/cards/` in the project folder, e.g. `image = "images/colt.png"` → `assets/cards/images/colt.png` |
+| `image` | path, or omit | per kind, see `images` | Overlay image, relative to the feature's assets folder. Put new images in `assets/cards/` in the project folder, e.g. `image = "images/colt.png"` → `assets/cards/images/colt.png`. A character's image is also used in the duel replay |
+
+Equipable cards (weapons and traits) also have:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `size` | number ≥ 1 | `1` | Slot capacity it takes up when equipped |
 
 Weapon cards (`kind = "weapon"`) also have, all required:
 
@@ -408,17 +412,29 @@ Weapon cards (`kind = "weapon"`) also have, all required:
 
 Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
 
-A character, `[[settings.characters]]`:
+Character cards (`kind = "character"`) have no `size` and also have, both required:
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `id` | text: lowercase letters, digits, `_` | Stable key stored with players and loadouts |
-| `name` | text | Shown to viewers |
 | `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
 | `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
-| `image` | path, or omit | Duel replay image, relative to the assets folder. Default: `images.character` |
 
-A slot group, an entry of `slots`: `id` (stable key), `name` (shown to viewers), `amount` (capacity, ≥ 1) and `kinds` (list of card kinds it accepts; empty or omitted: any kind).
+Their `id` is also stored with players (the chosen character) and loadouts.
+
+```toml
+[[settings.cards]]
+id = "gunslinger"
+name = "Gunslinger"
+kind = "character"
+rarity = "common"
+stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+```
+
+A slot group, an entry of `slots`: `id` (stable key), `name` (shown to viewers), `amount` (capacity, ≥ 1) and `kinds` (list of equipable kinds it accepts: `weapon`, `trait`, `burn_trait`; empty or omitted: any of them).
 
 A pack, `[[settings.packs]]`:
 
@@ -429,7 +445,7 @@ A pack, `[[settings.packs]]`:
 | `amounts` | table: card count → weight | required | E.g. `{ 1 = 69, 2 = 29, 3 = 2 }`. Counts ≥ 1, at least one weight above 0 |
 | `rarities` | table: rarity → weight | required | E.g. `{ common = 70, rare = 30 }`. Rarities left out never drop |
 | `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
-| `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop. With `cards` empty too, every card can drop |
+| `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop, e.g. `["character"]` for a character pack. With `cards` empty too, every card can drop, characters included |
 | `image` | path, or omit | `images.pack` | Overlay image of the pack |
 
 `[settings.combat]`:
@@ -501,7 +517,7 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 | `cards_per_page` | `6` | Cards shown at once. Packs with more cards show them in pages, one after another |
 | `page_ms` | `6000` | How long each page is shown, in milliseconds. The cue lasts `page_ms` × number of pages |
 
-`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `pack` (`"images/pack.svg"`) and `character` (`"images/character.svg"`, for the duel replay).
+`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `character` (`"images/character.svg"`, for character cards and the duel replay) and `pack` (`"images/pack.svg"`).
 
 `[settings.texts]`. `{placeholders}` are filled in; an unknown placeholder fails at startup.
 
@@ -517,7 +533,7 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 | `slot` | `"{slot}: {cards}"` | One slot group: `{slot}` (its name), `{cards}` |
 | `slot_separator` | `" \| "` | Between slot groups |
 | `empty_slot` | `"-"` | Shown for a slot group without cards |
-| `kinds` | `weapon = "Weapon"`, `trait = "Trait"`, `burn_trait = "Burn trait"` | Names of the card kinds, in texts and the overlay |
+| `kinds` | `weapon = "Weapon"`, `trait = "Trait"`, `burn_trait = "Burn trait"`, `character = "Character"` | Names of the card kinds, in texts and the overlay |
 
 ## Cues
 
@@ -570,7 +586,7 @@ Customize it like the other cue: copy [`assets/cues/duel.html`](src/tg_feature_c
 
 | Table | Columns |
 |-------|---------|
-| `players` | Twitch user id, login, display name, active character (empty: `default_character`) |
+| `players` | Twitch user id, login, display name, chosen character (empty: `default_character`; a character they no longer own is kept, but they play the default) |
 | `inventory` | player id, card `id`, count |
 | `loadouts` | player id, character `id`, slot group `id`, position, card `id` |
 | `duels` | time (UTC), the engine's random seed, both player ids and character ids, winner's player id (empty: a draw), duration in combat seconds |

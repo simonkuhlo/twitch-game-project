@@ -31,8 +31,8 @@ from typing import Literal
 from pydantic import Field
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.cards import Card, TraitCard, WeaponCard
-from tg_feature_cards.domain.characters import Character, clean_loadout
+from tg_feature_cards.domain.cards import Card, Character, TraitCard, WeaponCard
+from tg_feature_cards.domain.characters import clean_loadout
 from tg_feature_cards.domain.combat.stats import Modifier, base_value, evaluate
 from tg_feature_cards.domain.combat.timeline import (
     Attack,
@@ -97,6 +97,8 @@ def combatant(
                     weapons.append(weapon)
                 case TraitCard() as trait:
                     traits.append(trait)
+                case Character():  # never in a cleaned loadout: characters aren't equipable
+                    pass
     return Combatant(name=name, character=character, weapons=tuple(weapons), traits=tuple(traits))
 
 

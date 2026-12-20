@@ -180,6 +180,7 @@ def character(**stats: float) -> Character:
         {
             "id": "hero",
             "name": "Hero",
+            "rarity": "common",
             "stats": base | stats,
             "slots": [{"id": "s", "name": "S", "amount": 9}],
         }

@@ -11,7 +11,7 @@ For now the page is meant for **this computer and your home network** only (deci
 1. **Log in** with Twitch (see below). The page only learns who they are: their Twitch id, login name and display name. It gets no permissions on their account and keeps no Twitch token.
 2. The **start page** lists the pages of the enabled features, e.g. *Your cards*.
 3. A feature's page, e.g. the cards page:
-   - **Character**: the configured characters with their stats and slots; *Play as …* makes one the active character.
+   - **Character**: the characters the viewer can play, with their stats and slots: the default character, and every character whose card they own. *Play as …* makes one the active character. Shown once they have more than one.
    - **Loadout**: the active character's slot groups, each shown as its slots (a card of size 2 covers two). Cards are equipped by **drag and drop**:
      - from the collection onto a slot: an empty slot adds the card at the end of the group; a card adds it before that card, or replaces it if the group is full (the replaced card goes back to the collection);
      - onto another card of the same group: moves it to that position (the order matters in combat);
@@ -19,7 +19,7 @@ For now the page is meant for **this computer and your home network** only (deci
      - back onto the collection: takes it out.
 
      While dragging, groups that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels. The buttons still work too: *Remove* takes a card out, the collection's *Equip to…* adds one at the end of a group. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
-   - **Collection**: every card the viewer owns, rarest first, with how many copies are still free.
+   - **Collection**: every card the viewer owns, rarest first, with how many copies are still free. Character cards are in it too; they can't be equipped, the active one is marked *Active*.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
@@ -36,9 +36,9 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 
 **Using it:** type part of a login or display name on the left (empty lists everyone); pick a player. Every feature with admin tools shows a panel for them. The address keeps the player (`/admin?player=<id>`), so a reload or a bookmark opens them again. With the [cards feature](../../features/cards/README.md#admin-panel):
 
-- **Duel stats** (won, lost, drawn) and the **active character**.
+- **Duel stats** (won, lost, drawn) and the **active character**: only characters the player owns (or the default one) can be chosen. If they chose a character whose card they no longer have, the panel says so; they play the default one until they get the card again.
 - **Give a pack**: opens a pack for the player, silently (no overlay, no chat), and shows what was pulled.
-- **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them.
+- **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them. Character cards are listed too: giving one lets the player play that character.
 - **Loadouts** of every character; *×* removes an equipped card.
 - **Duels**, the latest 50: *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
 - **Take all cards**: removes every card and loadout and resets the character. Duels stay.

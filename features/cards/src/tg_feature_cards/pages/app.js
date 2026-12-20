@@ -212,6 +212,11 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip, dragga
       ${data.cards.length === 0 && html`<p class="muted">No cards yet. Open a pack on stream!</p>`}
       <div class="grid">
         ${shown.map((card) => {
+          if (!card.equipable) {
+            return html`<${CardTile} card=${card} rarity=${rarities[card.rarity]} count=${data.owned[card.id]}>
+              ${card.kind === "character" && card.id === data.active_character && html`<span class="badge">Active</span>`}
+            <//>`;
+          }
           const targets = groups.filter((g) => fits(g, card));
           const left = free(card.id);
           return html`
@@ -253,6 +258,6 @@ const normalize = (loadout, character) =>
   Object.fromEntries(character.slots.map((g) => [g.id, loadout[g.id] || []]));
 
 const kindName = (data) => (kind) => data.cards.find((c) => c.kind === kind)?.kind_name
-  || { weapon: "Weapon", trait: "Trait", burn_trait: "Burn trait" }[kind] || kind;
+  || { weapon: "Weapon", trait: "Trait", burn_trait: "Burn trait", character: "Character" }[kind] || kind;
 
 render(html`<${Page} feature="cards" title="Your cards"><${App} /><//>`, document.getElementById("app"));

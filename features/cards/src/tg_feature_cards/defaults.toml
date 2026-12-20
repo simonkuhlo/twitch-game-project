@@ -1,6 +1,6 @@
 # Defaults shipped with the cards feature.
 # Override any of these in config/features/cards.toml (or TGAME_FEATURES__CARDS__* variables).
-# Lists ([[settings.cards]], [[settings.characters]], [[settings.packs]]) replace these
+# Lists ([[settings.cards]], [[settings.packs]]) replace these
 # defaults as a whole; tables (like [settings.rarities]) are merged key by key.
 # Every setting is described in features/cards/README.md.
 
@@ -49,10 +49,14 @@ name = "Epic"
 color = "#B05CFF"
 
 # --- Characters -------------------------------------------------------------------
+# Character cards (kind = "character"): a player plays one they own, or the
+# default_character, which everybody can play.
 
-[[settings.characters]]
+[[settings.cards]]
 id = "gunslinger"
 name = "Gunslinger"
+kind = "character"
+rarity = "common"
 stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
 slots = [
   { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
@@ -61,9 +65,11 @@ slots = [
   { id = "universal", name = "Universal", amount = 1 },
 ]
 
-[[settings.characters]]
+[[settings.cards]]
 id = "sharpshooter"
 name = "Sharpshooter"
+kind = "character"
+rarity = "rare"
 stats = { max_health = 80, accuracy = 90, crit_chance = 20, action_rate = 1.4 }
 slots = [
   { id = "weapons", name = "Weapons", amount = 2, kinds = ["weapon"] },

@@ -8,12 +8,13 @@ The game host lets only admins reach these routes. Every route works on one play
 - ``PUT    /players/{id}/cards/{card}``        ``{"count": n}``: own exactly n copies (0: none)
 - ``POST   /players/{id}/packs/{pack}``        open a pack for them (no overlay, no chat)
 - ``PUT    /players/{id}/character``           ``{"character": id}``: the active character
+  (``422`` if the player doesn't own it; the default character is always allowed)
 - ``PUT    /players/{id}/loadout/{character}`` ``{"slots": {...}}``: a whole loadout,
   checked like the player page does (``422`` with the problems)
 - ``DELETE /players/{id}/cards``               take every card and loadout away
 - ``DELETE /players/{id}/duels/{duel}``        forget one duel (both players' stats change)
 - ``DELETE /players/{id}/duels``               forget all their duels
-- ``GET    /catalog``                          characters and cards, for building loadouts
+- ``GET    /catalog``                          characters and equipable cards, for loadouts
 - ``POST   /balance``                          simulate every pair of loadouts (see
   :class:`BalanceRequest`); ``422`` if a loadout can't be built or it's too many duels
 - ``GET    /catalog/edit``                     the cards as saved in config, to edit them
@@ -39,6 +40,7 @@ from tg_feature_cards.domain import (
     CARD_KINDS,
     Loadout,
     clean_loadout,
+    is_equipable,
     loadout_problems,
     roll_pack,
 )
@@ -75,6 +77,8 @@ class AdminSlot(BaseModel):
 class AdminCharacter(BaseModel):
     id: str
     name: str
+    playable: bool
+    """The player owns it, or it is the default character."""
     slots: list[AdminSlot]
     loadout: Loadout
     """As the rules allow it today."""
@@ -90,7 +94,11 @@ class AdminPlayerData(BaseModel):
     cards: list[AdminCard]
     """Every card of the catalog, rarest first, then cards owned but no longer in it."""
     characters: list[AdminCharacter]
+    """Every character, playable or not (loadouts of characters no longer owned are kept)."""
     active_character: str
+    """The character the player plays."""
+    chosen_character: str | None
+    """The stored choice; differs from ``active_character`` while they don't own it."""
     packs: list[AdminPack]
     stats: DuelStatsInfo
     duels: list[DuelInfo]
@@ -179,7 +187,7 @@ class CatalogCard(BaseModel):
 class CatalogSummary(BaseModel):
     characters: list[CatalogCharacter]
     cards: list[CatalogCard]
-    """Rarest first."""
+    """The equipable cards, rarest first."""
     default_runs: int
     max_duels: int
 
@@ -240,6 +248,7 @@ class BalanceResult(BaseModel):
 
 def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) -> AdminPlayerData:
     owned = store.inventory_of(db, player.id)
+    chosen = store.active_character_id(db, player.id)
     cards = [
         AdminCard(
             id=card.id,
@@ -264,6 +273,7 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
             AdminCharacter(
                 id=character.id,
                 name=character.name,
+                playable=settings.can_play(character.id, owned),
                 slots=[AdminSlot(id=g.id, name=g.name, amount=g.amount) for g in character.slots],
                 loadout=clean_loadout(
                     character,
@@ -273,7 +283,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
             )
             for character in settings.characters
         ],
-        active_character=settings.character(store.active_character_id(db, player.id)).id,
+        active_character=settings.active_character(chosen, owned).id,
+        chosen_character=chosen,
         packs=[AdminPack(id=pack.id, name=pack.name) for pack in settings.packs],
         stats=duel_stats_info(db, player.id),
         duels=duel_infos(db, settings, player.id, DUELS_SHOWN),
@@ -377,6 +388,7 @@ def admin_router(
                     size=card.size,
                 )
                 for card in settings.by_rarity(settings.cards)
+                if is_equipable(card)
             ],
             default_runs=settings.balancing.default_runs,
             max_duels=settings.balancing.max_duels,
@@ -466,11 +478,16 @@ def admin_router(
     async def choose_character(  # pyright: ignore[reportUnusedFunction]
         player_id: str, body: CharacterChoice, admin: CurrentAdmin
     ) -> AdminPlayerData:
-        if body.character not in settings.character_by_id:
+        character = settings.character_by_id.get(body.character)
+        if character is None:
             raise HTTPException(422, [f"There is no character {body.character!r}."])
 
         def choose(db: sqlite3.Connection) -> AdminPlayerData:
             who = _player(db, player_id)
+            if not settings.can_play(character.id, store.inventory_of(db, who.id)):
+                raise HTTPException(
+                    422, [f"{who.display_name} doesn't own {character.name}. Give the card first."]
+                )
             store.set_active_character(db, who.id, body.character)
             logger.info("Admin %s set %s's character to %s", admin.login, who.login, body.character)
             return admin_data(db, settings, who)

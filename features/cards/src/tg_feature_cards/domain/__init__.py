@@ -5,13 +5,24 @@ reused by anything that needs the rules (later: the combat engine and the player
 """
 
 from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
-from tg_feature_cards.domain.cards import CARD_KINDS, Card, CardKind, Rarity, TraitCard, WeaponCard
+from tg_feature_cards.domain.cards import (
+    CARD_KINDS,
+    EQUIPABLE_KINDS,
+    BaseStats,
+    Card,
+    CardKind,
+    Character,
+    EquipableCard,
+    EquipableKind,
+    Rarity,
+    SlotGroup,
+    TraitCard,
+    WeaponCard,
+    is_equipable,
+)
 from tg_feature_cards.domain.catalog import Catalog
 from tg_feature_cards.domain.characters import (
-    BaseStats,
-    Character,
     Loadout,
-    SlotGroup,
     auto_equip,
     clean_loadout,
     loadout_problems,
@@ -20,12 +31,15 @@ from tg_feature_cards.domain.packs import Pack, roll_pack
 
 __all__ = [
     "CARD_KINDS",
+    "EQUIPABLE_KINDS",
     "ID_PATTERN",
     "BaseStats",
     "Card",
     "CardKind",
     "Catalog",
     "Character",
+    "EquipableCard",
+    "EquipableKind",
     "Loadout",
     "Pack",
     "Rarity",
@@ -35,6 +49,7 @@ __all__ = [
     "WeaponCard",
     "auto_equip",
     "clean_loadout",
+    "is_equipable",
     "loadout_problems",
     "roll_pack",
 ]

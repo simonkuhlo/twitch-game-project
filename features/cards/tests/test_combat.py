@@ -44,6 +44,7 @@ def character(**stats: float) -> Character:
         {
             "id": "hero",
             "name": "Hero",
+            "rarity": "common",
             "stats": base | stats,
             "slots": [{"id": "all", "name": "All", "amount": 10}],
         }
@@ -274,6 +275,7 @@ def test_combatant_takes_cards_from_a_loadout_in_slot_order():
         {
             "id": "hero",
             "name": "Hero",
+            "rarity": "common",
             "stats": {"max_health": 1, "accuracy": 1, "crit_chance": 1, "action_rate": 1},
             "slots": [
                 {"id": "weapons", "name": "W", "amount": 2, "kinds": ["weapon"]},
