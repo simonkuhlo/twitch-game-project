@@ -12,7 +12,7 @@ The workflow runs when an issue is closed, when a `housekeeping/*` tag is pushed
 
 ### 1. Collect
 
-Everything since the last session. Each session ends by tagging the commit it checked with `housekeeping/YYYY-MM-DD`; the newest such tag is the starting point:
+Everything since the last session. Each session ends by tagging the commit it checked with `housekeeping/YYYY-MM-DD` (a second session on the same day adds `-2`, then `-3`, to the tag, the branch and the report title); the newest such tag is the starting point:
 
 ```powershell
 git tag --list "housekeeping/*" --sort=-creatordate

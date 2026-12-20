@@ -1,4 +1,4 @@
-# The player page, where viewers log in with Twitch and manage their cards: http://localhost:8092/
+# The player page, where viewers log in with Twitch and use what the features offer them: http://localhost:8092/
 # Guide: docs/guide/player-page.md
 host = "127.0.0.1"          # "0.0.0.0" opens it to other devices in your network (plain HTTP)
 port = 8092
