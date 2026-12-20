@@ -17,7 +17,8 @@ Routes:
 - ``/api/admin/tools``           the features' admin tool pages (admins only)
 - ``/f/<feature>/api/admin/*``   the feature's admin router (``ctx.admin(router=...)``), admins only
 - ``/f/<feature>/api/*``         the feature's API router (``ctx.web(router=...)``)
-- ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files)
+- ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files), overrides from
+                                 ``assets_override_dir`` first
 - ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
 
 Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
@@ -51,6 +52,7 @@ from tg_game.web.twitch_login import LoginFailedError, TwitchApp, TwitchLogin
 from tg_runtime import (
     NO_STORE,
     AdminContribution,
+    AssetResolver,
     CurrentAdmin,
     EmbeddedServer,
     WebContribution,
@@ -340,13 +342,21 @@ def create_app(
                 dependencies=[Depends(require_admin)],
             )
 
+    asset_dirs = {c.feature: c.assets_dir for c in contributions if c.assets_dir is not None}
+    assets = AssetResolver(asset_dirs, settings.assets_override_dir)
+
+    @app.get("/f/{feature}/assets/{path:path}", include_in_schema=False)
+    async def feature_asset(feature: str, path: str) -> FileResponse:  # pyright: ignore[reportUnusedFunction]
+        file = assets.resolve(feature, path)
+        if file is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(file, headers=NO_STORE)  # overrides show up on next load
+
     for contribution in contributions:
         prefix = f"/f/{contribution.feature}"
         if contribution.router is not None:
             app.include_router(contribution.router, prefix=f"{prefix}/api")
         # Routes match in order: the API and the assets before the pages' catch-all mount.
-        if contribution.assets_dir is not None:
-            app.mount(f"{prefix}/assets", StaticFiles(directory=contribution.assets_dir))
         if contribution.pages_dir is not None:
             app.mount(prefix, StaticFiles(directory=contribution.pages_dir, html=True))
 

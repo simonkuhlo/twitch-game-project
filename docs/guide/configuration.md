@@ -210,6 +210,7 @@ port = 8092
 login = "device_code"
 redirect_url = "http://localhost:8092/login/callback"
 dev_login = false
+assets_override_dir = "assets"
 ```
 
 | Key | Type | Default | Meaning |
@@ -221,6 +222,7 @@ dev_login = false
 | `redirect_url` | text | `"http://localhost:8092/login/callback"` | For `login = "redirect"`: where Twitch sends viewers back. Must be registered in your Twitch application exactly like this. Change the port here if you change `port` |
 | `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page |
 | `session_days` | number ≥ 1 | `30` | How long a login lasts |
+| `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). The same folder as [`overlay.toml`](#overlaytoml). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
 
 ## `manager.toml`

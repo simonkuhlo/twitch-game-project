@@ -75,11 +75,13 @@ For example, `/assets/cards/images/pack.svg`. Files are sent with caching disabl
 
 ### Overriding assets
 
-To customize a template or image **without editing the feature**, put a file with the same relative path into the override folder (`assets/` in the project folder by default, configurable as `assets_override_dir` in [`overlay.toml`](configuration.md#overlaytoml)):
+To customize a template or image **without editing the feature**, put a file with the same relative path into the override folder (`assets/` in the project folder by default, configurable as `assets_override_dir` in [`overlay.toml`](configuration.md#overlaytoml) and [`web.toml`](configuration.md#webtoml)):
 
 ```
 assets/<feature>/<path>   is used instead of   the feature's assets/<path>
 ```
+
+Both the overlay and the player page serve the override (the player page uses the same files for card images).
 
 Example, a custom pack-opening cue:
 
