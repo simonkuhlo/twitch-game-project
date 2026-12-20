@@ -1,0 +1,14 @@
+<!-- Details of a character card (in card.html): stats on the left, slot groups on the right. -->
+<div class="cards-columns">
+  <table class="cards-stats">
+    <tr><th>Health</th><td>{{ character.stats.max_health }}</td></tr>
+    <tr><th>Accuracy</th><td>{{ character.stats.accuracy }}%</td></tr>
+    <tr><th>Crit</th><td>{{ character.stats.crit_chance }}%</td></tr>
+    <tr><th>Acts</th><td>{{ character.stats.action_rate }}s</td></tr>
+  </table>
+  <table class="cards-stats">
+    {{#each character.slots}}
+    <tr><th>{{ name }}</th><td>{{ amount }}</td></tr>
+    {{/each}}
+  </table>
+</div>

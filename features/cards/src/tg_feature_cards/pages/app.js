@@ -9,6 +9,7 @@
 import { html, render, useState, useEffect, useMemo, api, Page } from "/static/player.js";
 import { useDrag } from "./drag.js";
 import { applyDrop, canDropInto, cellsOf, copy, freeCopies, usedIn } from "./loadout.js";
+import { Card, MissingCard } from "./card.js";
 
 const API = "/f/cards/api";
 
@@ -111,10 +112,9 @@ function Cards({ data, setData }) {
                     style=${`grid-column: span ${cell.span}`} data-drop=${JSON.stringify(target)}
                     ...${draggable({ cardId: cell.cardId, group: group.id, index: cell.index })}>
                     ${card
-                      ? html`<${CardTile} card=${card} rarity=${rarities[card.rarity]} small>
-                          <button class="small ghost" onClick=${() => unequip(group, cell.index)}>Remove</button>
-                        <//>`
-                      : html`<div class="tile small">${cell.cardId}</div>`}
+                      ? html`<${Card} card=${card} rarity=${rarities[card.rarity]} variant="compact" />`
+                      : html`<${MissingCard} id=${cell.cardId} />`}
+                    <button class="small ghost" onClick=${() => unequip(group, cell.index)}>Remove</button>
                   </div>`;
               })}
             </div>
@@ -186,7 +186,7 @@ function Ghost({ drag, card, rarities }) {
   if (!card) return null;
   return html`
     <div class="drag-ghost" style=${`left: ${drag.x}px; top: ${drag.y}px`}>
-      <${CardTile} card=${card} rarity=${rarities[card.rarity]} small />
+      <${Card} card=${card} rarity=${rarities[card.rarity]} variant="compact" />
     </div>`;
 }
 
@@ -212,43 +212,36 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip, dragga
       ${data.cards.length === 0 && html`<p class="muted">No cards yet. Open a pack on stream!</p>`}
       <div class="grid">
         ${shown.map((card) => {
+          const owned = data.owned[card.id];
+          const face = html`<${Card} card=${card} rarity=${rarities[card.rarity]} variant="detailed" />`;
           if (!card.equipable) {
-            return html`<${CardTile} card=${card} rarity=${rarities[card.rarity]} count=${data.owned[card.id]}>
-              ${card.kind === "character" && card.id === data.active_character && html`<span class="badge">Active</span>`}
-            <//>`;
+            return html`
+              <div class="entry">
+                ${face}
+                <div class="entry-bar">
+                  ${owned > 1 && html`<span class="count">×${owned}</span>`}
+                  ${card.kind === "character" && card.id === data.active_character && html`<span class="badge">Active</span>`}
+                </div>
+              </div>`;
           }
           const targets = groups.filter((g) => fits(g, card));
           const left = free(card.id);
           return html`
-            <${CardTile} card=${card} rarity=${rarities[card.rarity]} count=${data.owned[card.id]}
-              drag=${left > 0 ? draggable({ cardId: card.id }) : {}}>
-              <span class="muted small">${left} of ${data.owned[card.id]} free</span>
-              ${left > 0 && targets.length > 0 && html`
-                <select onChange=${(e) => { const g = groups.find((x) => x.id === e.target.value); e.target.value = ""; if (g) onEquip(g, card); }}>
-                  <option value="">Equip to…</option>
-                  ${targets.map((g) => html`<option value=${g.id}>${g.name}</option>`)}
-                </select>`}
-            <//>`;
+            <div class="entry" ...${left > 0 ? draggable({ cardId: card.id }) : {}}>
+              ${face}
+              <div class="entry-bar">
+                ${owned > 1 && html`<span class="count">×${owned}</span>`}
+                <span class="muted small">${left} of ${owned} free</span>
+                ${left > 0 && targets.length > 0 && html`
+                  <select onChange=${(e) => { const g = groups.find((x) => x.id === e.target.value); e.target.value = ""; if (g) onEquip(g, card); }}>
+                    <option value="">Equip to…</option>
+                    ${targets.map((g) => html`<option value=${g.id}>${g.name}</option>`)}
+                  </select>`}
+              </div>
+            </div>`;
         })}
       </div>
     </section>`;
-}
-
-function CardTile({ card, rarity, count, small, drag = {}, children }) {
-  const color = rarity?.color || "#888";
-  return html`
-    <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description} ...${drag}>
-      <img src=${card.image} alt="" draggable=${false} />
-      <div class="name">${card.name}${count > 1 ? html` <span class="count">×${count}</span>` : ""}</div>
-      <div class="meta">${rarity?.name || card.rarity} · ${card.kind_name}${card.size > 1 ? ` · size ${card.size}` : ""}</div>
-      ${!small && card.weapon && html`
-        <div class="stats small">
-          ${card.weapon.damage} dmg · ${card.weapon.accuracy}% acc · ${card.weapon.cycle_time}s ·
-          ${card.weapon.max_loaded_ammo} ammo
-        </div>`}
-      ${!small && card.description && html`<div class="desc small">${card.description}</div>`}
-      <div class="actions">${children}</div>
-    </div>`;
 }
 
 // --- helpers -------------------------------------------------------------------

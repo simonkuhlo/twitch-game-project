@@ -41,6 +41,7 @@ A template is an HTML fragment. It can contain a `<style>` block, so a cue bring
 | `{{ a.b }}` | Nested values, if a feature passes structured data |
 | `{{ $assets }}` | URL of the feature's asset folder, for images, sounds and fonts: `{{ $assets }}/images/pack.svg` |
 | `{{#each list}}` … `{{/each}}` | Repeats what's between them for every entry of the list `list`, e.g. one card per entry. Inside, the entry's fields are placeholders (`{{ name }}`), plus `{{ $item }}` (the entry itself), `{{ $index }}` (0, 1, …) and `{{ $number }}` (1, 2, …). Everything from outside stays available. Blocks can be nested |
+| `{{> path }}` | Includes another template file from the same feature's assets. The path is relative to the feature's asset folder (the same root as `{{ $assets }}`), e.g. `{{> cues/card.html }}`. The included file is rendered with the same data and can use placeholders, `{{#each}}` and further includes. A `{field}` in the path is replaced by that data value, e.g. `{{> cues/card-details/{kind}.html }}` includes one file per kind; such a value may only contain letters, digits, `_` and `-` (otherwise nothing is included). Overrides apply to included files too |
 
 A list of cards:
 

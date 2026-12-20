@@ -1,0 +1,57 @@
+/* The card face (card.js). Shared page look comes from /static/player.css.
+   Sizes are the same for every kind; tune them here. */
+
+:root {
+  --card-detailed-w: 200px;
+  --card-detailed-h: 310px;
+  --card-compact-w: 120px;
+  --card-compact-h: 110px;
+}
+
+.card-face {
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--radius); background: var(--panel-2);
+  border: 2px solid var(--rarity); box-shadow: 0 0 10px color-mix(in srgb, var(--rarity) 30%, transparent);
+}
+.card-face img { width: 100%; height: 100%; object-fit: contain; }
+
+/* detailed: header, image, info bar, details */
+.card-face.detailed { width: var(--card-detailed-w); height: var(--card-detailed-h); }
+.card-face.detailed .card-header {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.card-face.detailed .card-name {
+  flex: 1; min-width: 0; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-face.detailed .card-size {
+  flex: none; min-width: 22px; padding: 0 5px; border-radius: 99px; text-align: center;
+  font-size: 12px; font-weight: 700; background: var(--rarity); color: var(--bg);
+}
+.card-face.detailed .card-image { flex: none; height: 80px; padding: 6px; }
+.card-face.detailed .card-info {
+  display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px;
+  font-size: 12px; color: var(--muted); border-block: 1px solid var(--border);
+}
+.card-face.detailed .card-rarity { color: var(--rarity); }
+.card-face.detailed .card-details {
+  flex: 1; min-height: 0; overflow: hidden; padding: 6px 8px; font-size: 12px; color: var(--muted);
+}
+.card-description {
+  margin: 0; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card-columns { display: flex; gap: 8px; }
+.card-columns > * { flex: 1; min-width: 0; }
+.card-stats { width: 100%; border-collapse: collapse; }
+.card-stats th { text-align: left; font-weight: 400; padding: 0 4px 0 0; white-space: nowrap; }
+.card-stats td { text-align: right; color: var(--text); padding: 0; white-space: nowrap; }
+
+/* compact: image, name */
+.card-face.compact { width: var(--card-compact-w); height: var(--card-compact-h); }
+.card-face.compact .card-image { flex: 1; min-height: 0; padding: 6px 6px 0; }
+.card-face.compact .card-name {
+  padding: 3px 6px 5px; text-align: center; font-weight: 700; font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-face.compact.missing { --rarity: var(--border); justify-content: center; color: var(--muted); }
