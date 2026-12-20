@@ -430,10 +430,12 @@ class PlayerWeb:
         """The broadcaster is an admin; remembered so it still is while Twitch is off."""
         if broadcaster == self.admins.broadcaster:
             return
-        self.admins.broadcaster = broadcaster
-        logger.info("Broadcaster %s is an admin of the player page", broadcaster.login)
+        # Remember first, so the broadcaster is never known in memory without being on disk:
+        # a stop (cancellation) can reach a write that is still queued for the database thread.
         if self._sessions is not None:
             await self._sessions.set_broadcaster(broadcaster)
+        self.admins.broadcaster = broadcaster
+        logger.info("Broadcaster %s is an admin of the player page", broadcaster.login)
 
     def _announce(self) -> None:
         loopback = is_loopback(self.settings.host)
