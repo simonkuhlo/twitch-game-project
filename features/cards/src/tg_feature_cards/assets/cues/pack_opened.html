@@ -4,15 +4,18 @@
   each page is shown for page_ms, and the cue lasts page_ms × page_count.
 
   Placeholders: {{ viewer }}, {{ pack }} (pack name), {{ pack_image }}, {{ count }} (cards),
-  {{ page_ms }}, {{ page_count }} and {{ $assets }}. {{#each pages}} repeats per page, with
+  {{ page_ms }}, {{ page_count }}, {{ variant }} (card face: compact or detailed, from
+  [settings.reveal] card_variant) and {{ $assets }}. {{#each pages}} repeats per page, with
   {{ $index }} the page number from 0; inside it {{#each cards}} repeats per card, with
-  the card's fields (see cues/card.html) and {{ $index }} (position on the page, from 0).
+  the card's fields (see cues/card-detailed.html) and {{ $index }} (position on the page,
+  from 0).
 
   To customize without touching the feature, copy this file to
   assets/cards/cues/pack_opened.html in the project root and edit the copy.
-  The card face itself is in cues/card.html, its look in cues/card-style.html and the
-  details per kind in cues/card-details/ (all included below); each can be overridden
-  the same way (e.g. assets/cards/cues/card.html).
+  The card face itself is in cues/card-<variant>.html (compact or detailed), its look in
+  cues/card-style.html and the parts per kind in cues/card-compact/ and cues/card-details/
+  (all included below); each can be overridden the same way (e.g.
+  assets/cards/cues/card-compact.html).
 -->
 <style>
   .cards-opened {
@@ -49,7 +52,7 @@
     justify-content: center;
     align-content: flex-start;
     gap: 14px;
-    max-width: 570px; /* three cards per row */
+    max-width: calc(3 * var(--cards-{{ variant }}-w) + 2 * 14px); /* three cards per row */
     opacity: 0;
     animation: cards-show 300ms ease-out forwards, cards-fade 300ms ease-in forwards;
     animation-delay: calc(var(--page) * var(--page-ms)),
@@ -77,7 +80,7 @@
     {{#each pages}}
     <div class="cards-page" style="--page: {{ $index }}">
       {{#each cards}}
-      {{> cues/card.html }}
+      {{> cues/card-{variant}.html }}
       {{/each}}
     </div>
     {{/each}}

@@ -7,7 +7,8 @@
 //              several loadout cells.
 //
 // The details row differs by kind: add or change an entry of DETAILS for a kind's own look.
-// The overlay's card face (assets/cues/card.html) has the same rows and fields.
+// The overlay's card faces (assets/cues/card-detailed.html, card-compact.html) have the same
+// rows and fields; the overlay's compact card adds one line by kind.
 
 import { html } from "/static/player.js";
 

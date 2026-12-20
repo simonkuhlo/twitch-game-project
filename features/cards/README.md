@@ -311,12 +311,12 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 
 ## Card face
 
-Every card is drawn the same way, on the player page (`pages/card.js`, `pages/card.css`) and in the overlay (`assets/cues/card.html`, `card-style.html`, `card-details/`), in one of two variants. Both have a border in the rarity's color; sizes are the same for every kind.
+Every card is drawn the same way, on the player page (`pages/card.js`, `pages/card.css`) and in the overlay (`assets/cues/card-detailed.html` with `card-details/`, `card-compact.html` with `card-compact/`, the look of both in `card-style.html`), in one of two variants. Both have a border in the rarity's color; sizes are the same for every kind.
 
 | Variant | Rows, top to bottom | Used by |
 |---------|---------------------|---------|
-| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection, overlay pack opening |
-| **compact** | Image, name | Player page loadout slots and the card being dragged. A fixed size by default; the page stretches it over every slot a card of size 2+ covers |
+| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection; overlay pack opening with `reveal.card_variant = "detailed"` |
+| **compact** | Image, name; in the overlay also one short line by kind | Player page loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
 The details depend on the kind:
 
@@ -326,7 +326,15 @@ The details depend on the kind:
 | `trait`, `burn_trait` | The description |
 | `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right |
 
-The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html`. Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--card-w/-h` in `card-style.html`.
+The overlay's compact card has one line under the name, in the rarity's color, also by kind:
+
+| Kind | Line |
+|------|------|
+| `weapon` | Damage and weapon type (*12 dmg · revolver*) |
+| `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
+| `character` | Health (*100 HP*) |
+
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
 ## Admin panel
 
@@ -546,6 +554,7 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 |-----|---------|---------|
 | `cards_per_page` | `6` | Cards shown at once. Packs with more cards show them in pages, one after another |
 | `page_ms` | `6000` | How long each page is shown, in milliseconds. The cue lasts `page_ms` × number of pages |
+| `card_variant` | `"compact"` | [Card face](#card-face) the cue draws: `"compact"` (image, name, one line) or `"detailed"` (header, image, info bar, details) |
 
 `[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `character` (`"images/character.svg"`, for character cards and the duel replay) and `pack` (`"images/pack.svg"`).
 
@@ -566,7 +575,7 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 
 ### `cards.pack_opened`
 
-Shown when a pack is opened: a header ("Alice opened the Starter Pack!") and all cards at once in a grid of up to three per row, each flipping in one after another with a frame and glow in its rarity's color. If the pack has more than `cards_per_page` cards, the grid shows them in pages, each for `page_ms`.
+Shown when a pack is opened: a header ("Alice opened the Starter Pack!") and all cards at once in a grid of up to three per row, each flipping in one after another with a frame and glow in its rarity's color. The cards are drawn in the [card face](#card-face) variant `card_variant` (compact by default). If the pack has more than `cards_per_page` cards, the grid shows them in pages, each for `page_ms`.
 
 | Config (`[cues.pack_opened]`) | Default |
 |-------------------------------|---------|
@@ -582,10 +591,11 @@ Template data:
 | `{{ pack_image }}` | The pack's `image`, or `images.pack`. Use it as `{{ $assets }}/{{ pack_image }}` |
 | `{{ count }}` | Number of cards |
 | `{{ page_ms }}`, `{{ page_count }}` | Page timing; the template uses them for its CSS animation delays |
+| `{{ variant }}` | `reveal.card_variant` (`compact` or `detailed`); the template includes `cues/card-{variant}.html` per card and sizes its grid by it |
 | `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (the key: `weapon`, `trait`, `burn_trait`, `character`), `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` (empty for characters), `{{ weapon }}` (object with `weapon_type`, `action_type`, `damage`, `accuracy`, `cycle_time`, `reload_time`, `max_loaded_ammo`, `crit_multiplier`, or null) and `{{ character }}` (object with `stats`: `max_health`, `accuracy`, `crit_chance`, `action_rate`, and `slots`: list of `name`, `amount`; or null) |
 | `{{ $assets }}` | Asset folder URL |
 
-To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card.html`](src/tg_feature_cards/assets/cues/card.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the details per kind in [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
+To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card-compact.html`](src/tg_feature_cards/assets/cues/card-compact.html) and [`card-detailed.html`](src/tg_feature_cards/assets/cues/card-detailed.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the parts per kind in [`card-compact/`](src/tg_feature_cards/assets/cues/card-compact/) and [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
 ### `cards.duel`
 

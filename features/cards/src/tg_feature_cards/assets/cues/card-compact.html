@@ -1,0 +1,15 @@
+<!--
+  One card face, the "compact" variant (the pack_opened cue's default, see
+  [settings.reveal] card_variant): image, name and one short line that depends on the
+  kind: cues/card-compact/<kind>.html. Like the player page's compact card, made for
+  reading on stream. The look is in cues/card-style.html.
+
+  Expects the same card fields as cues/card-detailed.html.
+  To customize, copy this file to assets/cards/cues/card-compact.html and edit the copy
+  (the same works for each file in card-compact/).
+-->
+      <div class="cards-card compact kind-{{ kind }}" style="--color: {{ color }}; --i: {{ $index }}">
+        <div class="cards-image"><img src="{{ $assets }}/{{ image }}" alt=""></div>
+        <div class="cards-name">{{ name }}</div>
+        <div class="cards-line">{{> cues/card-compact/{kind}.html }}</div>
+      </div>

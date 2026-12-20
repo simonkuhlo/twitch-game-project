@@ -6,7 +6,7 @@
 // nest); inside, the entry's fields are placeholders too, plus {{ $item }}, {{ $index }}
 // (0-based) and {{ $number }} (1-based).
 // {{> path }} includes another template from the feature's assets (path is relative to
-// {{ $assets }}, e.g. {{> cues/card.html }}). Included templates use the same context and
+// {{ $assets }}, e.g. {{> cues/card-style.html }}). Included templates use the same context and
 // can contain placeholders, each blocks and further includes. A {field} in the path is
 // replaced by that value, e.g. {{> cues/details/{kind}.html }}: one file per kind. Such a
 // value may only contain letters, digits, _ and -, so it can't leave the asset folder.

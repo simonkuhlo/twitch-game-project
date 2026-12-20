@@ -20,7 +20,7 @@ from tg_contracts import (
 from tg_feature_cards import CardsSettings, feature
 from tg_feature_cards.chat import ChatTexts, format_player_page
 from tg_feature_cards.domain import CardKind, Character, WeaponCard, roll_pack
-from tg_feature_cards.feature import reveal_data
+from tg_feature_cards.feature import RevealSettings, reveal_data
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, discover_features
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
@@ -52,8 +52,11 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
         "duel_leaderboard",
     }
     assert (loaded.assets_dir / loaded.config.cues["pack_opened"].template).is_file()
-    for kind in get_args(CardKind):  # card.html includes one details file per kind
+    for variant in get_args(RevealSettings.model_fields["card_variant"].annotation):
+        assert (loaded.assets_dir / "cues" / f"card-{variant}.html").is_file()
+    for kind in get_args(CardKind):  # each card face includes one file per kind
         assert (loaded.assets_dir / "cues" / "card-details" / f"{kind}.html").is_file()
+        assert (loaded.assets_dir / "cues" / "card-compact" / f"{kind}.html").is_file()
     for card in settings.cards:
         assert (loaded.assets_dir / settings.image_of(card)).is_file()
     assert (loaded.assets_dir / settings.images.pack).is_file()
@@ -122,6 +125,16 @@ def test_open_pack_triggers_must_name_a_known_pack(tmp_path: Path, args: str):
 # --- Reveal --------------------------------------------------------------------------
 
 
+def test_reveal_card_variant_is_configurable(tmp_path: Path):
+    settings = CardsSettings.model_validate(
+        defaults(tmp_path).model_dump() | {"reveal": {"card_variant": "detailed"}}
+    )
+    data = reveal_data(settings, "Alice", settings.packs[0], settings.cards[:1])
+    assert data["variant"] == "detailed"
+    with pytest.raises(ValidationError):
+        RevealSettings.model_validate({"card_variant": "huge"})
+
+
 def test_reveal_splits_cards_into_pages(tmp_path: Path):
     settings = CardsSettings.model_validate(
         defaults(tmp_path).model_dump() | {"reveal": {"cards_per_page": 2, "page_ms": 1000}}
@@ -132,6 +145,7 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
     data = reveal_data(settings, "Alice", settings.packs[0], cards)
 
     assert data["page_count"] == 3
+    assert data["variant"] == "compact"
     pages = data["pages"]
     assert isinstance(pages, list)
     assert [
