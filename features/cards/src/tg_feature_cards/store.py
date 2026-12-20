@@ -71,6 +71,36 @@ def upsert_player(db: sqlite3.Connection, viewer: Viewer) -> None:
     )
 
 
+def ensure_player(
+    db: sqlite3.Connection, catalog: Catalog, viewer: Viewer, *, equip: bool
+) -> bool:
+    """Make sure the player exists. New players get ``starter_cards`` once.
+
+    Returns ``True`` when a new player row was created. Starter cards are granted in the
+    same transaction; with ``equip`` they are also put into free slots of the active
+    character, like cards from a pack.
+    """
+    exists = db.execute("SELECT 1 FROM players WHERE id = ?", (viewer.id,)).fetchone() is not None
+    upsert_player(db, viewer)
+    if exists or not catalog.starter_cards:
+        return False
+    cards = [
+        catalog.card_by_id[card_id]
+        for card_id, count in catalog.starter_cards.items()
+        for _ in range(count)
+    ]
+    add_cards(db, viewer.id, [card.id for card in cards])
+    if equip:
+        character = catalog.character(active_character_id(db, viewer.id))
+        loadout = clean_loadout(
+            character, loadout_of(db, viewer.id, character.id), catalog.card_by_id
+        )
+        owned = inventory_of(db, viewer.id)
+        for slot, card_id in auto_equip(character, loadout, owned, cards, catalog.card_by_id):
+            append_to_loadout(db, viewer.id, character.id, slot, card_id)
+    return True
+
+
 def inventory_of(db: sqlite3.Connection, player_id: str) -> dict[str, int]:
     """Card id → number of copies owned."""
     rows: list[tuple[str, int]] = db.execute(
@@ -155,7 +185,7 @@ def receive_cards(
 ) -> list[tuple[str, str]]:
     """Give ``viewer`` the ``cards``, and with ``equip`` put them into free slots of their
     active character. Returns the ``(slot group, card id)`` pairs that were equipped."""
-    upsert_player(db, viewer)
+    ensure_player(db, catalog, viewer, equip=equip)
     add_cards(db, viewer.id, [card.id for card in cards])
     if not equip:
         return []

@@ -175,7 +175,7 @@ def duel_infos(
 
 
 def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer) -> PlayerData:
-    store.upsert_player(db, viewer)
+    store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
     owned = store.inventory_of(db, viewer.id)
     known = settings.by_rarity(
         settings.card_by_id[card_id] for card_id in owned if card_id in settings.card_by_id
@@ -226,7 +226,7 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
             raise HTTPException(422, [f"There is no character {body.character!r}."])
 
         def choose(db: sqlite3.Connection) -> PlayerData:
-            store.upsert_player(db, viewer)
+            store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
             store.set_active_character(db, viewer.id, body.character)
             return player_data(db, settings, viewer)
 
@@ -242,7 +242,7 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
 
         def save(db: sqlite3.Connection) -> PlayerData:
             # Checked inside the transaction, against the cards owned right now.
-            store.upsert_player(db, viewer)
+            store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
             owned = store.inventory_of(db, viewer.id)
             problems = loadout_problems(character, body.slots, owned, settings.card_by_id)
             if problems:
