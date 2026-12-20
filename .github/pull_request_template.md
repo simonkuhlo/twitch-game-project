@@ -1,4 +1,4 @@
-<!-- What changes and why. For milestone PRs: the walkthrough. -->
+<!-- What changes and why. For goal PRs: the walkthrough; close the goal and every task. -->
 
 Closes #
 
