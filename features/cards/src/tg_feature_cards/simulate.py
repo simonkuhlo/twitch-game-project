@@ -17,7 +17,8 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from tg_feature_cards.domain import Card, Catalog, auto_equip
+from tg_feature_cards.domain import Card, Catalog
+from tg_feature_cards.domain.balance import build_fighter
 from tg_feature_cards.domain.combat import (
     Attack,
     CardBurned,
@@ -34,7 +35,6 @@ from tg_feature_cards.domain.combat import (
     Reloading,
     TimelineEvent,
     TraitFired,
-    combatant,
     simulate,
 )
 from tg_runtime import ConfigError, ConfigStore
@@ -43,22 +43,8 @@ from tg_runtime import ConfigError, ConfigStore
 def parse_fighter(spec: str, name: str, catalog: Catalog) -> Combatant:
     """``gunslinger:rusty_revolver,fanning`` → a fighter. Raises ``ValueError`` if it can't."""
     character_id, _, card_list = spec.partition(":")
-    character = catalog.character_by_id.get(character_id)
-    if character is None:
-        raise ValueError(
-            f"no character {character_id!r}; known: {', '.join(catalog.character_by_id)}"
-        )
     card_ids = [card_id for card_id in card_list.split(",") if card_id]
-    if unknown := [card_id for card_id in card_ids if card_id not in catalog.card_by_id]:
-        raise ValueError(f"unknown cards: {', '.join(unknown)}")
-    cards = [catalog.card_by_id[card_id] for card_id in card_ids]
-    loadout: dict[str, list[str]] = {}
-    added = auto_equip(character, loadout, Counter(card_ids), cards, catalog.card_by_id)
-    if len(added) < len(cards):
-        placed = Counter(card_id for _, card_id in added)
-        left = Counter(card_ids) - placed
-        raise ValueError(f"{character.name} has no room for: {', '.join(left.elements())}")
-    return combatant(name, character, loadout, catalog.card_by_id)
+    return build_fighter(catalog, character_id, card_ids, name)
 
 
 def fighter_names(specs: Sequence[str], catalog: Catalog) -> list[str]:

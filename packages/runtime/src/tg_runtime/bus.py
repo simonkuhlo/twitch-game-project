@@ -119,3 +119,31 @@ class InMemoryBus:
 
 async def _call(handler: Handler[Message], message: Message) -> None:
     await handler(message)  # create_task needs a coroutine; a handler returns any awaitable
+
+
+class NoReplyError(RuntimeError):
+    """Nobody answered a request (e.g. the service that owns the answer isn't running)."""
+
+
+async def request[R: Message](
+    bus: EventBus, message: Message, reply_type: type[R], *, reply_within: float = 10.0
+) -> R:
+    """Publish ``message`` and return the first ``reply_type`` whose ``request_id`` is its
+    ``message_id``. Raises :class:`NoReplyError` if none has arrived ``reply_within`` seconds
+    after the publish (handlers that answer at once have run by then)."""
+    loop = asyncio.get_running_loop()
+    answer: asyncio.Future[R] = loop.create_future()
+
+    async def on_reply(reply: R) -> None:
+        if getattr(reply, "request_id", None) == message.message_id and not answer.done():
+            answer.set_result(reply)
+
+    subscription = bus.subscribe(reply_type, on_reply)
+    try:
+        await bus.publish(message)
+        async with asyncio.timeout(reply_within):
+            return await answer
+    except TimeoutError:
+        raise NoReplyError(f"No answer to {type(message).__name__}") from None
+    finally:
+        subscription.cancel()

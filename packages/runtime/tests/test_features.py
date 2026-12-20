@@ -4,13 +4,21 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from tg_contracts import ChannelPointTrigger, PlayCue
+from tg_contracts import (
+    ChannelPointTrigger,
+    FeatureSettingsReported,
+    FeatureSettingsRequested,
+    FeatureSettingsSaved,
+    PlayCue,
+    SaveFeatureSettings,
+)
 from tg_runtime import (
     ConfigError,
     ConfigStore,
     FeatureContext,
     FeatureDefinition,
     InMemoryBus,
+    NoReplyError,
     load_features,
 )
 
@@ -165,3 +173,44 @@ async def test_spawned_tasks_run_and_are_cancelled_on_close(
     await ctx.close()
     assert cancelled.is_set()
     assert task.cancelled()
+
+
+async def test_context_reads_and_saves_settings_through_the_bus(tmp_path: Path, config_dir: Path):
+    loaded = make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+    bus = InMemoryBus()
+    saved: list[SaveFeatureSettings] = []
+
+    async def report(event: FeatureSettingsRequested) -> None:  # stands in for the manager
+        await bus.publish(
+            FeatureSettingsReported(
+                request_id=event.message_id,
+                feature=event.feature,
+                settings={"greeting": "hello"},
+                version="v1",
+            )
+        )
+
+    async def save(command: SaveFeatureSettings) -> None:
+        saved.append(command)
+        await bus.publish(
+            FeatureSettingsSaved(
+                request_id=command.message_id, feature=command.feature, outcome="saved"
+            )
+        )
+
+    ctx = FeatureContext(loaded, bus)
+    with pytest.raises(NoReplyError):
+        await ctx.read_settings()
+
+    bus.subscribe(FeatureSettingsRequested, report)
+    bus.subscribe(SaveFeatureSettings, save)
+    reported = await ctx.read_settings()
+    assert (reported.feature, reported.settings, reported.version) == (
+        "demo",
+        {"greeting": "hello"},
+        "v1",
+    )
+    result = await ctx.save_settings({"greeting": "hey"}, version="v1")
+    assert result.outcome == "saved"
+    assert saved[0].settings == {"greeting": "hey"}
+    assert saved[0].feature == "demo"

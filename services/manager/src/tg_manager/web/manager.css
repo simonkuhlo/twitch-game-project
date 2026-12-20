@@ -163,3 +163,6 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .item > .body { padding: 0 12px 8px; }
 .adder { display: flex; gap: 6px; margin-top: 6px; }
 .small { padding: 1px 7px; font-size: 12px; }
+.list-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px; }
+.list-toolbar .filter { min-width: 220px; }
+.list-toolbar[hidden], .item[hidden] { display: none; }

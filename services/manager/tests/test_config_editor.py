@@ -274,6 +274,32 @@ def test_feature_settings_can_be_saved(tmp_path: Path):
     }
 
 
+def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
+    """Regression: a weapon card's ``kind = "weapon"`` is its default, but the tag must be
+    written, or the card list can't be read back."""
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    available = discover_features()
+    section = next(s for s in config_sections(available) if s.key == "features/cards")
+    ed = editor(config)
+    view = ed.view(section)
+    value = values(view)
+    value["settings"]["cards"][0]["damage"] = 99
+
+    def check(copy: Path) -> None:
+        build_system(copy, environ={}, available=available)
+
+    ed.save(section, value, version=view.version, check=check)
+
+    written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
+    cards = written.unwrap()["settings"]["cards"]
+    assert cards[0]["kind"] == "weapon"
+    assert cards[0]["damage"] == 99
+    assert "weight" not in cards[0], "other defaults are still left out"
+    assert values(ed.view(section))["settings"]["cards"][0]["damage"] == 99
+
+
 def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     config = tmp_path / "config"
     config.mkdir()

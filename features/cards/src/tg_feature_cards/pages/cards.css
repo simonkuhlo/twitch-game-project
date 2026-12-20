@@ -42,3 +42,13 @@ ul.error { margin: 8px 0; padding-left: 20px; }
 .tile .stats, .tile .desc { color: var(--muted); }
 .tile .actions { display: flex; flex-direction: column; gap: 4px; align-items: center; margin-top: auto; }
 .tile select { font-size: 13px; padding: 3px 6px; }
+
+.duel-stats { display: flex; gap: 24px; margin-bottom: 10px; }
+.duel-stats div { display: flex; flex-direction: column; align-items: center; }
+.duel-stats b { font-size: 22px; }
+table.duels { width: 100%; border-collapse: collapse; }
+table.duels td { padding: 6px 8px; border-top: 1px solid var(--border); }
+table.duels .result { font-weight: 700; width: 60px; }
+table.duels .result.win { color: #6fdc8c; }
+table.duels .result.loss { color: var(--error); }
+table.duels .result.draw { color: var(--muted); }

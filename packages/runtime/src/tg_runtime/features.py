@@ -25,11 +25,20 @@ from typing import Any, cast
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, create_model
 
-from tg_contracts import ActionTriggered, Message, PlayCue, TriggerSpec
-from tg_runtime.bus import EventBus, Handler, Subscription
+from tg_contracts import (
+    ActionTriggered,
+    FeatureSettingsReported,
+    FeatureSettingsRequested,
+    FeatureSettingsSaved,
+    Message,
+    PlayCue,
+    SaveFeatureSettings,
+    TriggerSpec,
+)
+from tg_runtime.bus import EventBus, Handler, Subscription, request
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
-from tg_runtime.web import AdminContribution, PlayerFinder, WebContribution
+from tg_runtime.web import AdminContribution, AdminTool, PlayerFinder, WebContribution
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +242,7 @@ class FeatureContext[S: BaseModel]:
         router: APIRouter | None = None,
         panel: str | None = None,
         find_players: PlayerFinder | None = None,
+        tools: Mapping[str, str] | None = None,
     ) -> None:
         """Contribute to the player page's admin area (see :mod:`tg_runtime.web`).
 
@@ -240,25 +250,64 @@ class FeatureContext[S: BaseModel]:
         a module in the folder given to :meth:`web` as ``pages`` (like ``"admin.js"``) that
         exports ``PlayerPanel``; it is shown, under ``title``, for each player the admin
         opens. ``find_players`` lets the admin search find this feature's players.
-        Call once in ``setup``, after :meth:`web` if there is a ``panel``.
+        ``tools`` maps titles to modules in the same folder (like ``{"Balancing":
+        "balance.js"}``) that export ``AdminPage``: pages of the admin area not about one
+        player. Call once in ``setup``, after :meth:`web` if there is a panel or a tool.
         """
         if self._admin is not None:
             raise RuntimeError(f"Feature {self.key!r} registered its admin part twice")
-        panel_url = None
-        if panel is not None:
-            pages_dir = self._web.pages_dir if self._web is not None else None
+        pages_dir = self._web.pages_dir if self._web is not None else None
+
+        def module_url(module: str) -> str:
             if pages_dir is None:
-                raise RuntimeError(f"Feature {self.key!r}: an admin panel needs ctx.web(pages=...)")
-            if not (pages_dir / panel).is_file():
-                raise ConfigError(f"Feature {self.key!r}: no admin panel {panel} in {pages_dir}")
-            panel_url = f"/f/{self.key}/{panel}"
+                raise RuntimeError(
+                    f"Feature {self.key!r}: admin panels and tools need ctx.web(pages=...)"
+                )
+            if not (pages_dir / module).is_file():
+                raise ConfigError(f"Feature {self.key!r}: no admin module {module} in {pages_dir}")
+            return f"/f/{self.key}/{module}"
+
+        panel_url = module_url(panel) if panel is not None else None
+        admin_tools = tuple(
+            AdminTool(key=Path(module).stem, title=title, module=module_url(module))
+            for title, module in (tools or {}).items()
+        )
+        if len({tool.key for tool in admin_tools}) < len(admin_tools):
+            raise RuntimeError(f"Feature {self.key!r}: two admin tools use the same module")
         self._admin = AdminContribution(
             feature=self.key,
             title=title,
             router=router,
             panel=panel_url,
             find_players=find_players,
+            tools=admin_tools,
         )
+
+    async def read_settings(self) -> FeatureSettingsReported:
+        """This feature's settings as saved in its config file (with the defaults and every
+        other layer), to edit them; not necessarily what runs now (see :meth:`save_settings`).
+
+        Raises :class:`~tg_runtime.bus.NoReplyError` if nobody owns the configuration (the
+        manager answers; there is none in some tests and tools).
+        """
+        return await request(
+            self._bus,
+            FeatureSettingsRequested(feature=self.key),
+            FeatureSettingsReported,
+            reply_within=2,  # the manager answers while handling the request
+        )
+
+    async def save_settings(
+        self, settings: Mapping[str, JsonValue], *, version: str
+    ) -> FeatureSettingsSaved:
+        """Write this feature's whole ``settings`` table (as :meth:`read_settings` gave it,
+        changed) to its config file. The manager checks it like its own settings form does
+        and keeps comments and untouched values. It takes effect when the system is restarted
+        (the manager shows that). Raises :class:`~tg_runtime.bus.NoReplyError` like
+        :meth:`read_settings`.
+        """
+        command = SaveFeatureSettings(feature=self.key, settings=dict(settings), version=version)
+        return await request(self._bus, command, FeatureSettingsSaved, reply_within=2)
 
     async def play_cue(
         self, name: str, /, *, duration_ms: int | None = None, **data: JsonValue

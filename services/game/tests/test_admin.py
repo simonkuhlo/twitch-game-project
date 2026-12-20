@@ -17,6 +17,7 @@ from tg_game.web import AdminPolicy, PlayerWeb, SessionStore, TwitchApp, WebSett
 from tg_game.web.server import CSRF_HEADER, rank_players
 from tg_runtime import (
     AdminContribution,
+    AdminTool,
     ConfigError,
     ConfigStore,
     CurrentAdmin,
@@ -101,6 +102,7 @@ async def client(tmp_path: Path) -> AsyncGenerator[httpx2.AsyncClient]:
             router=admin_router(),
             panel="/f/demo/admin.js",
             find_players=demo_finder,
+            tools=(AdminTool(key="tune", title="Tuning", module="/f/demo/tune.js"),),
         ),
         AdminContribution(feature="other", title="Other", find_players=other_finder),
     ]
@@ -117,7 +119,12 @@ async def log_in(client: httpx2.AsyncClient, name: str) -> None:
     assert response.status_code == 200
 
 
-ADMIN_URLS = ["/api/admin/panels", "/api/admin/players?q=a", "/f/demo/api/admin/secret"]
+ADMIN_URLS = [
+    "/api/admin/panels",
+    "/api/admin/tools",
+    "/api/admin/players?q=a",
+    "/f/demo/api/admin/secret",
+]
 
 
 @pytest.mark.parametrize("url", ADMIN_URLS)
@@ -137,6 +144,10 @@ async def test_admins_reach_panels_search_and_feature_routes(client: httpx2.Asyn
     assert (await client.get("/api/session")).json()["admin"] is True
     panels = (await client.get("/api/admin/panels")).json()
     assert panels == [{"feature": "demo", "title": "Demo", "panel": "/f/demo/admin.js"}]
+    tools = (await client.get("/api/admin/tools")).json()
+    assert tools == [
+        {"feature": "demo", "key": "tune", "title": "Tuning", "module": "/f/demo/tune.js"}
+    ]
     assert (await client.get("/f/demo/api/admin/secret")).json() == {"secret": "yes"}
     response = await client.post("/f/demo/api/admin/whoami", headers=HEADERS)
     assert response.json() == {"admin": "boss"}
@@ -203,6 +214,7 @@ def make_feature(tmp_path: Path, setup: Any) -> FeatureContext[Any]:
     (root / "web").mkdir(parents=True)
     (root / "web" / "index.html").write_text("<p>x</p>", encoding="utf-8")
     (root / "web" / "admin.js").write_text("export function PlayerPanel() {}", encoding="utf-8")
+    (root / "web" / "tune.js").write_text("export function AdminPage() {}", encoding="utf-8")
     (root / "defaults.toml").write_text("", encoding="utf-8")
     definition = FeatureDefinition(key="demo", root=root, settings_model=NoSettings, setup=setup)
     (tmp_path / "config").mkdir(exist_ok=True)
@@ -217,11 +229,14 @@ def make_feature(tmp_path: Path, setup: Any) -> FeatureContext[Any]:
 def test_admin_panel_is_served_from_the_feature_pages(tmp_path: Path):
     def setup(ctx: FeatureContext[Any]) -> None:
         ctx.web(title="Demo", pages="web")
-        ctx.admin(title="Demo", panel="admin.js", find_players=demo_finder)
+        ctx.admin(
+            title="Demo", panel="admin.js", find_players=demo_finder, tools={"Tuning": "tune.js"}
+        )
 
     contribution = make_feature(tmp_path, setup).admin_contribution
     assert contribution is not None
     assert contribution.panel == "/f/demo/admin.js"
+    assert contribution.tools == (AdminTool(key="tune", title="Tuning", module="/f/demo/tune.js"),)
 
 
 def test_admin_panel_needs_pages_and_the_file(tmp_path: Path):
@@ -232,7 +247,7 @@ def test_admin_panel_needs_pages_and_the_file(tmp_path: Path):
         ctx.web(title="Demo", pages="web")
         ctx.admin(title="Demo", panel="nope.js")
 
-    with pytest.raises(RuntimeError, match=r"needs ctx\.web"):
+    with pytest.raises(RuntimeError, match=r"need ctx\.web"):
         make_feature(tmp_path / "a", without_pages)
-    with pytest.raises(ConfigError, match="no admin panel"):
+    with pytest.raises(ConfigError, match="no admin module"):
         make_feature(tmp_path / "b", missing_file)

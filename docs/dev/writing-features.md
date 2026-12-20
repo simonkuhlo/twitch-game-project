@@ -229,13 +229,36 @@ async def find_players(query: str, limit: int) -> list[Viewer]:
     return await storage.run(partial(players_matching, query=query, limit=limit))
 
 
-ctx.admin(title="Duels", router=admin_router(storage), panel="admin.js", find_players=find_players)
+ctx.admin(
+    title="Duels",
+    router=admin_router(storage),
+    panel="admin.js",
+    find_players=find_players,
+    tools={ctx.settings.tuning_title: "tuning.js"},
+)
 ```
 
 - The **router** is served under `/f/<key>/api/admin/`, here `DELETE /f/duel/api/admin/players/<id>/wins`. The server lets only admins through, for every route of it, whether the route asks for `CurrentAdmin` or not. Take `CurrentAdmin` when you want to know who made the change (log it).
 - **`find_players(query, limit)`** returns up to `limit` of your players whose login or display name contains `query` (any case; empty: anyone). The search merges all features' answers by id, exact logins first. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
 - **`panel`** is a module in your `pages` folder exporting `PlayerPanel({ player })` (`player` is a `Viewer`: `id`, `login`, `display_name`). It is shown under `title` for the selected player. Import helpers from `/static/player.js` like a page does; `ActionButton` disables itself while its request runs and can ask for confirmation. `/static/admin.css` styles tables, `.row`, `button.danger` and `.notice` inside the panel.
+- **`tools`** maps titles to modules in the same folder that export `AdminPage()`: pages of the admin area that aren't about one player (the cards feature's *Balancing* and *Card catalog*). They show as tabs next to *Players*. A tool page runs inside the shared admin page, so it loads its own styles with `loadStyles("/f/<key>/x.css")` from `/static/player.js`. Take titles from settings, like every text.
 - Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/test_admin_api.py`.
+
+### Editing the feature's own settings
+
+Config files belong to the manager, so a feature that wants an editor for its settings (like the cards feature's catalog editor) asks the manager over the bus:
+
+```python
+reported = await ctx.read_settings()  # FeatureSettingsReported: settings, version, error, locked
+changed = {**(reported.settings or {}), "rounds": 5}
+result = await ctx.save_settings(changed, version=reported.version)
+# result.outcome: "saved" | "unchanged" | "invalid" (result.problems) | "stale" (read again)
+```
+
+- `settings` is the whole `[settings]` table as saved (defaults and all layers), not what runs now. Send back the whole table; the manager writes only what changed, keeps comments, and checks the whole system first, like its settings page.
+- Saved settings apply after a **system restart**; the manager shows its *restart to apply* banner. Tell the user.
+- Without a manager (some tests and tools) both raise `NoReplyError` after two seconds; answer `503`.
+- Paths in `problems` and `locked` are relative to `settings`, e.g. `("cards", 3, "weapon", "damage")` (the `weapon` part is the union's tag).
 
 **Keep the admin panel complete.** Whatever a feature stores about a player must be visible and editable in its admin panel. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and panel, its tests and the admin section of its README in the same change.
 

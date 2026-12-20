@@ -1,9 +1,10 @@
 import logging
+from uuid import UUID, uuid4
 
 import pytest
 
 from tg_contracts import Command, Event, Message
-from tg_runtime import DuplicateCommandHandlerError, InMemoryBus
+from tg_runtime import DuplicateCommandHandlerError, InMemoryBus, NoReplyError, request
 
 
 class ChestOpened(Event):
@@ -97,3 +98,29 @@ async def test_unhandled_command_logs_warning(bus: InMemoryBus, caplog: pytest.L
         await bus.publish(SetRewardEnabled(enabled=True))
 
     assert "No handler for command SetRewardEnabled" in caplog.text
+
+
+class Ping(Command):
+    pass
+
+
+class Pong(Event):
+    request_id: UUID
+
+
+async def test_request_returns_the_matching_reply():
+    bus = InMemoryBus()
+
+    async def answer(ping: Ping) -> None:
+        await bus.publish(Pong(request_id=uuid4()))  # someone else's reply: ignored
+        await bus.publish(Pong(request_id=ping.message_id))
+
+    bus.subscribe(Ping, answer)
+    ping = Ping()
+    reply = await request(bus, ping, Pong)
+    assert reply.request_id == ping.message_id
+
+
+async def test_request_without_an_answer_raises():
+    with pytest.raises(NoReplyError):
+        await request(InMemoryBus(), Ping(), Pong, reply_within=0.01)

@@ -1,0 +1,38 @@
+/* The cards feature's admin tool pages (Balancing, Card catalog). */
+
+.grow { flex: 1; }
+.small { font-size: 13px; }
+ul.error { margin: 8px 0; padding-left: 20px; }
+
+.balance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 10px 0; }
+.contender { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.contender .row { margin: 4px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;
+  border: 1px solid; border-radius: 99px; font-size: 13px;
+}
+.chip button { padding: 0 6px; border: 0; }
+.player-import { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.player-import .found { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+input.count { width: 90px; text-align: right; }
+
+table.matrix th, table.matrix td { text-align: center; }
+table.matrix tbody th { text-align: left; }
+table.matrix td.strong { color: #6fdc8c; }
+table.matrix td.weak { color: var(--error); }
+
+.catalog { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .catalog { grid-template-columns: 1fr; } }
+.catalog .list { max-height: 75vh; overflow: auto; }
+.catalog .list button { width: 100%; text-align: left; display: flex; gap: 8px; align-items: center; }
+.catalog .list button.picked { background: var(--accent); }
+.catalog .list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.catalog .list .changed { color: var(--gold); }
+.catalog .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
+.catalog .fields .hint { grid-column: 2; margin-top: -6px; font-size: 12px; color: var(--muted); }
+.catalog .preview { width: 64px; height: 64px; object-fit: contain; }
+.catalog .fields > label { align-self: start; padding-top: 6px; }
+.catalog .fields > textarea { min-height: 0; }
+.catalog .fields span > textarea { min-height: 260px; }
+.catalog .list button.picked .muted { color: inherit; opacity: .8; }

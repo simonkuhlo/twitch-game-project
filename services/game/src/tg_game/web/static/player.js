@@ -176,3 +176,12 @@ export function ActionButton({ action, confirm, children, class: cls = "", disab
   };
   return html`<button class=${cls} disabled=${disabled || busy} onClick=${run}>${children}</button>`;
 }
+
+// Loads a stylesheet once, e.g. from a feature's admin module: loadStyles("/f/key/x.css").
+export function loadStyles(href) {
+  if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  document.head.append(link);
+}

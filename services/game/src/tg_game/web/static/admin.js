@@ -5,10 +5,46 @@
 // Each panel is an ES module a feature ships, exporting PlayerPanel({ player }); it talks to
 // its feature's admin API at /f/<feature>/api/admin/.
 //
-// The selected player and the search are kept in the URL (?q=...&player=<id>), so a reload
-// or a shared link opens the same player.
+// Features can also contribute tool pages that aren't about one player (/api/admin/tools):
+// modules exporting AdminPage(), shown as tabs next to "Players" (?tool=<feature>/<key>).
+//
+// The selected player, the search and the tool are kept in the URL (?q=...&player=<id>), so a
+// reload or a shared link opens the same view.
 
 import { html, render, useState, useEffect, useRef, api, Page } from "/static/player.js";
+
+function AdminArea() {
+  const [tools, setTools] = useState([]);
+  const [tool, setTool] = useState(new URLSearchParams(location.search).get("tool"));
+  useEffect(() => { api("GET", "/api/admin/tools").then(setTools).catch(() => setTools([])); }, []);
+  const open = (key) => {
+    setTool(key);
+    history.replaceState(null, "", key ? `?tool=${encodeURIComponent(key)}` : location.pathname);
+  };
+  const current = tools.find((t) => `${t.feature}/${t.key}` === tool);
+  return html`
+    ${tools.length > 0 && html`
+      <nav class="admin-tabs">
+        <button class=${current ? "ghost" : ""} onClick=${() => open(null)}>Players</button>
+        ${tools.map((t) => html`
+          <button class=${current === t ? "" : "ghost"} onClick=${() => open(`${t.feature}/${t.key}`)}>${t.title}</button>`)}
+      </nav>`}
+    ${current ? html`<${ToolPage} key=${current.module} tool=${current} />` : html`<${Admin} />`}`;
+}
+
+function ToolPage({ tool }) {
+  const [module, setModule] = useState(modules.get(tool.module) || null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (module) return;
+    import(tool.module)
+      .then((m) => { modules.set(tool.module, m); setModule(m); })
+      .catch((e) => setError(`Can't load the page: ${e.message}`));
+  }, [tool.module]);
+  if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
+  if (!module) return html`<p class="muted">Loading…</p>`;
+  return html`<div class="admin-tool"><${module.AdminPage} /></div>`;
+}
 
 function Admin() {
   const params = new URLSearchParams(location.search);
@@ -106,4 +142,4 @@ function FeaturePanel({ panel, player }) {
     </section>`;
 }
 
-render(html`<${Page} title="Admin" admin><${Admin} /><//>`, document.getElementById("app"));
+render(html`<${Page} title="Admin" admin><${AdminArea} /><//>`, document.getElementById("app"));

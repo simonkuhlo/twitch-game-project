@@ -293,7 +293,7 @@ Each run uses the next seed, so `--seed 5 --runs 1` repeats the sixth fight of `
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: character choice, the active character's loadout editor and the collection. See the guide for what viewers see.
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: character choice, the active character's loadout editor, the collection, and their duels (stats and the latest `duels.page_history` duels). See the guide for what viewers see.
 
 Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: each slot group exists and accepts the kinds put into it, the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
@@ -301,7 +301,7 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name and weapon stats), `owned` (card id → copies), `characters` (stats and slot groups), `active_character`, `loadouts` (character id → slot group id → card ids, as the current rules allow) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name and weapon stats), `owned` (card id → copies), `characters` (stats and slot groups), `active_character`, `loadouts` (character id → slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}`; `404` for an unknown character |
 
@@ -324,7 +324,24 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 
-Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`), `pages/admin.js` (the panel).
+| `GET /catalog` | | For the balancing page: `characters` (with slot groups), `cards` (rarest first), `default_runs`, `max_duels` |
+| `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
+| `GET /catalog/edit` | | The `cards` as saved in config (each like a `[[settings.cards]]` table), `version`, `error` (if the saved settings are invalid), `locked` (cards set in a local file or variable), `rarities`, `weapon_types`, `action_types`, `kind_names`, `owned` (card id → copies all players own), `restart_needed` (saved cards differ from the running ones) |
+| `PUT /catalog/edit` | `{"cards": [...], "version": "<from GET>"}` | `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (each `path` inside `settings`, e.g. `["cards", 3, "weapon", "damage"]`, and `message`), `version`. `503` while no manager runs |
+
+Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` (the tool pages), `pages/admin-tools.css`.
+
+### Balancing
+
+The admin area's **Balancing** page (title `balancing_title`) answers "is this card too strong?": build two or more loadouts (a character and its cards, put into slots like auto-equip does), or add a player's current loadout by searching for them. *Simulate* runs `n` duels for every pair with the current catalog and `combat` rules, and shows a win-rate matrix (row against column, green at 60 % and above, red at 40 % and below; hover for wins, losses, draws and the average length) plus each loadout's overall win rate.
+
+Sides alternate between duels, so the engine's side order can't skew the result, and duel `k` uses the seed `seed + k`: the same loadouts and seed always give the same numbers. Leave the seed empty for a random one (shown with the result). The loadouts are kept in the browser. The same simulation is behind [`tgame-duel`](#dev-command-tgame-duel).
+
+### Card catalog editor
+
+The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, and a damage-per-second estimate for weapons. A trait's `rules` are edited as JSON (the manager's settings form has a structured form for them).
+
+*Save* goes through the manager over the bus (`ctx.save_settings`), which writes `config/features/cards.toml` exactly like its settings page: only the `cards` list changes, comments elsewhere are kept, and the whole system is checked first; problems come back next to the card. The new catalog is used **after a system restart** (the page says so while the saved cards differ from the running ones). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
 
 ## Settings
 
@@ -347,6 +364,9 @@ Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `re
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
 | `admin_title` | text | `"Cards"` | Heading of this feature's panel in the [admin area](#admin-panel) |
+| `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
+| `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
+| `balancing` | table | see below | Limits of the [balancing page](#balancing) |
 
 A rarity, `[settings.rarities.<key>]`:
 
@@ -416,6 +436,13 @@ A pack, `[[settings.packs]]`:
 | `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
 | `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
+`[settings.balancing]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `default_runs` | `200` | Duels per pair the balancing page suggests |
+| `max_duels` | `50000` | Most duels one simulation may run (pairs times runs). The engine does about 4000 per second |
+
 `[settings.duels]`:
 
 | Key | Default | Meaning |
@@ -424,6 +451,7 @@ A pack, `[[settings.packs]]`:
 | `cooldown` | `60` | Seconds a viewer waits between two challenges |
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
+| `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
 | `replay` | see below | Replay speed and timing |
 | `texts` | see below | Chat texts of duels |
 

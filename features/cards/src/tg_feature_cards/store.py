@@ -408,3 +408,11 @@ def delete_duels(db: sqlite3.Connection, player_id: str, duel_id: int | None = N
             "DELETE FROM duels WHERE id = ?1 AND ?2 IN (player_a, player_b)", (duel_id, player_id)
         )
     return cursor.rowcount
+
+
+def owned_totals(db: sqlite3.Connection) -> dict[str, int]:
+    """Card id → copies owned by all players together."""
+    rows: list[tuple[str, int]] = db.execute(
+        "SELECT card_id, SUM(count) FROM inventory GROUP BY card_id"
+    ).fetchall()
+    return dict(rows)

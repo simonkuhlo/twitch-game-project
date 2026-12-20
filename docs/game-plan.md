@@ -49,6 +49,7 @@ Numbering continues the [MVP decision log](mvp-plan.md#decision-log).
 | 73 | *(generic)* **`ctx.spawn`**: background tasks for features, cancelled by the host on shutdown | Handlers are awaited in line, so the replay queue can't wait inside one |
 | 74 | Both fighters need **a weapon equipped**; only players who **played before** (opened a pack) can be named | A fight without weapons is always a draw; unknown logins can't be resolved to Twitch ids without the API |
 | 75 | The **admin area lives on the player page** (`/admin`), not in the manager: admins are the broadcaster (announced by the Twitch gateway as `BroadcasterIdentified`, remembered in `web.sqlite3`) and the logins in `admins` (`web.toml`); dev logins only by `dev-<name>`. Features contribute an admin router (guarded by the server), a panel module and a player finder via `ctx.admin`. Per-player duel stats are edited by deleting duels, not by offsets. The overlay stays its own service for now; moving it under `/overlay` is #80 (chosen by the user) | One login for players and admins, reachable on the LAN; the manager keeps no player data UI, so #76 is no longer needed for #62. Stats stay consistent with the duel history and the leaderboard |
+| 76 | **Admin tool pages** (`ctx.admin(tools=...)`) hold features' pages not about one player: the cards *Balancing* page (all pairs of loadouts, sides alternating, seeded; limited by `balancing.max_duels`) and the *Card catalog* editor. Config stays the **manager's**: features read and save their settings with a request/reply over the bus (`FeatureSettingsRequested`/`SaveFeatureSettings`), checked like the settings page, applied on restart. The manager's generic list editor improves too (both chosen by the user) | No second writer of config files; one editor and one set of checks. The card editor is comfortable for cards, the generic form still covers every feature and the trait rules |
 
 ## How it fits the current architecture
 
@@ -167,12 +168,10 @@ Small open questions:
 
 ### M11: Polish, admin and balancing
 
-Candidates, to be cut down when we get there:
-
 - ~~Admin actions~~: done on the player page's admin area instead of the manager (#62, decision #75).
-- Balancing tool: simulate many duels between loadouts and show win rates.
-- Duel stats and history on the player page.
-- A comfortable catalog editor (the generated settings form gets unwieldy with many cards).
+- ~~Balancing tool~~: the admin area's *Balancing* page, a win-rate matrix over every pair of loadouts (#63, decision #76).
+- ~~Duel stats and history on the player page~~ (#64).
+- ~~A comfortable catalog editor~~: the admin area's *Card catalog* page, plus long lists in the manager's form get a filter, duplicate and live names (#65, decision #76).
 
 ## Later (not on this roadmap)
 

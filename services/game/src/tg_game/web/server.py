@@ -13,6 +13,7 @@ Routes:
 - ``POST /api/logout``
 - ``/api/admin/panels``          the features' admin panels (admins only)
 - ``/api/admin/players?q=``      find players in every feature (admins only)
+- ``/api/admin/tools``           the features' admin tool pages (admins only)
 - ``/f/<feature>/api/admin/*``   the feature's admin router (``ctx.admin(router=...)``), admins only
 - ``/f/<feature>/api/*``         the feature's API router (``ctx.web(router=...)``)
 - ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files)
@@ -85,6 +86,14 @@ class SessionInfo(BaseModel):
     pages: list[PageLink]
     admin: bool
     """Whether the viewer may use the admin area (``/admin``)."""
+
+
+class AdminToolLink(BaseModel):
+    feature: str
+    key: str
+    title: str
+    module: str
+    """URL of the ES module exporting ``AdminPage``."""
 
 
 class AdminPanel(BaseModel):
@@ -303,6 +312,15 @@ def create_app(
         if c.panel is not None
     ]
     finders = [c.find_players for c in admin_contributions if c.find_players is not None]
+    tools = [
+        AdminToolLink(feature=c.feature, key=t.key, title=t.title, module=t.module)
+        for c in admin_contributions
+        for t in c.tools
+    ]
+
+    @app.get("/api/admin/tools")
+    async def admin_tools(_: CurrentAdmin) -> list[AdminToolLink]:  # pyright: ignore[reportUnusedFunction]
+        return tools
 
     @app.get("/api/admin/panels")
     async def admin_panels(_: CurrentAdmin) -> list[AdminPanel]:  # pyright: ignore[reportUnusedFunction]
