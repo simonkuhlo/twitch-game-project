@@ -7,4 +7,5 @@ Closes #
 - [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest` pass
 - [ ] Docs updated for every change in behaviour, configuration, commands or features
       (`docs/guide/`, `docs/dev/`, `features/<key>/README.md`, status table in `docs/README.md`)
-- [ ] Decisions recorded in `docs/mvp-plan.md` if any were made
+- [ ] Decisions recorded in `docs/decisions.md` if any were made
+- [ ] New or changed issues are on the Project with `Status`, `Horizon` and `Kind` set

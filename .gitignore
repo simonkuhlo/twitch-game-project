@@ -10,5 +10,4 @@ __pycache__/
 # Machine-specific config and secrets (see docs/guide/configuration.md)
 *.local.toml
 data/
-assets/looter/
 /assets

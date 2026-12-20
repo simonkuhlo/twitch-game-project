@@ -1,6 +1,49 @@
 # Architecture
 
-The *why* behind these choices is in the [decision log](../mvp-plan.md#decision-log). This page describes how the system works today.
+The *why* behind these choices is in the [decisions](../decisions.md). This page describes how the system works today.
+
+## Design principles
+
+1. **Configuration over code.** Anything a streamer might want to tune (reward names and costs, cooldowns, card catalogs and packs, scene mappings, texts, timings) lives in structured, validated settings, not in code.
+2. **Presentation is swappable.** Animations, images, sounds and overlay templates are assets referenced by key. Replacing one means changing a file or a config entry, never Python code.
+3. **Features are self-contained.** A feature's game logic, actions, settings model, overlay templates, default assets, storage and pages live together in one package under `features/`. Adding, changing or removing a feature touches that package and the config, and nothing else.
+4. **Infrastructure is feature-agnostic.** Gateways, overlay, game host and manager never mention a specific feature. They work on generic concepts (actions, triggers, cues, scenarios) that features declare.
+5. **Settings are typed.** Every settings block is a Pydantic model, so config errors fail loudly at startup with a clear message, and the manager generates its settings UI from the models.
+
+The test for all of this: **adding a new action or scenario needs a new folder under `features/` plus config, and zero edits anywhere else.** If a feature seems to need a change elsewhere, the generic feature API in `tg_runtime`/`tg_contracts` is extended instead.
+
+```
+ Twitch ──EventSub WS──► twitch_gateway ─┐            ┌─► overlay (web page → OBS Browser Source)
+                         ▲  (rewards on/off)          │
+ OBS ───obs-websocket──► obs_gateway ────┼──► BUS ◄───┼─► game host (features, player page, SQLite)
+                                         │            │
+                           manager ──────┘            │
+                     (admin web UI, starts/stops services)
+```
+
+### Features, actions, cues and scenarios
+
+| Concept | Defined in | What it is | Example |
+|---------|-----------|------------|---------|
+| **Feature** | code: `features/<key>/` | A package that declares actions, its settings model, cues and default assets, and registers handlers | `cards` |
+| **Action** | code (declared by a feature) + config (its triggers) | Something a viewer can do, with one handler. Its triggers (a channel point reward, a chat command) are declared in config | `cards.open_pack`, `cards.duel` |
+| **Cue** | config + asset files | A named piece of overlay presentation: template + assets + timing | `cards.pack_opened` |
+| **Scenario** | config only (`config/scenarios.toml`) | Which OBS scenes activate it and which actions are available while it is active | `lobby`: scenes `["Lobby", "Just Chatting"]`, actions `["cards.*"]` |
+
+How a redemption flows: the game host publishes the active scenario with the triggers of its actions (`ScenarioChanged`). The Twitch gateway creates or enables matching rewards and disables the rest. A redemption comes back as `ActionTriggered`. The game host calls the feature's handler, which publishes `PlayCue(...)` and asks for the redemption to be completed.
+
+### Repository layout
+
+```
+pyproject.toml   workspace root, dev tools and their config, import-linter contracts
+packages/        shared libraries, no feature knowledge (tg_contracts, tg_runtime)
+services/        infrastructure, no feature knowledge: game, overlay, obs_gateway, twitch_gateway, manager
+features/        one self-contained package per feature (currently cards)
+config/          the streamer-editable configuration (TOML; *.local.toml is git-ignored)
+assets/          optional, git-ignored overrides for feature assets
+data/            git-ignored: databases, tokens, logs
+docs/            what the system does today, plus decisions and the housekeeping process
+```
 
 ## Packages and allowed dependencies
 
@@ -17,7 +60,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI and uvicorn |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI, uvicorn and `websockets` (uvicorn's WebSocket support) |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |

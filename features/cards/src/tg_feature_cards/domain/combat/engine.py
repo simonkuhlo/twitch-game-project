@@ -310,7 +310,7 @@ class _Combat:
         )
         if hit:
             # 6. Apply damage.
-            self.damage(target, damage, attacker=fighter, weapon=card)
+            self.damage(target, damage, weapon=card)
             if self.ended:
                 return
             self.fire(fighter, "hit", card)
@@ -322,9 +322,7 @@ class _Combat:
         self.end_action(fighter, weapon)
         self.fire(fighter, "after_attack", card)
 
-    def damage(
-        self, target: _Fighter, amount: float, *, attacker: _Fighter, weapon: WeaponCard
-    ) -> None:
+    def damage(self, target: _Fighter, amount: float, *, weapon: WeaponCard) -> None:
         target.health -= amount
         if target.health > 0:
             self.fire(target, "damage_taken", weapon)

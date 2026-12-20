@@ -565,7 +565,6 @@ dependencies = [
     { name = "httpx2" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
-    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -574,7 +573,6 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.18" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
-    { name = "uvicorn", specifier = ">=0.38" },
 ]
 
 [[package]]
@@ -590,7 +588,6 @@ dependencies = [
     { name = "tg-runtime" },
     { name = "tg-twitch-gateway" },
     { name = "tomlkit" },
-    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -603,7 +600,6 @@ requires-dist = [
     { name = "tg-runtime", editable = "packages/runtime" },
     { name = "tg-twitch-gateway", editable = "services/twitch_gateway" },
     { name = "tomlkit", specifier = ">=0.13" },
-    { name = "uvicorn", specifier = ">=0.38" },
 ]
 
 [[package]]
@@ -631,8 +627,6 @@ dependencies = [
     { name = "fastapi" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
-    { name = "uvicorn" },
-    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -640,8 +634,6 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
-    { name = "uvicorn", specifier = ">=0.38" },
-    { name = "websockets", specifier = ">=15" },
 ]
 
 [[package]]
@@ -652,6 +644,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "tg-contracts" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -659,6 +652,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "uvicorn", specifier = ">=0.38" },
+    { name = "websockets", specifier = ">=15" },
 ]
 
 [[package]]

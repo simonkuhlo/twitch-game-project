@@ -1,6 +1,6 @@
 # Documentation
 
-This folder documents **what the system does today**. Plans and decisions for the future are in [mvp-plan.md](mvp-plan.md), [game-plan.md](game-plan.md) (cards, packs, characters, duels) and [future/](future/).
+This folder documents **what the system does today**. Plans and status are on GitHub (see [How development is organised](dev/workflow.md)); why the system is built this way is in [decisions.md](decisions.md). [future/](future/) keeps the original brainstorming: ideas, not plans (anything planned is an issue).
 
 ## For streamers / operators
 
@@ -27,8 +27,11 @@ Each feature documents itself in its own folder:
 
 | Page | What's in it |
 |------|--------------|
-| [Architecture](dev/architecture.md) | Packages and the import rules, bus and messages, services and their lifecycle, reconnecting, the web servers and the shared frontend kit (schema form), logging, the manager (typed API, app shell), startup sequence, testing (browser tests) |
+| [Architecture](dev/architecture.md) | Design principles, concepts (features, actions, cues, scenarios), repository layout, packages and the import rules, bus and messages, services and their lifecycle, reconnecting, the web servers and the shared frontend kit (schema form), logging, the manager (typed API, app shell), startup sequence, testing (browser tests) |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
+| [How development is organised](dev/workflow.md) | Milestones, issues and the GitHub Project (fields, views, filing an issue), decisions, when housekeeping runs |
+| [Decisions](decisions.md) | Every architecture, game and process decision with its reason, numbered |
+| [Housekeeping](housekeeping/README.md) | The housekeeping session: what it collects, the checklists, the report |
 
 ## Implementation status
 

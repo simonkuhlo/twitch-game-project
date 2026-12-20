@@ -58,7 +58,7 @@ export function Login({ session, onLogin }) {
   return html`
     <section class="card login">
       <h2>Log in with Twitch</h2>
-      <p class="muted">So the game knows which cards are yours.</p>
+      <p class="muted">So the game knows who you are.</p>
       ${!session.twitch_ready && html`
         <p class="error">Twitch logins aren't set up yet (the streamer needs to configure the
           Twitch app's client ID).</p>`}
