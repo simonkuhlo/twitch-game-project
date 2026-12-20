@@ -90,7 +90,10 @@ def add_cards(db: sqlite3.Connection, player_id: str, card_ids: Sequence[str]) -
 
 
 def active_character_id(db: sqlite3.Connection, player_id: str) -> str | None:
-    """The chosen character's id; ``None`` if the player never chose (or doesn't exist)."""
+    """The chosen character's id; ``None`` if the player never chose (or doesn't exist).
+
+    The choice is kept even when the player no longer owns that character card; use
+    :func:`player_view` for the character they actually play."""
     row: tuple[str | None] | None = db.execute(
         "SELECT character FROM players WHERE id = ?", (player_id,)
     ).fetchone()
@@ -159,10 +162,10 @@ def receive_cards(
     add_cards(db, viewer.id, [card.id for card in cards])
     if not equip:
         return []
-    character = catalog.character(active_character_id(db, viewer.id))
+    owned = inventory_of(db, viewer.id)
+    character = catalog.active_character(active_character_id(db, viewer.id), owned)
     stored = loadout_of(db, viewer.id, character.id)
     loadout = clean_loadout(character, stored, catalog.card_by_id)
-    owned = inventory_of(db, viewer.id)
     added = auto_equip(character, loadout, owned, cards, catalog.card_by_id)
     for slot, card_id in added:
         append_to_loadout(db, viewer.id, character.id, slot, card_id)
@@ -172,10 +175,14 @@ def receive_cards(
 def player_view(
     db: sqlite3.Connection, catalog: Catalog, player_id: str
 ) -> tuple[dict[str, int], str, Loadout]:
-    """What a player has: cards owned, active character id and its (cleaned) loadout."""
-    character = catalog.character(active_character_id(db, player_id))
+    """What a player has: cards owned, active character id and its (cleaned) loadout.
+
+    The active character is the chosen one while the player may play it (see
+    :meth:`~tg_feature_cards.domain.Catalog.active_character`), else the default."""
+    owned = inventory_of(db, player_id)
+    character = catalog.active_character(active_character_id(db, player_id), owned)
     loadout = clean_loadout(character, loadout_of(db, player_id, character.id), catalog.card_by_id)
-    return inventory_of(db, player_id), character.id, loadout
+    return owned, character.id, loadout
 
 
 # --- Duels ---------------------------------------------------------------------------

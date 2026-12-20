@@ -59,14 +59,14 @@ async def test_routes_need_a_viewer(client: httpx2.AsyncClient):
     assert response.status_code == 401
 
 
-async def test_a_new_player_sees_characters_but_no_cards(
+async def test_a_new_player_has_only_the_default_character_and_no_cards(
     client: httpx2.AsyncClient, settings: CardsSettings
 ):
     data = (await client.get("/api/player")).json()
     assert data["cards"] == []
     assert data["owned"] == {}
     assert data["active_character"] == settings.default_character
-    assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
+    assert [c["id"] for c in data["characters"]] == [settings.default_character]
     assert all(all(not ids for ids in lo.values()) for lo in data["loadouts"].values())
 
 
@@ -84,13 +84,52 @@ async def test_player_data_lists_owned_cards_rarest_first(
     assert revolver["weapon"]["damage"] > 0
 
 
-async def test_choosing_a_character(client: httpx2.AsyncClient):
+async def test_choosing_a_character_needs_its_card(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    response = await client.put("/api/character", json={"character": "sharpshooter"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == ["You don't own Sharpshooter."]
+    slots: dict[str, dict[str, list[str]]] = {"slots": {"weapons": []}}
+    assert (await client.put("/api/loadout/sharpshooter", json=slots)).status_code == 422
+
+    await give(storage, settings, "sharpshooter")
     response = await client.put("/api/character", json={"character": "sharpshooter"})
     assert response.json()["active_character"] == "sharpshooter"
-    assert (await client.get("/api/player")).json()["active_character"] == "sharpshooter"
+    data = (await client.get("/api/player")).json()
+    assert data["active_character"] == "sharpshooter"
+    assert [c["id"] for c in data["characters"]] == ["gunslinger", "sharpshooter"]
+    [card] = data["cards"]
+    assert card["kind"] == "character"
+    assert card["equipable"] is False
+    assert card["size"] is None
+    assert card["image"] == "/f/cards/assets/images/character.svg"
 
     response = await client.put("/api/character", json={"character": "nobody"})
     assert response.status_code == 422
+
+
+async def test_losing_the_character_card_falls_back_to_the_default(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    await give(storage, settings, "sharpshooter")
+    await client.put("/api/character", json={"character": "sharpshooter"})
+    await storage.run(lambda db: store.set_card_count(db, ALICE.id, "sharpshooter", 0))
+
+    data = (await client.get("/api/player")).json()
+    assert data["active_character"] == settings.default_character
+    assert await storage.run(lambda db: store.active_character_id(db, ALICE.id)) == "sharpshooter"
+
+
+async def test_pulled_characters_are_not_auto_equipped(
+    storage: FeatureStorage, settings: CardsSettings
+):
+    added = await storage.run(
+        lambda db: store.receive_cards(
+            db, settings, ALICE, [settings.card_by_id["sharpshooter"]], equip=True
+        )
+    )
+    assert added == []
 
 
 async def test_saving_a_loadout(

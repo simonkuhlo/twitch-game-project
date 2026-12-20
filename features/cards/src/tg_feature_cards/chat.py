@@ -17,6 +17,7 @@ class KindNames(StrictModel):
     weapon: str = "Weapon"
     trait: str = "Trait"
     burn_trait: str = "Burn trait"
+    character: str = "Character"
 
     def of(self, kind: CardKind) -> str:
         match kind:
@@ -26,6 +27,8 @@ class KindNames(StrictModel):
                 return self.trait
             case "burn_trait":
                 return self.burn_trait
+            case "character":
+                return self.character
 
 
 class ChatTexts(StrictModel):

@@ -5,7 +5,8 @@ pack simply has an empty inventory.
 
 - ``GET  /player``                 everything the page shows (see :class:`PlayerData`),
   including duel stats and the latest duels
-- ``PUT  /character``              ``{"character": id}``: the active character
+- ``PUT  /character``              ``{"character": id}``: the active character; ``422`` for
+  an unknown character or one the player doesn't own (the default one is always allowed)
 - ``PUT  /loadout/{character}``    ``{"slots": {group: [card ids]}}``: a whole loadout;
   ``422`` with ``{"detail": [problem, ...]}`` if it breaks a rule
 """
@@ -25,6 +26,7 @@ from tg_feature_cards.domain import (
     Loadout,
     WeaponCard,
     clean_loadout,
+    is_equipable,
     loadout_problems,
 )
 from tg_runtime import CurrentViewer, FeatureStorage
@@ -56,7 +58,10 @@ class CardInfo(BaseModel):
     kind_name: str
     name: str
     rarity: str
-    size: int
+    equipable: bool
+    """Whether the card goes into slot groups (weapons and traits; not characters)."""
+    size: int | None
+    """Slot capacity it takes up; ``None`` for cards that aren't equipable."""
     description: str
     image: str
     """URL of the card's image."""
@@ -68,7 +73,7 @@ class SlotInfo(BaseModel):
     name: str
     amount: int
     kinds: list[CardKind]
-    """Empty: any kind."""
+    """Empty: any equipable kind."""
 
 
 class CharacterInfo(BaseModel):
@@ -113,6 +118,7 @@ class PlayerData(BaseModel):
     owned: dict[str, int]
     """Card id → copies owned."""
     characters: list[CharacterInfo]
+    """The characters the player may play: the ones they own and the default one."""
     active_character: str
     loadouts: dict[str, Loadout]
     """Character id → its loadout (slot group id → card ids), as the rules allow it today."""
@@ -137,7 +143,8 @@ def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
         kind_name=settings.texts.kinds.of(card.kind),
         name=card.name,
         rarity=card.rarity,
-        size=card.size,
+        equipable=is_equipable(card),
+        size=card.size if is_equipable(card) else None,
         description=card.description,
         image=f"/f/cards/assets/{settings.image_of(card)}",
         weapon=weapon,
@@ -177,6 +184,7 @@ def duel_infos(
 def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer) -> PlayerData:
     store.upsert_player(db, viewer)
     owned = store.inventory_of(db, viewer.id)
+    playable = settings.playable(owned)
     known = settings.by_rarity(
         settings.card_by_id[card_id] for card_id in owned if card_id in settings.card_by_id
     )
@@ -197,14 +205,16 @@ def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer)
                     for g in character.slots
                 ],
             )
-            for character in settings.characters
+            for character in playable
         ],
-        active_character=settings.character(store.active_character_id(db, viewer.id)).id,
+        active_character=settings.active_character(
+            store.active_character_id(db, viewer.id), owned
+        ).id,
         loadouts={
             character.id: clean_loadout(
                 character, store.loadout_of(db, viewer.id, character.id), settings.card_by_id
             )
-            for character in settings.characters
+            for character in playable
         },
         duels=PlayerDuels(
             stats=duel_stats_info(db, viewer.id),
@@ -222,12 +232,15 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
 
     @router.put("/character")
     async def choose_character(body: CharacterChoice, viewer: CurrentViewer) -> PlayerData:  # pyright: ignore[reportUnusedFunction]
-        if body.character not in settings.character_by_id:
+        character = settings.character_by_id.get(body.character)
+        if character is None:
             raise HTTPException(422, [f"There is no character {body.character!r}."])
 
         def choose(db: sqlite3.Connection) -> PlayerData:
             store.upsert_player(db, viewer)
-            store.set_active_character(db, viewer.id, body.character)
+            if not settings.can_play(character.id, store.inventory_of(db, viewer.id)):
+                raise HTTPException(422, [f"You don't own {character.name}."])
+            store.set_active_character(db, viewer.id, character.id)
             return player_data(db, settings, viewer)
 
         return await storage.run(choose)
@@ -244,6 +257,8 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
             # Checked inside the transaction, against the cards owned right now.
             store.upsert_player(db, viewer)
             owned = store.inventory_of(db, viewer.id)
+            if not settings.can_play(character.id, owned):
+                raise HTTPException(422, [f"You don't own {character.name}."])
             problems = loadout_problems(character, body.slots, owned, settings.card_by_id)
             if problems:
                 raise HTTPException(422, problems)

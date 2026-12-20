@@ -2,6 +2,7 @@
 
 import logging
 import random
+from collections.abc import Sequence
 from functools import partial
 from itertools import batched
 from typing import Literal
@@ -38,7 +39,7 @@ class DefaultImages(StrictModel):
     burn_trait: str = "images/burn_trait.svg"
     pack: str = "images/pack.svg"
     character: str = "images/character.svg"
-    """For characters without their own ``image``, in the duel replay."""
+    """For character cards without their own ``image`` (also in the duel replay)."""
 
     def of(self, kind: CardKind) -> str:
         match kind:
@@ -48,6 +49,8 @@ class DefaultImages(StrictModel):
                 return self.trait
             case "burn_trait":
                 return self.burn_trait
+            case "character":
+                return self.character
 
 
 class BalancingSettings(StrictModel):
@@ -61,7 +64,8 @@ class BalancingSettings(StrictModel):
 
 class CardsSettings(Catalog):
     auto_equip: bool = True
-    """Put newly pulled cards into free matching slots of the player's active character."""
+    """Put newly pulled equipable cards into free matching slots of the player's active
+    character."""
     combat: CombatRules = CombatRules()
     duels: DuelSettings = DuelSettings()
     reveal: RevealSettings = RevealSettings()
@@ -95,7 +99,7 @@ def _pack_triggers_are_valid(ctx: FeatureContext[CardsSettings]) -> None:
 
 
 def reveal_data(
-    settings: CardsSettings, viewer: str, pack: Pack, cards: list[Card]
+    settings: CardsSettings, viewer: str, pack: Pack, cards: Sequence[Card]
 ) -> dict[str, JsonValue]:
     """The ``pack_opened`` cue's data. Its pages are shown one after another."""
     shown: list[JsonValue] = [

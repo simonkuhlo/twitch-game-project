@@ -1,15 +1,14 @@
-"""The catalog: every rarity, card, character and pack, checked for consistency as a whole."""
+"""The catalog: every rarity, card (characters included) and pack, checked as a whole."""
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from functools import cached_property
 from typing import Self
 
 from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.cards import Card, Rarity, TraitCard, WeaponCard
-from tg_feature_cards.domain.characters import Character
+from tg_feature_cards.domain.cards import Card, Character, Rarity, TraitCard, WeaponCard
 from tg_feature_cards.domain.packs import Pack, problems
 from tg_feature_cards.domain.traits import WeaponFilter
 
@@ -22,9 +21,10 @@ class Catalog(StrictModel):
     action_types: tuple[str, ...] = ()
     """Allowed ``action_type`` values of weapon cards, e.g. ``single``."""
     cards: tuple[Card, ...] = Field(min_length=1)
-    characters: tuple[Character, ...] = Field(min_length=1)
+    """Every card, characters included. At least one must be a character."""
     default_character: str
-    """Id of the character new players start with."""
+    """Id of the character card every player can play, owned or not. New players start
+    with it."""
     packs: tuple[Pack, ...] = ()
 
     @model_validator(mode="after")
@@ -32,7 +32,6 @@ class Catalog(StrictModel):
         found: list[str] = []
         for what, ids in (
             ("card", [card.id for card in self.cards]),
-            ("character", [character.id for character in self.characters]),
             ("pack", [pack.id for pack in self.packs]),
         ):
             if duplicates := sorted(i for i, n in Counter(ids).items() if n > 1):
@@ -52,7 +51,7 @@ class Catalog(StrictModel):
             if duplicates := sorted(i for i, n in Counter(slot_ids).items() if n > 1):
                 found.append(f"character {character.id!r}: slot ids must be unique")
         if self.default_character not in {character.id for character in self.characters}:
-            found.append(f"default_character {self.default_character!r} is not a character")
+            found.append(f"default_character {self.default_character!r} is not a character card")
         for pack in self.packs:
             found.extend(problems(pack, self.cards, self.rarities))
         if found:
@@ -83,6 +82,11 @@ class Catalog(StrictModel):
         return {card.id: card for card in self.cards}
 
     @cached_property
+    def characters(self) -> tuple[Character, ...]:
+        """The character cards, in catalog order."""
+        return tuple(card for card in self.cards if isinstance(card, Character))
+
+    @cached_property
     def character_by_id(self) -> dict[str, Character]:
         return {character.id: character for character in self.characters}
 
@@ -94,6 +98,24 @@ class Catalog(StrictModel):
         """The character with this id; the default one for ``None`` or an id no longer known."""
         known = self.character_by_id
         return known.get(character_id or "") or known[self.default_character]
+
+    def can_play(self, character_id: str, owned: Mapping[str, int]) -> bool:
+        """Whether a player owning ``owned`` (card id → copies) may play this character:
+        they own a copy, or it is the default character."""
+        if character_id not in self.character_by_id:
+            return False
+        return character_id == self.default_character or owned.get(character_id, 0) > 0
+
+    def playable(self, owned: Mapping[str, int]) -> list[Character]:
+        """The characters a player owning ``owned`` may play, in catalog order."""
+        return [c for c in self.characters if self.can_play(c.id, owned)]
+
+    def active_character(self, chosen: str | None, owned: Mapping[str, int]) -> Character:
+        """The character a player plays: the chosen one while they may play it, else the
+        default. The choice is kept, so getting the card back brings it back."""
+        if chosen is not None and self.can_play(chosen, owned):
+            return self.character_by_id[chosen]
+        return self.character_by_id[self.default_character]
 
     def rarity_rank(self, rarity: str) -> int:
         """0 for the most common rarity, higher for rarer ones."""

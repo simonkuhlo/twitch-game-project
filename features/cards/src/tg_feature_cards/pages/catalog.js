@@ -2,8 +2,9 @@
 // config/features/cards.toml. The manager saves them (keeping comments and checking them like
 // its settings page does); they apply when the system restarts.
 //
-// Common fields and weapon stats have their own inputs; a trait's rules (triggers and
-// effects) are edited as JSON. The manager's settings page offers a form for those too.
+// Common fields, weapon stats and character stats have their own inputs; a trait's rules
+// (triggers and effects) and a character's slot groups are edited as JSON. The manager's
+// settings page offers a form for those too.
 
 import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
 
@@ -18,6 +19,13 @@ const WEAPON_FIELDS = [
   ["max_loaded_ammo", "Ammo", "Shots before a reload; 0: never reloads"],
   ["crit_multiplier", "Crit multiplier", "Damage multiplier of a critical hit (≥ 1)"],
 ];
+const STAT_FIELDS = [
+  ["max_health", "Max health", "Health at the start of a fight (> 0)"],
+  ["accuracy", "Accuracy %", "Part of every weapon's hit chance (0–100)"],
+  ["crit_chance", "Crit chance %", "Chance that a hit is critical (0–100)"],
+  ["action_rate", "Action rate (s)", "Seconds between two actions (> 0)"],
+];
+const KINDS = ["weapon", "trait", "burn_trait", "character"];
 
 export function AdminPage() {
   const [loaded, setLoaded] = useState(null);
@@ -138,10 +146,13 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
   const num = (key) => (e) => update({ [key]: e.target.value === "" ? null : Number(e.target.value) });
   const str = (key) => (e) => update({ [key]: e.target.value });
   const weapon = card.kind === "weapon";
+  const trait = card.kind === "trait" || card.kind === "burn_trait";
+  const character = card.kind === "character";
   const dps = weapon ? damagePerSecond(card) : null;
+  const stat = (key) => (e) => update({ stats: { ...card.stats, [key]: e.target.value === "" ? null : Number(e.target.value) } });
   return html`
     ${problems.length > 0 && html`
-      <ul class="error">${problems.map((p) => html`<li>${p.path.slice(2).filter((x) => typeof x === "string" && !["weapon", "trait", "burn_trait"].includes(x)).join(".") || "card"}: ${p.message}</li>`)}</ul>`}
+      <ul class="error">${problems.map((p) => html`<li>${p.path.slice(2).filter((x) => typeof x === "string" && !KINDS.includes(x)).join(".") || "card"}: ${p.message}</li>`)}</ul>`}
     <div class="fields">
       <label>Id</label>
       <input value=${card.id} onInput=${str("id")} />
@@ -149,7 +160,7 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       <label>Name</label>
       <input value=${card.name} onInput=${str("name")} />
       <label>Kind</label>
-      <span>${loaded.kind_names[card.kind]}${card.kind !== "weapon" && html`
+      <span>${loaded.kind_names[card.kind]}${trait && html`
         <select style=${{ marginLeft: "8px" }} value=${card.kind} onChange=${str("kind")}>
           <option value="trait">${loaded.kind_names.trait}</option>
           <option value="burn_trait">${loaded.kind_names.burn_trait}</option>
@@ -158,8 +169,9 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       <select value=${card.rarity} onChange=${str("rarity")}>
         ${Object.entries(loaded.rarities).map(([key, r]) => html`<option value=${key}>${r.name}</option>`)}
       </select>
-      <label>Size</label>
-      <input type="number" min="1" value=${card.size} onInput=${num("size")} />
+      ${!character && html`
+        <label>Size</label>
+        <input type="number" min="1" value=${card.size} onInput=${num("size")} />`}
       <label>Weight</label>
       <input type="number" min="0" step="0.1" value=${card.weight} onInput=${num("weight")} />
       <span class="hint">Relative chance among cards of the same rarity in a pack</span>
@@ -182,9 +194,16 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
           <input type="number" step="any" value=${card[key]} onInput=${num(key)} title=${hint} />`)}
         <label>≈ Damage/second</label>
         <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits and traits)</span>`}
-      ${!weapon && html`
+      ${trait && html`
         <label>Rules (JSON)</label>
-        <${RulesEditor} rules=${card.rules || []} onChange=${(rules) => update({ rules })} setError=${setJsonError} />`}
+        <${JsonListEditor} value=${card.rules || []} onChange=${(rules) => update({ rules })} setError=${setJsonError} />`}
+      ${character && html`
+        ${STAT_FIELDS.map(([key, label, hint]) => html`
+          <label title=${hint}>${label}</label>
+          <input type="number" step="any" value=${card.stats?.[key]} onInput=${stat(key)} title=${hint} />`)}
+        <label>Slot groups (JSON)</label>
+        <${JsonListEditor} value=${card.slots || []} onChange=${(slots) => update({ slots })} setError=${setJsonError} />
+        <span class="hint">Each { "id", "name", "amount", "kinds" }; kinds empty: any weapon or trait</span>`}
     </div>`;
 }
 
@@ -197,8 +216,8 @@ function Choice({ value, options, onChange }) {
     </select>`;
 }
 
-function RulesEditor({ rules, onChange, setError }) {
-  const [text, setText] = useState(JSON.stringify(rules, null, 2));
+function JsonListEditor({ value, onChange, setError }) {
+  const [text, setText] = useState(JSON.stringify(value, null, 2));
   const [error, setLocalError] = useState("");
   const edit = (value) => {
     setText(value);
@@ -237,11 +256,17 @@ function freshId(base, ids) {
 function blank(kind, loaded, ids) {
   const base = {
     id: freshId("new_card", ids).replace("_copy", ""), name: "New card",
-    rarity: Object.keys(loaded.rarities)[0], size: 1, weight: 1, description: "", image: null, kind,
+    rarity: Object.keys(loaded.rarities)[0], weight: 1, description: "", image: null, kind,
   };
-  if (kind !== "weapon") return { ...base, rules: [] };
+  if (kind === "character") {
+    return {
+      ...base, stats: { max_health: 100, accuracy: 80, crit_chance: 10, action_rate: 1 },
+      slots: [{ id: "weapons", name: "Weapons", amount: 3, kinds: ["weapon"] }],
+    };
+  }
+  if (kind !== "weapon") return { ...base, size: 1, rules: [] };
   return {
-    ...base, weapon_type: loaded.weapon_types[0] || "", action_type: loaded.action_types[0] || "",
+    ...base, size: 1, weapon_type: loaded.weapon_types[0] || "", action_type: loaded.action_types[0] || "",
     damage: 10, accuracy: 70, cycle_time: 1, reload_time: 2, max_loaded_ammo: 6, crit_multiplier: 2,
   };
 }

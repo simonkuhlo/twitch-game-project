@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from tg_feature_cards.domain import (
     Catalog,
+    Character,
     Loadout,
     TraitCard,
     WeaponCard,
@@ -40,7 +41,29 @@ def trait(card_id: str, rarity: str = "common", kind: str = "trait", **fields: A
     return {"id": card_id, "name": card_id.title(), "kind": kind, "rarity": rarity} | fields
 
 
+def character(card_id: str, rarity: str = "rare", **fields: Any) -> dict[str, Any]:
+    return {
+        "id": card_id,
+        "name": card_id.title(),
+        "kind": "character",
+        "rarity": rarity,
+        "stats": {"max_health": 100, "accuracy": 80, "crit_chance": 10, "action_rate": 1},
+        "slots": [
+            {"id": "weapons", "name": "Weapons", "amount": 2, "kinds": ["weapon"]},
+            {"id": "traits", "name": "Traits", "amount": 1, "kinds": ["trait"]},
+            {"id": "any", "name": "Any", "amount": 1},
+        ],
+    } | fields
+
+
+CHARACTERS = [character("hero"), character("villain")]
+
+
 def catalog(**overrides: Any) -> Catalog:
+    """A small catalog. ``cards`` overrides get the two characters added unless they list
+    a character themselves."""
+    if "cards" in overrides and not any(c["kind"] == "character" for c in overrides["cards"]):
+        overrides["cards"] = [*overrides["cards"], *CHARACTERS]
     raw: dict[str, Any] = {
         "rarities": {
             "common": {"name": "Common", "color": "#AAAAAA"},
@@ -54,18 +77,7 @@ def catalog(**overrides: Any) -> Catalog:
             weapon("gem", "rare"),
             trait("lucky"),
             trait("phoenix", "rare", kind="burn_trait"),
-        ],
-        "characters": [
-            {
-                "id": "hero",
-                "name": "Hero",
-                "stats": {"max_health": 100, "accuracy": 80, "crit_chance": 10, "action_rate": 1},
-                "slots": [
-                    {"id": "weapons", "name": "Weapons", "amount": 2, "kinds": ["weapon"]},
-                    {"id": "traits", "name": "Traits", "amount": 1, "kinds": ["trait"]},
-                    {"id": "any", "name": "Any", "amount": 1},
-                ],
-            }
+            *CHARACTERS,
         ],
         "default_character": "hero",
         "packs": [
@@ -95,6 +107,32 @@ def test_cards_are_parsed_by_kind():
     assert isinstance(cards["stick"], WeaponCard)
     assert isinstance(cards["lucky"], TraitCard)
     assert cards["phoenix"].kind == "burn_trait"
+    assert isinstance(cards["hero"], Character)
+
+
+def test_characters_are_the_character_cards():
+    c = catalog()
+    assert [character.id for character in c.characters] == ["hero", "villain"]
+    assert c.character_by_id["villain"] is c.card_by_id["villain"]
+
+
+def test_the_default_character_is_always_playable_others_when_owned():
+    c = catalog()
+    assert c.can_play("hero", {})
+    assert not c.can_play("villain", {})
+    assert c.can_play("villain", {"villain": 1})
+    assert not c.can_play("stick", {"stick": 1})  # not a character
+    assert not c.can_play("removed", {"removed": 1})
+    assert [x.id for x in c.playable({})] == ["hero"]
+    assert [x.id for x in c.playable({"villain": 2})] == ["hero", "villain"]
+
+
+def test_the_active_character_falls_back_to_the_default_while_not_owned():
+    c = catalog()
+    assert c.active_character(None, {}).id == "hero"
+    assert c.active_character("villain", {}).id == "hero"
+    assert c.active_character("villain", {"villain": 1}).id == "villain"
+    assert c.active_character("removed_from_config", {"removed_from_config": 1}).id == "hero"
 
 
 def test_unknown_or_default_character_falls_back_to_the_default():
@@ -112,7 +150,24 @@ def test_unknown_or_default_character_falls_back_to_the_default():
         ({"cards": [weapon("x", action_type="burst")]}, "unknown action_type 'burst'"),
         ({"cards": [trait("x", kind="spell")]}, "does not match any of the expected tags"),
         ({"cards": [weapon("x", accuracy=120)]}, "less than or equal to 100"),
-        ({"default_character": "villain"}, "default_character 'villain' is not a character"),
+        ({"default_character": "nobody"}, "default_character 'nobody' is not a character card"),
+        ({"default_character": "stick"}, "default_character 'stick' is not a character card"),
+        ({"cards": [character("hero", size=2)]}, "Extra inputs are not permitted"),
+        (
+            {
+                "cards": [
+                    character(
+                        "hero",
+                        slots=[{"id": "s", "name": "S", "amount": 1, "kinds": ["character"]}],
+                    )
+                ]
+            },
+            "Input should be 'weapon', 'trait' or 'burn_trait'",
+        ),
+        (
+            {"cards": [character("hero", slots=[{"id": "s", "name": "S", "amount": 1}] * 2)]},
+            "character 'hero': slot ids must be unique",
+        ),
         (
             {"packs": [{"id": "p", "name": "P", "amounts": {1: 1}, "rarities": {"epic": 1}}]},
             "pack 'p' has unknown rarity 'epic'",
@@ -230,7 +285,24 @@ def test_empty_whitelist_allows_every_card():
     c = catalog()
     rng = random.Random(5)
     seen = {card.id for _ in range(2000) for card in roll_pack(c.pack_by_id["basic"], c.cards, rng)}
-    assert seen == set(c.card_by_id)
+    assert seen == set(c.card_by_id)  # characters included
+
+
+def test_a_pack_can_drop_only_characters():
+    c = catalog(
+        packs=[
+            {
+                "id": "p",
+                "name": "P",
+                "amounts": {1: 1},
+                "kinds": ["character"],
+                "rarities": {"rare": 1},
+            }
+        ]
+    )
+    rng = random.Random(5)
+    seen = {card.id for _ in range(200) for card in roll_pack(c.pack_by_id["p"], c.cards, rng)}
+    assert seen == {"hero", "villain"}
 
 
 # --- Loadouts ------------------------------------------------------------------------
@@ -253,6 +325,26 @@ def test_auto_equip_fills_the_first_matching_group_with_room():
         ("weapons", "stone"),
         ("any", "gem"),
         ("traits", "lucky"),
+    ]
+
+
+def test_auto_equip_never_equips_characters():
+    c = catalog()
+    loadout: Loadout = {}
+    added = auto_equip(
+        c.character("hero"), loadout, {"villain": 1}, [c.card_by_id["villain"]], c.card_by_id
+    )
+    assert added == []
+    assert loadout == {}
+
+
+def test_characters_dont_go_into_slots():
+    c = catalog()
+    hero = c.character("hero")
+    loadout = {"any": ["villain"]}
+    assert clean_loadout(hero, loadout, c.card_by_id) == {"weapons": [], "traits": [], "any": []}
+    assert loadout_problems(hero, loadout, {"villain": 1}, c.card_by_id) == [
+        "Villain can't go into Any."
     ]
 
 

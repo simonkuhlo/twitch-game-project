@@ -197,8 +197,20 @@ async def test_character_and_loadout(
     client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
 ):
     response = await client.put(f"{URL}/character", json={"character": "sharpshooter"})
-    assert response.json()["active_character"] == "sharpshooter"
+    assert response.status_code == 422  # not owned
+    assert response.json()["detail"] == ["Alice doesn't own Sharpshooter. Give the card first."]
+    await give(storage, settings, "sharpshooter")
+    response = await client.put(f"{URL}/character", json={"character": "sharpshooter"})
+    data = response.json()
+    assert data["active_character"] == data["chosen_character"] == "sharpshooter"
     assert (await client.put(f"{URL}/character", json={"character": "x"})).status_code == 422
+
+    # Taking the card away keeps the choice, but they play the default again.
+    data = (await client.put(f"{URL}/cards/sharpshooter", json={"count": 0})).json()
+    assert data["active_character"] == settings.default_character
+    assert data["chosen_character"] == "sharpshooter"
+    playable = {c["id"]: c["playable"] for c in data["characters"]}
+    assert playable == {"gunslinger": True, "sharpshooter": False}
 
     await give(storage, settings, "longbow")
     response = await client.put(f"{URL}/loadout/gunslinger", json={"slots": {"weapons": []}})
@@ -212,9 +224,10 @@ async def test_character_and_loadout(
 async def test_taking_all_cards(
     client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
 ):
-    await give(storage, settings, "longbow", "fanning")
+    await give(storage, settings, "longbow", "fanning", "sharpshooter")
     await client.put(f"{URL}/character", json={"character": "sharpshooter"})
     data = (await client.delete(f"{URL}/cards")).json()
+    assert data["chosen_character"] is None
     assert all(c["owned"] == 0 for c in data["cards"])
     assert data["active_character"] == settings.default_character
     assert all(not any(c["loadout"].values()) for c in data["characters"])
@@ -320,15 +333,17 @@ async def test_catalog_editor_loads_and_saves_through_the_manager(
     assert data["owned"] == {"pocket_pistol": 2}
     assert data["restart_needed"] is False
     assert data["kind_names"]["weapon"] == "Weapon"
+    assert data["kind_names"]["character"] == "Character"
     cards = data["cards"]
-    cards[0]["damage"] = 99
+    first_weapon = next(i for i, card in enumerate(cards) if card["kind"] == "weapon")
+    cards[first_weapon]["damage"] = 99
 
     saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
     assert saved["outcome"] == "saved"
     assert saved["version"] == "v2"
     saved_cards = manager.saved["cards"]
     assert isinstance(saved_cards, list)
-    assert saved_cards[0] == cards[0]
+    assert saved_cards[first_weapon] == cards[first_weapon]
     assert (await client.get("/admin/catalog/edit")).json()["restart_needed"] is True
 
     stale = await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})
