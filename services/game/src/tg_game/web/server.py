@@ -17,7 +17,8 @@ Routes:
 - ``/api/admin/tools``           the features' admin tool pages (admins only)
 - ``/f/<feature>/api/admin/*``   the feature's admin router (``ctx.admin(router=...)``), admins only
 - ``/f/<feature>/api/*``         the feature's API router (``ctx.web(router=...)``)
-- ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files)
+- ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files), overrides from
+                                 ``assets_override_dir`` first
 - ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
 
 Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
@@ -51,6 +52,7 @@ from tg_game.web.twitch_login import LoginFailedError, TwitchApp, TwitchLogin
 from tg_runtime import (
     NO_STORE,
     AdminContribution,
+    AssetResolver,
     CurrentAdmin,
     EmbeddedServer,
     WebContribution,
@@ -61,7 +63,6 @@ from tg_runtime import (
     require_admin,
     viewer_of,
 )
-from tg_runtime.assets import AssetResolver
 
 logger = logging.getLogger(__name__)
 

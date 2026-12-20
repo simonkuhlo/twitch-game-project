@@ -7,9 +7,6 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tg_contracts import PlayCue
 from tg_runtime import LoadedFeature
-from tg_runtime.assets import AssetResolver
-
-__all__ = ["AssetResolver", "CueMessage", "CueResolver"]
 
 
 class CueMessage(BaseModel):

@@ -1,10 +1,11 @@
-"""Resolving feature asset files, with optional project-folder overrides."""
+"""Resolving feature asset files, with optional project-folder overrides.
 
-from collections.abc import Mapping, Sequence
+Used by every server that sends feature assets (the overlay, the player page), so an override
+in ``assets/<feature>/...`` shows up everywhere the same file is used.
+"""
+
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
-
-from tg_runtime.features import LoadedFeature
 
 
 class AssetResolver:
@@ -14,15 +15,9 @@ class AssetResolver:
     ``<path>`` shipped by that feature, without touching the feature package.
     """
 
-    def __init__(
-        self,
-        features: Sequence[LoadedFeature[Any]] | Mapping[str, Path],
-        override_dir: Path | None,
-    ) -> None:
-        if isinstance(features, Mapping):
-            self._feature_dirs = dict(features)
-        else:
-            self._feature_dirs = {feature.key: feature.assets_dir for feature in features}
+    def __init__(self, feature_dirs: Mapping[str, Path], override_dir: Path | None) -> None:
+        """``feature_dirs`` maps each feature key to its own ``assets/`` folder."""
+        self._feature_dirs = dict(feature_dirs)
         self._override_dir = override_dir
 
     def resolve(self, feature: str, relative_path: str) -> Path | None:

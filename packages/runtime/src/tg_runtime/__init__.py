@@ -1,5 +1,6 @@
 """Runtime infrastructure shared by services and features: bus, lifecycle, settings, feature API."""
 
+from tg_runtime.assets import AssetResolver
 from tg_runtime.bus import (
     DuplicateCommandHandlerError,
     EventBus,
@@ -68,6 +69,7 @@ __all__ = [
     "ActionHandler",
     "AdminContribution",
     "AdminTool",
+    "AssetResolver",
     "Backoff",
     "ConfigError",
     "ConfigStore",

@@ -17,7 +17,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`) plus the frontend kit (`tg_runtime/kit/`). Depends on FastAPI and uvicorn |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI and uvicorn |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
@@ -160,7 +160,7 @@ While running:
 
 | Module | Contents |
 |--------|----------|
-| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/`, its pages under `/f/<key>/`. `PlayerWeb`: starts and stops the server |
+| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/` (through an `AssetResolver`, so `assets_override_dir` wins like in the overlay; no caching), its pages under `/f/<key>/`. `PlayerWeb`: starts and stops the server |
 | `sessions.py` | `SessionStore`: `data/web.sqlite3` (a `FeatureStorage`), table `sessions` (SHA-256 of the cookie token, viewer id/login/name, expiry) |
 | `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), redirect URL for the implicit flow (`authorize_url`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested |
 | `static/` | `player.js` (re-exports the [frontend kit](#frontend-kit) and adds `<Page>`, `useSession()` and the login components), `player.css`, `index.html` (start page), `admin.html`/`admin.js` (admin area), `callback.html` (redirect login) |
@@ -234,7 +234,7 @@ References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-we
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
 - Handles `PlayCue`. A `CueResolver` maps the cue key to the feature's `[cues.*]` config, producing a `CueMessage` (`cue`, `template_url`, `assets_url`, `duration_ms`, `data`). A `Broadcaster` sends it as JSON to every connected page.
-- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
+- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` (from `tg_runtime`, shared with the player page) checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
 - The page logic is in `tg_overlay/web/overlay.js`; see [Overlay](../guide/overlay.md) for template rules.
 - `bound_port` and the `listening` event expose the actual port. Tests use `port = 0` to get any free port.
 

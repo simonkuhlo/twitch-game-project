@@ -21,9 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
 
 from tg_contracts import PlayCue
-from tg_overlay.cues import AssetResolver, CueMessage, CueResolver
+from tg_overlay.cues import CueMessage, CueResolver
 from tg_runtime import (
     NO_STORE,
+    AssetResolver,
     EmbeddedServer,
     EventBus,
     LoadedFeature,
@@ -125,7 +126,7 @@ class OverlayService:
         """The actual port while running (useful when configured as 0 = any free port)."""
         self.listening = asyncio.Event()
         self.app = create_app(
-            AssetResolver(features, settings.assets_override_dir),
+            AssetResolver({f.key: f.assets_dir for f in features}, settings.assets_override_dir),
             self._broadcaster,
             host=settings.host,
         )
