@@ -13,6 +13,11 @@ redirect_url = "http://localhost:8092/login/callback"
 # config/web.local.toml (git-ignored) instead of here.
 dev_login = false
 
+# Files here replace feature assets with the same path, e.g.
+# assets/cards/images/weapon.svg replaces the cards feature's default weapon image.
+# The overlay uses the same folder (see config/overlay.toml).
+assets_override_dir = "assets"
+
 # Who may use the admin area (http://localhost:8092/admin) besides the broadcaster, who
 # always may: Twitch logins. Dev logins only as "dev-<name>".
 # admins = ["my_mod"]

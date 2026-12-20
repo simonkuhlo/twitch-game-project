@@ -1,5 +1,6 @@
 """``config/web.toml``: the player web page served by the game host."""
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,6 +30,10 @@ class WebSettings(BaseModel):
     ``dev-<name>``, like the dev console's. Never enable it when others can reach the page."""
     session_days: int = Field(default=30, ge=1)
     """How long a login lasts."""
+    assets_override_dir: Path | None = Path("assets")
+    """Files here replace a feature's own assets with the same path, e.g.
+    ``assets/cards/images/weapon.svg`` replaces the cards feature's default weapon image.
+    The same override folder is used by the overlay."""
     admins: list[str] = Field(default_factory=list)
     """Twitch logins (any case) who may use the admin area, besides the broadcaster, who
     always may. Dev logins count only when listed as ``dev-<name>``. A login that is renamed

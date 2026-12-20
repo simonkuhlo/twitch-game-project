@@ -61,6 +61,7 @@ from tg_runtime import (
     require_admin,
     viewer_of,
 )
+from tg_runtime.assets import AssetResolver
 
 logger = logging.getLogger(__name__)
 
@@ -340,13 +341,21 @@ def create_app(
                 dependencies=[Depends(require_admin)],
             )
 
+    asset_dirs = {c.feature: c.assets_dir for c in contributions if c.assets_dir is not None}
+    assets = AssetResolver(asset_dirs, settings.assets_override_dir)
+
+    @app.get("/f/{feature}/assets/{path:path}", include_in_schema=False)
+    async def feature_asset(feature: str, path: str) -> FileResponse:  # pyright: ignore[reportUnusedFunction]
+        file = assets.resolve(feature, path)
+        if file is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(file, headers=NO_STORE)  # overrides show up on next load
+
     for contribution in contributions:
         prefix = f"/f/{contribution.feature}"
         if contribution.router is not None:
             app.include_router(contribution.router, prefix=f"{prefix}/api")
         # Routes match in order: the API and the assets before the pages' catch-all mount.
-        if contribution.assets_dir is not None:
-            app.mount(f"{prefix}/assets", StaticFiles(directory=contribution.assets_dir))
         if contribution.pages_dir is not None:
             app.mount(prefix, StaticFiles(directory=contribution.pages_dir, html=True))
 

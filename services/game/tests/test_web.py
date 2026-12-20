@@ -311,3 +311,29 @@ async def test_game_host_serves_feature_contributions(tmp_path: Path):
         with pytest.raises(asyncio.CancelledError):
             await task
     assert web.bound_port is None
+
+
+async def test_feature_asset_override_wins_over_packaged(tmp_path: Path):
+    packaged_images = tmp_path / "pkg" / "assets" / "images"
+    packaged_images.mkdir(parents=True)
+    (packaged_images / "weapon.svg").write_text("packaged", encoding="utf-8")
+    override_images = tmp_path / "override" / "demo" / "images"
+    override_images.mkdir(parents=True)
+    (override_images / "weapon.svg").write_text("override", encoding="utf-8")
+
+    sessions = SessionStore(tmp_path / "web.sqlite3", days=1)
+    contribution = WebContribution(
+        feature="demo", title="Demo", assets_dir=tmp_path / "pkg" / "assets"
+    )
+    app = create_app(
+        WebSettings(assets_override_dir=tmp_path / "override"), sessions, None, [contribution]
+    )
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://localhost:8092") as client:
+        assert (await client.get("/f/demo/assets/images/weapon.svg")).text == "override"
+        # falls back to packaged when there is no override
+        (packaged_images / "only_packaged.svg").write_text("pkg", encoding="utf-8")
+        assert (await client.get("/f/demo/assets/images/only_packaged.svg")).text == "pkg"
+        assert (await client.get("/f/demo/assets/images/missing.svg")).status_code == 404
+        assert (await client.get("/f/other/assets/images/weapon.svg")).status_code == 404
+    await sessions.close()
