@@ -233,7 +233,7 @@ function CardTile({ card, rarity, count, small, drag = {}, children }) {
   const color = rarity?.color || "#888";
   return html`
     <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description} ...${drag}>
-      <img src=${card.image} alt="" draggable="false" />
+      <img src=${card.image} alt="" draggable=${false} />
       <div class="name">${card.name}${count > 1 ? html` <span class="count">×${count}</span>` : ""}</div>
       <div class="meta">${rarity?.name || card.rarity} · ${card.kind_name}${card.size > 1 ? ` · size ${card.size}` : ""}</div>
       ${!small && card.weapon && html`
