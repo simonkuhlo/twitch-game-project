@@ -15,8 +15,9 @@ from tg_contracts import Viewer
 from tg_game.host import GameHost
 from tg_game.scenarios import ScenariosSettings, ScenarioTable
 from tg_game.web import PlayerWeb, SessionStore, TwitchApp, TwitchLogin, WebSettings, create_app
-from tg_game.web.server import CSRF_HEADER, SESSION_COOKIE, STATE_COOKIE
+from tg_game.web.server import SESSION_COOKIE, STATE_COOKIE
 from tg_runtime import (
+    CSRF_HEADER,
     ConfigStore,
     CurrentViewer,
     FeatureContext,

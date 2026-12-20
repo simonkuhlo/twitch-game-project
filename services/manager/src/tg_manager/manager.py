@@ -35,6 +35,17 @@ from tg_contracts import (
     SettingsPath,
     SettingsProblem,
 )
+from tg_manager.api import (
+    ConnectionInfo,
+    HistoryEntry,
+    LogEntry,
+    MessageEntry,
+    PromptInfo,
+    ScenarioInfo,
+    ServiceInfo,
+    StateSnapshot,
+    SystemInfo,
+)
 from tg_manager.config_editor import (
     ConfigEditor,
     ConfigPath,
@@ -55,8 +66,8 @@ from tg_runtime import (
 
 logger = logging.getLogger(__name__)
 
-type Update = dict[str, Any]
-"""One JSON message for the UI: ``{"type": "state" | "message" | "log", ...}``."""
+type Update = StateSnapshot | HistoryEntry
+"""What the manager sends to open pages (see :mod:`tg_manager.api`)."""
 
 
 type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
@@ -128,10 +139,10 @@ class Manager:
         self.config_error: str | None = None
         self.config_changed = False
         """Settings were saved after the current system was built."""
-        self._scenario: Update | None = None
+        self._scenario: ScenarioInfo | None = None
         self._prompts: dict[str, OperatorPromptRaised] = {}
         self._connections: dict[tuple[str, str], ConnectionStateChanged] = {}
-        self._history: deque[Update] = deque(maxlen=settings.history_size)
+        self._history: deque[HistoryEntry] = deque(maxlen=settings.history_size)
         self._listeners: set[asyncio.Queue[Update]] = set()
         self._observers: list[tuple[type[Message], Handler[Any]]] = []
         self._lock = asyncio.Lock()
@@ -217,40 +228,45 @@ class Manager:
 
     # --- what the UI sees ----------------------------------------------------
 
-    def snapshot(self) -> Update:
-        services: list[Update] = []
+    def snapshot(self) -> StateSnapshot:
+        services: list[ServiceInfo] = []
         if self.system is not None:
             supervisor = self.system.supervisor
             services = [
-                {
-                    "name": n,
-                    "state": supervisor.state(n),
-                    "error": supervisor.error(n),
-                    "connections": [
-                        c.model_dump(
-                            mode="json",
-                            include={"target", "state", "detail", "retry_in_seconds", "created_at"},
+                ServiceInfo(
+                    name=n,
+                    state=supervisor.state(n),
+                    error=supervisor.error(n),
+                    connections=[
+                        ConnectionInfo(
+                            target=c.target,
+                            state=c.state,
+                            detail=c.detail,
+                            retry_in_seconds=c.retry_in_seconds,
+                            created_at=c.created_at,
                         )
                         for (service, _), c in self._connections.items()
                         if service == n
                     ],
-                }
+                )
                 for n in supervisor.names
             ]
-        return {
-            "type": "state",
-            "system": {
-                "built": self.system is not None,
-                "config_error": self.config_error,
-                "config_changed": self.config_changed,
-            },
-            "services": services,
-            "scenario": self._scenario,
-            "prompts": [prompt.model_dump(mode="json") for prompt in self._prompts.values()],
-        }
+        return StateSnapshot(
+            system=SystemInfo(
+                built=self.system is not None,
+                config_error=self.config_error,
+                config_changed=self.config_changed,
+            ),
+            services=services,
+            scenario=self._scenario,
+            prompts=[
+                PromptInfo(key=p.key, service=p.service, text=p.text, url=p.url)
+                for p in self._prompts.values()
+            ],
+        )
 
     @property
-    def history(self) -> list[Update]:
+    def history(self) -> list[HistoryEntry]:
         return list(self._history)
 
     def listen(self) -> asyncio.Queue[Update]:
@@ -262,16 +278,17 @@ class Manager:
     def unlisten(self, queue: asyncio.Queue[Update]) -> None:
         self._listeners.discard(queue)
 
-    def emit(self, update: Update, *, keep: bool = True) -> None:
-        """Send an update to every listener (and keep it for pages that connect later)."""
-        if keep:
+    def emit(self, update: Update) -> None:
+        """Send an update to every listener. Messages and log lines (not snapshots) are also
+        kept for pages that connect later."""
+        if not isinstance(update, StateSnapshot):
             self._history.append(update)
         for queue in self._listeners:
             if not queue.full():  # a page that stopped reading just misses updates
                 queue.put_nowait(update)
 
     def _publish_state(self) -> None:
-        self.emit(self.snapshot(), keep=False)
+        self.emit(self.snapshot())
 
     def _standard_observers(self) -> list[tuple[type[Message], Handler[Any]]]:
         return [
@@ -287,13 +304,12 @@ class Manager:
 
     async def _on_message(self, message: Message) -> None:
         self.emit(
-            {
-                "type": "message",
-                "kind": "command" if isinstance(message, Command) else "event",
-                "name": type(message).__name__,
-                "time": message.created_at.isoformat(),
-                "data": message.model_dump(mode="json", exclude={"message_id", "created_at"}),
-            }
+            MessageEntry(
+                kind="command" if isinstance(message, Command) else "event",
+                name=type(message).__name__,
+                time=message.created_at,
+                data=message.model_dump(mode="json", exclude={"message_id", "created_at"}),
+            )
         )
 
     async def _on_service_state(self, event: ServiceStateChanged) -> None:
@@ -307,7 +323,7 @@ class Manager:
         self._publish_state()
 
     async def _on_scenario(self, event: ScenarioChanged) -> None:
-        self._scenario = {"name": event.scenario, "actions": list(event.actions)}
+        self._scenario = ScenarioInfo(name=event.scenario, actions=list(event.actions))
         self._publish_state()
 
     async def _on_prompt_raised(self, event: OperatorPromptRaised) -> None:
@@ -421,17 +437,17 @@ class UiLogHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            update: Update = {
-                "type": "log",
-                "time": record.created,
-                "level": record.levelname,
-                "logger": record.name,
-                "text": record.getMessage(),
-                "fields": record_fields(record),
-            }
+            text = record.getMessage()
             if record.exc_info and record.exc_info[1] is not None:
                 error = record.exc_info[1]
-                update["text"] += f"\n{type(error).__name__}: {error}"
+                text += f"\n{type(error).__name__}: {error}"
+            update = LogEntry(
+                time=record.created,
+                level=record.levelname,
+                logger=record.name,
+                text=text,
+                fields=record_fields(record),
+            )
             if threading.get_ident() == self._loop_thread:
                 self._manager.emit(update)
             else:

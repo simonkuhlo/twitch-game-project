@@ -1,44 +1,20 @@
-// Shared helpers for the player page and the pages features contribute.
+// Helpers for the player page and the pages features contribute.
 //
 // Feature pages import them by URL, no build step:
 //
 //   import { html, render, useState, api, Page } from "/static/player.js";
 //
-// - html, render and the hooks are Preact + htm (vendor/htm-preact.js): components are
-//   functions returning html`<div>...</div>` templates.
-// - api(method, path, body) calls a JSON endpoint and sends the X-Tgame header the server
-//   requires on changes. It throws ApiError (with .status and .detail) on HTTP errors.
+// - Everything of the shared frontend kit (/static/common/kit.js) is re-exported: html, render
+//   and the hooks (Preact + htm), api(method, path, body) with ApiError (.status, .detail,
+//   .errors), useSocket, ActionButton, StatusPill, Banner, loadStyles.
 // - <Page feature="key" title=...> is the common frame: header with the viewer's name, logout,
 //   links to the other pages, and a login prompt instead of the content while nobody is logged
 //   in. With `feature`, the title configured for that feature's page wins over `title`.
 //   Admins also get a link to the admin area (/admin).
 
-import {
-  html, render, useState, useEffect, useMemo, useCallback, useRef,
-} from "/static/vendor/htm-preact.js";
+import { html, useState, useEffect, useCallback, useRef, api } from "/static/common/kit.js";
 
-export { html, render, useState, useEffect, useMemo, useCallback, useRef };
-
-export class ApiError extends Error {
-  constructor(status, detail) {
-    super(typeof detail === "string" ? detail : `HTTP ${status}`);
-    this.status = status;
-    this.detail = detail;
-  }
-}
-
-export async function api(method, path, body) {
-  const init = { method, headers: { "X-Tgame": "1" } };
-  if (body !== undefined) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }
-  const response = await fetch(path, init);
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!response.ok) throw new ApiError(response.status, data?.detail ?? null);
-  return data;
-}
+export * from "/static/common/kit.js";
 
 // The session: { viewer, login, twitch_ready, dev_login, pages, admin }, or null while loading.
 export function useSession() {
@@ -156,32 +132,4 @@ function DevLogin({ onLogin }) {
       <button class="ghost" type="submit" disabled=${!name}>Log in</button>
       ${error && html`<p class="error">${error}</p>`}
     </form>`;
-}
-
-// --- Small building blocks ---------------------------------------------------
-
-// A button that runs an async action, disables itself meanwhile and asks first if `confirm`.
-export function ActionButton({ action, confirm, children, class: cls = "", disabled = false, onError }) {
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    if (confirm && !window.confirm(confirm)) return;
-    setBusy(true);
-    try {
-      await action();
-    } catch (e) {
-      (onError || ((err) => window.alert(err.message)))(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return html`<button class=${cls} disabled=${disabled || busy} onClick=${run}>${children}</button>`;
-}
-
-// Loads a stylesheet once, e.g. from a feature's admin module: loadStyles("/f/key/x.css").
-export function loadStyles(href) {
-  if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) return;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = href;
-  document.head.append(link);
 }

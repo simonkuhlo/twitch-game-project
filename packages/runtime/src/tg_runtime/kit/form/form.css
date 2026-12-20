@@ -1,0 +1,48 @@
+/* The schema form (form.js). Colours come from the page's own variables, with fallbacks,
+   so the form fits the manager and the player page alike. */
+
+.schema-form {
+  --form-line: var(--line, var(--border, #333744));
+  --form-raised: var(--raised, var(--panel-2, #262932));
+  --form-muted: var(--muted, #9097a6);
+  --form-bad: var(--bad, var(--error, #f2617a));
+  --form-warn: var(--warn, var(--gold, #f2b84b));
+  --form-mono: var(--mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+}
+
+.schema-form .mono, .schema-form code { font-family: var(--form-mono); font-size: 12.5px; }
+.schema-form .muted { color: var(--form-muted); }
+.schema-form .field {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr;
+  gap: 4px 14px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--form-line) 50%, transparent);
+}
+.schema-form .field.wide { grid-template-columns: 1fr; }
+.schema-form .field > .label { padding-top: 4px; }
+.schema-form .field > .label .help { color: var(--form-muted); font-size: 12px; margin-top: 2px; }
+.schema-form .field > .control { min-width: 0; }
+.schema-form .field.invalid > .control { outline: 1px solid var(--form-bad); outline-offset: 3px; border-radius: 4px; }
+.schema-form .field-error { color: var(--form-bad); font-size: 12px; margin-top: 4px; }
+.schema-form .badge { display: inline-block; font-size: 11px; color: var(--form-warn); margin-top: 3px; }
+.schema-form input[type="text"], .schema-form input[type="number"], .schema-form input[type="password"],
+.schema-form textarea, .schema-form select { width: 100%; max-width: 520px; }
+.schema-form textarea { min-height: 60px; font-family: var(--form-mono); font-size: 12.5px; }
+.schema-form .nested { border-left: 2px solid var(--form-line); padding-left: 12px; }
+.schema-form .row { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; }
+.schema-form .row > .grow { flex: 1; min-width: 0; }
+.schema-form .item {
+  border: 1px solid var(--form-line);
+  border-radius: 6px;
+  margin: 6px 0;
+  background: color-mix(in srgb, var(--form-raised) 40%, transparent);
+}
+.schema-form .item > summary { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.schema-form .item > summary .grow { flex: 1; }
+.schema-form .item > .body { padding: 0 12px 8px; }
+.schema-form .adder { display: flex; gap: 6px; margin-top: 6px; }
+.schema-form .small { padding: 1px 7px; font-size: 12px; }
+.schema-form .list-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px; }
+.schema-form .list-toolbar .filter { min-width: 220px; }
+.schema-form [hidden] { display: none !important; }

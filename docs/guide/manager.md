@@ -10,7 +10,7 @@ Then open **http://127.0.0.1:8091/**. (`tgame` alone is short for `tgame run`; `
 
 The manager keeps running while services are stopped, restarted or failing, so the page always works as long as `tgame` runs. If it can't start at all (the port is taken), `tgame` prints why and exits.
 
-It has two pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log) and **[Settings](#settings)** (`/settings`). The header and the banners are the same on both.
+It has two pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log) and **[Settings](#settings)** (`/settings`). The header and the banners are the same on both. Switching pages doesn't reload: the event log and the log keep what they showed, and the browser's back button works. An address the manager doesn't know shows a short note with a link to the dashboard.
 
 ## The header
 
@@ -66,7 +66,7 @@ The form shows the **effective** values: defaults, the config file, the local fi
 
 The open section is part of the address (`/settings#obs`), so a reload or a bookmark opens it again.
 
-**Save** and **Revert** stay greyed out until you change something in the form; changing a value back to what it was greys them out again. *Revert* throws your changes away and loads the section again. If you switch to another section or leave the page with unsaved changes, the browser asks first.
+**Save** and **Revert** stay greyed out until you change something in the form; changing a value back to what it was greys them out again. *Revert* throws your changes away and loads the section again. If you switch to another section, go to the dashboard, reload or close the tab with unsaved changes, you are asked first.
 
 ### What *Save* does
 

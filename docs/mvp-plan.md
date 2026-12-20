@@ -111,6 +111,11 @@ Features are discovered through Python **entry points** (group `tgame.features`)
 | 39 | The bus runs each handler in a copy of its subscriber's context, captured at `subscribe()` | Otherwise a handler inherits the publisher's context, and its log lines would name the wrong service. |
 | 40 | Import rules enforced by import-linter contracts (layers + forbidden + independence) in the root `pyproject.toml`, features listed by name, a test checks every installed feature is listed | import-linter's wildcards can't match `tg_feature_*` (a wildcard replaces a whole module name), and the root `pyproject.toml` already needs one entry per feature. The test turns forgetting into a failing build instead of a silent gap. |
 | 15 | Overlay plays named cues resolved through config, assets overridable by path | Presentation can be swapped without code changes. |
+| 77 | *(M12)* **Shared web plumbing** in `tg_runtime.webserver`: one hardening helper (trusted Host names, `X-Tgame` header on changes, `no-cache` for static files), one WebSocket `Origin` check and one embedded uvicorn server, used by the manager, the player page **and the overlay**, which gains the Host and Origin checks (chosen by the user) | Three copies of security code drift apart. The overlay is read-only, but the same rules cost nothing and OBS loads it from its own origin |
+| 78 | *(M12)* **One frontend kit** for the manager and the player page: vendored Preact + htm, `api()`/`ApiError`, `useSocket`, small components **and the schema form**, shipped as package data of `tg_runtime` and served at `/static/common/` by both servers; `/static/player.js` re-exports it, so feature pages keep working (form location chosen by the user) | One stack instead of two (classic scripts vs. ES modules), still no build step or Node (#58). Features' admin tools on the player page can reuse the form |
+| 79 | *(M12)* The manager UI is **one app shell with a client-side page registry** (`{ path, title, component }`); the server answers every page path with the shell. The manager API and WebSocket are **typed** (Pydantic response models, WebSocket messages as a discriminated union on `type`), errors have one shape: `{"detail": ..., "errors": [...]}` | Adding a page is one module plus one registry entry; pyright catches drift between server and payloads |
+| 80 | *(M12)* **No feature pages in the manager** (issue #76 closed): features contribute admin pages to the player page's admin area (#75); manager pages are core only (chosen by the user) | A second, unused contribution path would only add complexity; config stays the manager's through the bus (#76) |
+| 81 | *(M12)* **Browser smoke tests** with Playwright run in every `uv run pytest` and are skipped with a clear message while Chromium isn't installed (`uv run playwright install chromium`) (chosen by the user). Plain `playwright` with our own fixtures, started per test module, instead of the `pytest-playwright` plugin | The pages and the form had no tests; opt-in tests would be forgotten. Playwright's sync API keeps an event loop running while started; the plugin keeps it for the whole session, which breaks every async test after it |
 
 ## Repository layout
 
@@ -145,6 +150,12 @@ Each milestone ends with something that runs.
 | 4 | **Looter feature**: item pool config, weighted roll, SQLite inventory, `!inventory` action, unit tests | Full MVP flow works end to end |
 | 5 | **Manager**: admin web UI, start/stop services and the whole system, live event log, settings UI generated from the settings models | The system is operated entirely from the manager UI |
 | 6 | **Hardening**: reconnects, idempotent redemption handling, structured logging, `import-linter` rules enforcing service boundaries | Survives OBS/Twitch disconnects without restart |
+
+Milestones 7–11 (the card game) are planned in [game-plan.md](game-plan.md).
+
+| # | Milestone | Done when |
+|---|-----------|-----------|
+| 12 | **Web UI foundation**: shared hardened web plumbing, typed manager API, one Preact + htm kit for the manager and the player page, a manager app shell with a page registry, the settings form as components, browser smoke tests (decisions #77–#81) | Adding a manager page is one module plus one registry entry, and the UI is covered by browser tests |
 
 ## Twitch setup checklist (before milestone 3)
 

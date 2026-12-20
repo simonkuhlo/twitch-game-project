@@ -24,6 +24,7 @@ tg-feature-cards = { workspace = true }
 dev = [
     "httpx2",
     "import-linter>=2.18",
+    "playwright>=1.55",
     "pyright>=1.1",
     "pytest>=8",
     "pytest-asyncio>=1.0",
@@ -114,3 +115,6 @@ testpaths = ["packages", "services", "features"]
 addopts = ["--import-mode=importlib"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "browser: drives real pages in Chromium (needs `uv run playwright install chromium` once)",
+]

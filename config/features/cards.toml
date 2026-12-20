@@ -7,3 +7,6 @@
 
 [settings]
 auto_equip = true
+
+[settings.images]
+trait = "images/trait.png"

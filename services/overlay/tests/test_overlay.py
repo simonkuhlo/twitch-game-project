@@ -5,11 +5,14 @@ import pytest
 from fastapi import WebSocket
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from starlette.websockets import WebSocketDisconnect
 
 from tg_contracts import PlayCue
 from tg_overlay.cues import AssetResolver, CueMessage, CueResolver
 from tg_overlay.server import Broadcaster, create_app
 from tg_runtime import ConfigStore, FeatureContext, FeatureDefinition, LoadedFeature
+
+LOCAL = "http://127.0.0.1"
 
 
 class NoSettings(BaseModel):
@@ -82,7 +85,7 @@ def test_rejects_traversal_and_missing_files(feature: LoadedFeature[Any], path: 
 
 
 def test_http_routes(feature: LoadedFeature[Any]):
-    client = TestClient(create_app(AssetResolver([feature], None), Broadcaster()))
+    client = TestClient(create_app(AssetResolver([feature], None), Broadcaster()), base_url=LOCAL)
 
     assert "overlay.js" in client.get("/").text
     script = client.get("/static/overlay.js")
@@ -95,10 +98,23 @@ def test_http_routes(feature: LoadedFeature[Any]):
 
 def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
     broadcaster = Broadcaster()
-    client = TestClient(create_app(AssetResolver([feature], None), broadcaster))
+    client = TestClient(create_app(AssetResolver([feature], None), broadcaster), base_url=LOCAL)
 
-    with client.websocket_connect("/ws"):
+    with client.websocket_connect("ws://127.0.0.1/ws"):
         assert broadcaster.connection_count == 1
+
+
+def test_foreign_hosts_and_origins_are_refused(feature: LoadedFeature[Any]):
+    broadcaster = Broadcaster()
+    client = TestClient(create_app(AssetResolver([feature], None), broadcaster), base_url=LOCAL)
+
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect("ws://127.0.0.1/ws", headers={"Origin": "http://evil.example"}),
+    ):
+        pass
+    assert broadcaster.connection_count == 0
 
 
 class FakeSocket:

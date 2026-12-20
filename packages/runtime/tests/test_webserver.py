@@ -1,0 +1,125 @@
+"""The hardening every web server shares (decisions #34, #59, #77)."""
+
+import httpx2
+import pytest
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from tg_runtime import (
+    CSRF_HEADER,
+    KIT_URL,
+    EmbeddedServer,
+    accept_same_origin,
+    harden,
+    is_loopback,
+    mount_kit,
+)
+
+
+def make_app(tmp_path_factory: pytest.TempPathFactory, host: str) -> FastAPI:
+    static = tmp_path_factory.mktemp("static")
+    (static / "app.js").write_text("// js", encoding="utf-8")
+    app = FastAPI()
+    harden(app, host=host)
+
+    @app.get("/page")
+    async def page() -> PlainTextResponse:  # pyright: ignore[reportUnusedFunction]
+        return PlainTextResponse("page")
+
+    @app.post("/change")
+    async def change() -> PlainTextResponse:  # pyright: ignore[reportUnusedFunction]
+        return PlainTextResponse("changed")
+
+    @app.websocket("/ws")
+    async def ws(socket: WebSocket) -> None:  # pyright: ignore[reportUnusedFunction]
+        if await accept_same_origin(socket):
+            await socket.send_text("hello")
+            await socket.close()
+
+    app.mount("/static", StaticFiles(directory=static))
+    return app
+
+
+@pytest.fixture
+def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    return TestClient(make_app(tmp_path_factory, "127.0.0.1"), base_url="http://127.0.0.1")
+
+
+def test_changes_need_the_header(client: TestClient):
+    response = client.post("/change")
+    assert response.status_code == 403
+    assert response.json() == {"detail": f"missing {CSRF_HEADER} header"}
+    assert client.post("/change", headers={CSRF_HEADER: ""}).text == "changed", "empty counts"
+    assert client.get("/page").status_code == 200, "reading needs no header"
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]"])
+def test_loopback_names_are_trusted(client: TestClient, host: str):
+    assert client.get("/page", headers={"Host": host}).status_code == 200
+
+
+def test_foreign_host_names_are_refused_on_loopback(client: TestClient):
+    assert client.get("/page", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_any_host_name_when_bound_to_another_address(tmp_path_factory: pytest.TempPathFactory):
+    client = TestClient(make_app(tmp_path_factory, "0.0.0.0"), base_url="http://192.168.1.5")
+    assert client.get("/page", headers={"Host": "mypc.local"}).status_code == 200
+
+
+def test_static_files_revalidate(client: TestClient):
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/page").headers
+
+
+def test_websockets_from_this_origin_or_without_origin(client: TestClient):
+    for headers in ({}, {"Origin": "http://127.0.0.1"}):
+        with client.websocket_connect("ws://127.0.0.1/ws", headers=headers) as socket:
+            assert socket.receive_text() == "hello"
+
+
+def test_websockets_from_other_origins_are_closed(client: TestClient):
+    with (
+        pytest.raises(WebSocketDisconnect) as closed,
+        client.websocket_connect("ws://127.0.0.1/ws", headers={"Origin": "http://evil.example"}),
+    ):
+        pass
+    assert closed.value.code == 1008
+
+
+def test_is_loopback():
+    assert is_loopback("127.0.0.1")
+    assert not is_loopback("0.0.0.0")
+
+
+async def test_embedded_server_serves_on_a_free_port(tmp_path_factory: pytest.TempPathFactory):
+    server = EmbeddedServer(make_app(tmp_path_factory, "127.0.0.1"), host="127.0.0.1", port=0)
+    async with server:
+        assert server.port
+        async with httpx2.AsyncClient() as http:
+            response = await http.get(f"http://127.0.0.1:{server.port}/page")
+        assert response.text == "page"
+    assert server.port is None
+
+
+async def test_embedded_server_reports_a_taken_port(tmp_path_factory: pytest.TempPathFactory):
+    app = make_app(tmp_path_factory, "127.0.0.1")
+    async with EmbeddedServer(app, host="127.0.0.1", port=0) as first:
+        assert first.port is not None
+        with pytest.raises(OSError):  # noqa: PT011 (the message differs per OS)
+            async with EmbeddedServer(app, host="127.0.0.1", port=first.port):
+                pass
+
+
+def test_mount_kit_serves_the_frontend_kit(tmp_path_factory: pytest.TempPathFactory):
+    app = FastAPI()
+    harden(app, host="127.0.0.1")
+    mount_kit(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    for name in ("kit.js", "api.js", "socket.js", "components.js", "vendor/htm-preact.js"):
+        response = client.get(f"{KIT_URL}/{name}")
+        assert response.status_code == 200, name
+        assert response.headers["cache-control"] == "no-cache"

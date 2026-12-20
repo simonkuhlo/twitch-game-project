@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 import websockets
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from websockets.exceptions import InvalidStatus
 
 from tg_contracts import (
@@ -23,14 +23,25 @@ from tg_contracts import (
     SaveFeatureSettings,
     SceneChanged,
 )
-from tg_manager.manager import Manager, ManagerSettings, Update
+from tg_manager.api import (
+    ConnectionInfo,
+    History,
+    MessageEntry,
+    ScenarioInfo,
+    StateSnapshot,
+    UiMessage,
+)
+from tg_manager.manager import Manager, ManagerSettings
 from tg_manager.web import WebServer
 from tg_runtime import request
 
 
 def write_config(path: Path) -> Path:
     path.mkdir()
-    (path / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    data = (path.parent / "data").as_posix()  # never the repository's data/ folder
+    (path / "app.toml").write_text(
+        f'[features]\nenabled = ["cards"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
+    )
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
     (path / "web.toml").write_text("port = 0\n", encoding="utf-8")
     (path / "obs.toml").write_text("enabled = false\n", encoding="utf-8")
@@ -53,16 +64,16 @@ async def manager(config: Path) -> AsyncGenerator[Manager]:
 
 
 def states(manager: Manager) -> dict[str, str]:
-    return {s["name"]: s["state"] for s in manager.snapshot()["services"]}
+    return {s.name: s.state for s in manager.snapshot().services}
 
 
 async def test_starts_and_stops_the_system(manager: Manager):
     await manager.start_system()
     await asyncio.sleep(0.1)
     assert states(manager) == {"game": "running", "overlay": "running"}
-    assert manager.snapshot()["scenario"] == {
-        "name": "all",
-        "actions": [
+    assert manager.snapshot().scenario == ScenarioInfo(
+        name="all",
+        actions=[
             "cards.open_pack",
             "cards.show_collection",
             "cards.show_loadout",
@@ -72,7 +83,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
             "cards.duel_stats",
             "cards.duel_leaderboard",
         ],
-    }
+    )
 
     await manager.stop_service("overlay")
     assert states(manager) == {"game": "running", "overlay": "stopped"}
@@ -82,17 +93,19 @@ async def test_starts_and_stops_the_system(manager: Manager):
 
 
 async def test_invalid_config_is_reported_and_can_be_fixed(manager: Manager, config: Path):
-    (config / "app.toml").write_text('[features]\nenabled = ["nope"]\n', encoding="utf-8")
+    broken = (config / "app.toml").read_text(encoding="utf-8").replace('"cards"', '"nope"')
+    (config / "app.toml").write_text(broken, encoding="utf-8")
     await manager.start_system()
 
     snapshot = manager.snapshot()
-    assert snapshot["system"]["built"] is False
-    assert "'nope' is enabled but not installed" in snapshot["system"]["config_error"]
-    assert snapshot["services"] == []
+    assert snapshot.system.built is False
+    assert "'nope' is enabled but not installed" in (snapshot.system.config_error or "")
+    assert snapshot.services == []
 
-    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    fixed = (config / "app.toml").read_text(encoding="utf-8").replace('"nope"', '"cards"')
+    (config / "app.toml").write_text(fixed, encoding="utf-8")
     await manager.start_system()
-    assert manager.snapshot()["system"]["config_error"] is None
+    assert manager.snapshot().system.config_error is None
     assert states(manager)["game"] == "running"
 
 
@@ -100,14 +113,14 @@ async def test_starting_a_stopped_system_rereads_the_config(manager: Manager, co
     await manager.start_system()
     first = manager.system
     manager.config_saved()
-    assert manager.snapshot()["system"]["config_changed"] is True
+    assert manager.snapshot().system.config_changed is True
 
     await manager.start_system()  # already running: same system
     assert manager.system is first
 
     await manager.restart_system()
     assert manager.system is not first
-    assert manager.snapshot()["system"]["config_changed"] is False
+    assert manager.snapshot().system.config_changed is False
 
 
 async def test_bus_messages_reach_listeners_and_history(manager: Manager):
@@ -117,10 +130,10 @@ async def test_bus_messages_reach_listeners_and_history(manager: Manager):
     await manager.system.bus.publish(SceneChanged(scene="Lobby"))
 
     update = queue.get_nowait()
-    assert update["type"] == "message"
-    assert update["kind"] == "event"
-    assert update["name"] == "SceneChanged"
-    assert update["data"] == {"scene": "Lobby"}
+    assert isinstance(update, MessageEntry)
+    assert update.kind == "event"
+    assert update.name == "SceneChanged"
+    assert update.data == {"scene": "Lobby"}
     assert manager.history[-1] == update
 
 
@@ -145,10 +158,10 @@ async def test_operator_prompts_are_shown_until_cleared(manager: Manager):
     await bus.publish(
         OperatorPromptRaised(key="x.login", service="x", text="Log in", url="https://a")
     )
-    assert [p["text"] for p in manager.snapshot()["prompts"]] == ["Log in"]
+    assert [p.text for p in manager.snapshot().prompts] == ["Log in"]
 
     await bus.publish(OperatorPromptCleared(key="x.login"))
-    assert manager.snapshot()["prompts"] == []
+    assert manager.snapshot().prompts == []
 
 
 async def test_connection_states_are_shown_while_the_service_runs(manager: Manager):
@@ -164,16 +177,16 @@ async def test_connection_states_are_shown_while_the_service_runs(manager: Manag
         )
     )
 
-    def connections() -> dict[str, list[dict[str, Any]]]:
-        return {s["name"]: s["connections"] for s in manager.snapshot()["services"]}
+    def connections() -> dict[str, list[ConnectionInfo]]:
+        return {s.name: s.connections for s in manager.snapshot().services}
 
     [connection] = connections()["overlay"]
-    assert (connection["target"], connection["state"], connection["detail"]) == (
+    assert (connection.target, connection.state, connection.detail) == (
         "Somewhere",
         "disconnected",
         "refused",
     )
-    assert connection["retry_in_seconds"] == 2
+    assert connection.retry_in_seconds == 2
 
     await manager.stop_service("overlay")
     assert connections()["overlay"] == []
@@ -197,11 +210,17 @@ async def client(server: str) -> AsyncGenerator[httpx2.AsyncClient]:
         yield client
 
 
-async def test_pages_and_static_files_are_served(client: httpx2.AsyncClient):
-    assert "dashboard.js" in (await client.get("/")).text
-    assert "settings.js" in (await client.get("/settings")).text
-    for name in ("manager.js", "dashboard.js", "settings.js", "form.js", "manager.css"):
-        assert (await client.get(f"/static/{name}")).status_code == 200
+async def test_every_page_path_answers_with_the_app_shell(client: httpx2.AsyncClient):
+    for path in ("/", "/settings", "/some/future/page"):
+        response = await client.get(path)
+        assert response.status_code == 200
+        assert '<script type="module" src="/static/app.js">' in response.text
+        assert response.headers["cache-control"] == "no-store"
+    for name in ("app.js", "pages.js", "shell.js", "store.js", "dashboard.js", "settings.js"):
+        assert (await client.get(f"/static/{name}")).status_code == 200, name
+    assert (await client.get("/static/common/kit.js")).status_code == 200
+    assert (await client.get("/static/common/form/form.js")).status_code == 200
+    assert (await client.get("/static/nope.js")).status_code == 404
 
 
 async def test_system_and_services_via_http(client: httpx2.AsyncClient):
@@ -254,7 +273,7 @@ async def test_saving_settings_marks_the_system_as_changed(
     assert response.status_code == 200
     assert response.json()["changed"] == [["port"]]
     assert "port = 4456" in (config / "obs.toml").read_text(encoding="utf-8")
-    assert manager.snapshot()["system"]["config_changed"] is True
+    assert manager.snapshot().system.config_changed is True
 
     stale = await client.put("/api/config/obs", json={"value": value, "version": view["version"]})
     assert stale.status_code == 409
@@ -269,7 +288,7 @@ async def test_invalid_settings_come_back_with_field_errors(client: httpx2.Async
     )
 
     assert response.status_code == 422
-    assert "missing" in response.json()["message"]
+    assert "missing" in response.json()["detail"]
 
     view = (await client.get("/api/config/obs")).json()
     response = await client.put(
@@ -280,9 +299,33 @@ async def test_invalid_settings_come_back_with_field_errors(client: httpx2.Async
     assert response.json()["errors"][0]["path"] == ["port"]
 
 
-async def receive(socket: Any, kind: str) -> Update:
+async def test_errors_have_one_shape(client: httpx2.AsyncClient):
+    await client.post("/api/system/start")
+    missing = await client.post("/api/services/nope/start")
+    assert missing.json() == {"detail": "No service named 'nope'", "errors": []}
+
+    invalid = await client.put("/api/config/obs", json={"version": "v"})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == "Invalid request"
+    assert invalid.json()["errors"][0]["path"] == ["body", "value"]
+
+    assert (await client.get("/api/nope")).json() == {"detail": "Not found", "errors": []}
+
+
+async def test_websocket_messages_follow_the_contract(server: str, manager: Manager):
+    await manager.start_system()
+    contract: TypeAdapter[UiMessage] = TypeAdapter(UiMessage)
+    async with websockets.connect(f"ws://{server}/ws") as socket:
+        history = contract.validate_json(await socket.recv())
+        state = contract.validate_json(await socket.recv())
+    assert isinstance(history, History)
+    assert isinstance(state, StateSnapshot)
+    assert history.entries, "the startup messages"
+
+
+async def receive(socket: Any, kind: str) -> dict[str, Any]:
     while True:
-        update: Update = json.loads(await asyncio.wait_for(socket.recv(), timeout=5))
+        update: dict[str, Any] = json.loads(await asyncio.wait_for(socket.recv(), timeout=5))
         if update["type"] == kind:
             return update
 
@@ -296,12 +339,13 @@ async def test_websocket_sends_history_state_and_live_messages(server: str, mana
 
         assert manager.system is not None
         await manager.system.bus.publish(Demo(note="hi"))
-        message = await receive(socket, "message")
-        while message["name"] != "Demo":  # startup messages may still arrive live
-            seen.add(message["name"])
+        demo = None
+        while demo is None or "ScenarioChanged" not in seen:  # startup may still be going on
             message = await receive(socket, "message")
-        assert message["data"] == {"note": "hi"}
-        assert "ScenarioChanged" in seen, "startup messages come as history or live"
+            seen.add(message["name"])
+            if message["name"] == "Demo":
+                demo = message
+        assert demo["data"] == {"note": "hi"}
 
 
 async def test_websocket_from_another_site_is_refused(server: str):
@@ -339,7 +383,7 @@ async def test_features_read_and_save_their_settings_over_the_bus(manager: Manag
     assert saved.outcome == "saved", (saved.message, saved.problems)
     assert saved.version != reported.version
     assert 'name = "Renamed"' in (config / "features" / "cards.toml").read_text(encoding="utf-8")
-    assert manager.snapshot()["system"]["config_changed"] is True
+    assert manager.snapshot().system.config_changed is True
 
     again = await ask(manager, save, FeatureSettingsSaved)
     assert again.outcome == "stale", "the version from before the save is outdated"

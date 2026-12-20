@@ -1,0 +1,160 @@
+"""Plumbing every web server of the system shares: hardening and running uvicorn in-process.
+
+The manager UI, the player page and the overlay are FastAPI apps on the same event loop as
+the rest of the system. They all need the same protections against *other* web pages open in
+the streamer's (or a viewer's) browser, which can send requests to ``127.0.0.1`` too:
+
+- **Trusted Host names** (:func:`harden`): while bound to a loopback address, only loopback
+  names are accepted in the ``Host`` header, against DNS rebinding (a foreign domain that
+  resolves to ``127.0.0.1``). Bound to another address, any name is accepted.
+- **A custom header on changes** (:func:`harden`): requests other than ``GET``/``HEAD`` need
+  an ``X-Tgame`` header. A page from another origin can't send one without a CORS preflight,
+  which we never answer.
+- **Same-origin WebSockets** (:func:`accept_same_origin`): browsers don't apply CORS to
+  WebSockets, so the ``Origin`` header is checked against ``Host`` by hand.
+- **Fresh scripts** (:func:`harden`): static files are revalidated on every load
+  (``Cache-Control: no-cache``), so an update reaches open browsers and OBS at once.
+
+:class:`EmbeddedServer` runs an app without uvicorn's own signal handling (the CLI owns
+Ctrl+C) and binds the port itself, so "port in use" is a normal ``OSError`` instead of
+uvicorn calling ``sys.exit()``.
+
+:func:`mount_kit` serves the shared frontend kit (Preact + htm, ``api()``, ``useSocket``,
+small components, the schema form) at ``/static/common/``; see ``kit/kit.js``.
+"""
+
+import asyncio
+import contextlib
+import socket
+from collections.abc import Awaitable, Callable, Generator, Sequence
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+from urllib.parse import urlsplit
+
+import uvicorn
+from fastapi import FastAPI, Request, Response, WebSocket
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
+CSRF_HEADER = "x-tgame"
+NO_STORE = {"Cache-Control": "no-store"}
+"""Headers for pages (HTML shells) and swappable assets: never cached."""
+KIT_DIR = Path(__file__).parent / "kit"
+KIT_URL = "/static/common"
+
+
+def is_loopback(host: str) -> bool:
+    """Whether a bind address (or Host name) is only reachable from this machine."""
+    return host in LOOPBACK_HOSTS
+
+
+def harden(app: FastAPI, *, host: str, revalidate: Sequence[str] = ("/static/",)) -> None:
+    """Add the trusted-Host check, the ``X-Tgame`` rule and revalidation of static files.
+
+    ``host`` is the address the app is bound to. Responses under the ``revalidate`` path
+    prefixes get ``Cache-Control: no-cache`` unless a route set its own.
+    """
+    prefixes = tuple(revalidate)
+
+    @app.middleware("http")
+    async def require_header(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if request.method not in ("GET", "HEAD") and CSRF_HEADER not in request.headers:
+            return JSONResponse({"detail": f"missing {CSRF_HEADER} header"}, status_code=403)
+        response = await call_next(request)
+        if prefixes and request.url.path.startswith(prefixes):
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
+    # Added last, so it runs first: a foreign Host never reaches the routes.
+    allowed = list(LOOPBACK_HOSTS) if is_loopback(host) else ["*"]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
+
+
+def mount_kit(app: FastAPI) -> None:
+    """Serve the shared frontend kit at ``/static/common/``. Call it before mounting the
+    app's own ``/static`` folder, which would otherwise answer first."""
+    app.mount(KIT_URL, StaticFiles(directory=KIT_DIR), name="kit")
+
+
+def origin_allowed(websocket: WebSocket) -> bool:
+    """A WebSocket from a page of this server (or from a non-browser client without Origin)."""
+    origin = websocket.headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
+
+
+async def accept_same_origin(websocket: WebSocket) -> bool:
+    """Accept the WebSocket if :func:`origin_allowed`, else close it (1008, policy violation)."""
+    if not origin_allowed(websocket):
+        await websocket.close(code=1008)
+        return False
+    await websocket.accept()
+    return True
+
+
+class _Uvicorn(uvicorn.Server):
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        yield  # the CLI owns Ctrl+C, not uvicorn
+
+
+class EmbeddedServer:
+    """Serves an app on the running event loop while the ``async with`` block runs::
+
+        async with EmbeddedServer(app, host="127.0.0.1", port=0) as server:
+            print(server.port)  # the bound port, also when 0 asked for any free one
+            await server.wait()  # optional: until cancelled
+
+    Entering binds the port (``OSError`` if it is taken); leaving shuts uvicorn down,
+    waiting at most ``graceful_timeout`` seconds for open connections (``None``: no limit).
+    """
+
+    def __init__(
+        self, app: FastAPI, *, host: str, port: int, graceful_timeout: int | None = None
+    ) -> None:
+        self._app = app
+        self._host = host
+        self._port = port
+        self._graceful_timeout = graceful_timeout
+        self._listener: socket.socket | None = None
+        self._server: _Uvicorn | None = None
+        self._task: asyncio.Task[None] | None = None
+        self.port: int | None = None
+        """The bound port while serving."""
+
+    async def __aenter__(self) -> Self:
+        self._listener = socket.create_server((self._host, self._port))
+        self.port = self._listener.getsockname()[1]
+        config = uvicorn.Config(
+            self._app,
+            log_config=None,  # use our logging setup
+            access_log=False,
+            timeout_graceful_shutdown=self._graceful_timeout,
+        )
+        self._server = _Uvicorn(config)
+        self._task = asyncio.create_task(self._server.serve(sockets=[self._listener]))
+        return self
+
+    async def wait(self) -> None:
+        """Until the server stops by itself (or the caller is cancelled; it keeps running)."""
+        assert self._task is not None, "not entered"
+        # shield: a cancelled caller must not cancel uvicorn mid-request; __aexit__ stops it.
+        await asyncio.shield(self._task)
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        assert self._server is not None, "not entered"
+        assert self._task is not None
+        assert self._listener is not None
+        self._server.should_exit = True
+        await self._task
+        self._listener.close()
+        self.port = None

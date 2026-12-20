@@ -13,6 +13,7 @@ Requires Python 3.14 and [uv](https://docs.astral.sh/uv/). If `uv` isn't on your
 
 ```powershell
 uv sync                 # create .venv and install all workspace packages + dev tools
+uv run playwright install chromium  # once: the browser for the browser tests
 uv run pytest           # tests
 uv run ruff check .     # lint
 uv run ruff format .    # format

@@ -1,0 +1,227 @@
+"""Smoke tests of the real pages in Chromium: the manager UI and the player page.
+
+A whole system runs in a background thread (its own event loop) on free ports, with its own
+config and data folders. Needs ``uv run playwright install chromium`` once (see conftest.py).
+"""
+
+import asyncio
+import logging
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Dialog, Locator, Page, expect
+
+from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
+from tg_manager.web import WebServer
+
+pytestmark = pytest.mark.browser
+
+TIMEOUT_S = 20
+
+
+@dataclass
+class LiveSystem:
+    manager_url: str
+    player_url: str
+    config: Path
+
+
+def write_config(root: Path) -> Path:
+    config = root / "config"
+    config.mkdir()
+    data = (root / "data").as_posix()
+    (config / "app.toml").write_text(
+        f'[features]\nenabled = ["cards"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
+    )
+    (config / "overlay.toml").write_text("port = 0\n", encoding="utf-8")
+    (config / "web.toml").write_text("port = 0\ndev_login = true\n", encoding="utf-8")
+    (config / "obs.toml").write_text("enabled = false\nport = 4455\n", encoding="utf-8")
+    (config / "scenarios.toml").write_text(
+        'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
+    )
+    return config
+
+
+@dataclass
+class _Running:
+    loop: asyncio.AbstractEventLoop
+    stop: asyncio.Event
+    system: LiveSystem
+
+
+@pytest.fixture
+def live(tmp_path: Path) -> Iterator[LiveSystem]:
+    config = write_config(tmp_path)
+    ready = threading.Event()
+    running: list[_Running] = []
+    failed: list[BaseException] = []
+
+    async def main() -> None:
+        stop = asyncio.Event()
+        manager = Manager(config, ManagerSettings(port=0), environ={})
+        ui_log = UiLogHandler(manager, asyncio.get_running_loop())  # as the CLI does
+        logging.getLogger().addHandler(ui_log)
+        await manager.start_system()
+        web = WebServer(manager)
+        async with web.running():
+            assert manager.system is not None
+            player = manager.system.game.web
+            assert player is not None
+            # The game host binds it while starting; PlayerWeb has no event to wait for.
+            while player.bound_port is None:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+            urls = (f"http://127.0.0.1:{web.bound_port}", f"http://127.0.0.1:{player.bound_port}")
+            running.append(
+                _Running(asyncio.get_running_loop(), stop, LiveSystem(*urls, config=config))
+            )
+            ready.set()
+            await stop.wait()
+        await manager.stop_system()
+        logging.getLogger().removeHandler(ui_log)
+
+    def run() -> None:
+        try:
+            asyncio.run(main())
+        except BaseException as error:
+            failed.append(error)
+            ready.set()
+
+    thread = threading.Thread(target=run, name="live-system", daemon=True)
+    thread.start()
+    assert ready.wait(TIMEOUT_S), "the system didn't start"
+    if failed:
+        raise AssertionError("the system didn't start") from failed[0]
+    [run_state] = running
+    yield run_state.system
+    run_state.loop.call_soon_threadsafe(run_state.stop.set)
+    thread.join(TIMEOUT_S)
+
+
+# --- manager: dashboard ------------------------------------------------------------------
+
+
+def test_dashboard_shows_services_and_live_events(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    expect(page).to_have_title("Dashboard · tgame manager")
+    overlay = page.locator('tr[data-service="overlay"]')
+    expect(overlay.locator(".pill")).to_have_text("running")
+    expect(page.locator('tr[data-service="game"] .pill')).to_have_text("running")
+    expect(page.locator("#events li").filter(has_text="ScenarioChanged").first).to_be_visible()
+    expect(page.locator(".link-dot.up")).to_be_visible()
+
+    overlay.get_by_role("button", name="Stop").click()
+    expect(overlay.locator(".pill")).to_have_text("stopped")
+    expect(page.locator("#system-status")).to_have_text("partly running")
+    overlay.get_by_role("button", name="Start").click()
+    expect(overlay.locator(".pill")).to_have_text("running")
+
+    page.get_by_role("button", name="Log").click()
+    warning = page.locator("#log li").filter(has_text="dev login is on").first
+    expect(warning).to_be_visible()
+    page.locator("#log").locator("xpath=..").get_by_role("combobox").select_option("40")
+    expect(warning).to_be_hidden()
+
+
+def test_navigation_without_reloading_and_unknown_pages(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    page.evaluate("window.stayed = true")
+    page.get_by_role("link", name="Settings").click()
+    expect(page).to_have_url(f"{live.manager_url}/settings")
+    expect(page.get_by_role("button", name="OBS")).to_be_visible()
+    assert page.evaluate("window.stayed") is True, "a page switch, not a new page load"
+
+    page.go_back()
+    expect(page.locator('tr[data-service="game"]')).to_be_visible()
+
+    page.goto(f"{live.manager_url}/nowhere")
+    expect(page.get_by_text("There is no page at")).to_be_visible()
+
+
+# --- manager: settings -------------------------------------------------------------------
+
+
+def port_field(page: Page) -> Locator:
+    return page.locator(".field[data-path='[\"port\"]'] input")
+
+
+def test_settings_edit_save_errors_and_revert(live: LiveSystem, page: Page):
+    page.goto(f"{live.manager_url}/settings#obs")  # deep link to a section
+    save = page.get_by_role("button", name="Save")
+    revert = page.get_by_role("button", name="Revert")
+    expect(port_field(page)).to_have_value("4455")
+    expect(save).to_be_disabled()
+
+    port_field(page).fill("4456")
+    expect(save).to_be_enabled()
+    port_field(page).fill("4455")
+    expect(save).to_be_disabled()  # back to what was loaded: nothing to save
+
+    port_field(page).fill("99999")
+    save.click()
+    field = page.locator(".field[data-path='[\"port\"]']")
+    expect(field).to_have_class("field invalid")
+    expect(field.locator(".field-error")).to_contain_text("less than or equal to 65535")
+
+    revert.click()
+    expect(port_field(page)).to_have_value("4455")
+    expect(save).to_be_disabled()
+    expect(revert).to_be_disabled()
+
+    port_field(page).fill("4456")
+    save.click()
+    expect(page.get_by_text("Saved 1 change.")).to_be_visible()
+    expect(page.get_by_text("Restart the system to apply them")).to_be_visible()
+    assert "port = 4456" in (live.config / "obs.toml").read_text(encoding="utf-8")
+
+
+def test_leaving_with_unsaved_changes_asks_first(live: LiveSystem, page: Page):
+    page.goto(f"{live.manager_url}/settings#obs")
+    port_field(page).fill("4457")
+    answers = iter([False, True])
+    questions: list[str] = []
+
+    def answer(dialog: Dialog) -> None:
+        questions.append(dialog.message)
+        if next(answers):
+            dialog.accept()
+        else:
+            dialog.dismiss()
+
+    page.on("dialog", answer)
+    page.get_by_role("link", name="Dashboard").click()
+    expect(page).to_have_url(f"{live.manager_url}/settings#obs")
+    page.get_by_role("link", name="Dashboard").click()
+    expect(page).to_have_url(f"{live.manager_url}/")
+    assert questions == ["Discard your unsaved changes to OBS?"] * 2
+
+
+def test_every_settings_section_renders(live: LiveSystem, page: Page):
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{live.manager_url}/settings")
+    sections = page.locator("#sections button")
+    expect(sections.first).to_be_visible()
+    for index in range(sections.count()):
+        button = sections.nth(index)
+        button.click()
+        expect(page.locator(".section-head h3")).to_have_text(button.inner_text())
+        expect(page.locator(".schema-form .field").first).to_be_visible()
+        expect(page.get_by_role("button", name="Save")).to_be_disabled()
+    assert errors == []
+
+
+# --- player page ---------------------------------------------------------------------------
+
+
+def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
+    page.goto(live.player_url)
+    page.get_by_placeholder("Viewer name").fill("tester")
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator(".who")).to_have_text("tester")
+
+    page.goto(f"{live.player_url}/f/cards/")
+    expect(page.get_by_role("heading", name="Character")).to_be_visible()
+    expect(page.get_by_text("Gunslinger").first).to_be_visible()

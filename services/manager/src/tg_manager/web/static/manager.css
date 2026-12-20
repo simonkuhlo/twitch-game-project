@@ -55,8 +55,8 @@ header nav { display: flex; gap: 2px; }
 header nav a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 6px; }
 header nav a:hover { color: var(--text); }
 header nav a.active { background: var(--raised); color: var(--text); }
-.connection { margin-left: auto; color: var(--bad); }
-.connection.up { color: var(--ok); }
+.link-dot { margin-left: auto; color: var(--bad); }
+.link-dot.up { color: var(--ok); }
 
 .pill {
   display: inline-block;
@@ -93,7 +93,9 @@ main {
   padding: 16px 18px;
   height: calc(100vh - 54px);
 }
-main.settings-page { grid-template-columns: minmax(0, 1fr); }
+main.single { grid-template-columns: minmax(0, 1fr); }
+.panel.padded { padding: 14px 18px; }
+.banner a { cursor: pointer; }
 main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto; }
 #services { width: 100%; border-collapse: collapse; }
 #services td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -120,7 +122,7 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .entries details summary::-webkit-details-marker { display: none; }
 .entries .summary { color: var(--muted); font-family: var(--mono); font-size: 12px; margin-left: 8px; }
 .entries details pre { padding: 6px 0 4px 20px; }
-#log li { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; }
+#log li { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #log .WARNING { color: var(--warn); }
 #log .ERROR, #log .CRITICAL { color: var(--bad); }
 #log .DEBUG { color: var(--muted); }
@@ -143,26 +145,5 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .result.bad { color: var(--bad); }
 .error-list { color: var(--bad); margin: 6px 0 12px; padding-left: 18px; }
 
-.field { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 4px 14px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
-.field.wide { grid-template-columns: 1fr; }
-.field > .label { padding-top: 4px; }
-.field > .label code { color: var(--text); }
-.field > .label .help { color: var(--muted); font-size: 12px; margin-top: 2px; }
-.field > .control { min-width: 0; }
-.field.invalid > .control { outline: 1px solid var(--bad); outline-offset: 3px; border-radius: 4px; }
-.field .field-error { color: var(--bad); font-size: 12px; margin-top: 4px; }
-.badge { display: inline-block; font-size: 11px; color: var(--warn); margin-top: 3px; }
-.control input[type="text"], .control input[type="number"], .control input[type="password"], .control textarea, .control select { width: 100%; max-width: 520px; }
-.control textarea { min-height: 60px; font-family: var(--mono); font-size: 12.5px; }
-.nested { border-left: 2px solid var(--line); padding-left: 12px; }
-.row { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; }
-.row > .grow { flex: 1; min-width: 0; }
-.item { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; background: color-mix(in srgb, var(--raised) 40%, transparent); }
-.item > summary { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
-.item > summary .grow { flex: 1; }
-.item > .body { padding: 0 12px 8px; }
-.adder { display: flex; gap: 6px; margin-top: 6px; }
+/* The form itself is styled by the kit (/static/common/form/form.css). */
 .small { padding: 1px 7px; font-size: 12px; }
-.list-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px; }
-.list-toolbar .filter { min-width: 220px; }
-.list-toolbar[hidden], .item[hidden] { display: none; }

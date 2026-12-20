@@ -1,7 +1,8 @@
 # Vendored libraries
 
-Served to browsers at `/static/vendor/`. Checked in, so the player page needs no build step and
-no download at runtime.
+Part of the shared frontend kit (`tg_runtime/kit/`), served to browsers at
+`/static/common/vendor/` by the manager and the player page. Checked in, so no page needs a
+build step or a download at runtime. Pages import it through `/static/common/kit.js`.
 
 | File | What | Version | License | Source |
 |------|------|---------|---------|--------|

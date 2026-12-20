@@ -3,7 +3,8 @@
 Routes:
 - ``/``                          the page shell: login and the features' pages (``static/``)
 - ``/admin``                     the admin area: find a player, edit what features keep of them
-- ``/static/*``                  shell scripts, styles and vendored libraries (htm + Preact)
+- ``/static/common/*``           the shared frontend kit (htm + Preact, ``api()``, components)
+- ``/static/*``                  the page's own scripts and styles
 - ``/login/callback``            target of the redirect login
 - ``/login/twitch``              starts the redirect login
 - ``/api/session``               who is logged in, how to log in, which feature pages exist
@@ -19,32 +20,28 @@ Routes:
 - ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files)
 - ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
 
-Protections, like the manager UI's: mutating requests need an ``X-Tgame`` header (other
-web pages can't send one without a CORS preflight, which we never allow), the Host header
-must be a loopback name unless the page is bound to another address (against DNS
-rebinding), and the session cookie is ``HttpOnly`` and ``SameSite=Strict``. Admin routes
-check the viewer against :class:`~tg_game.web.admins.AdminPolicy` on every request.
+Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
+``X-Tgame`` header on changes, trusted Host names), plus an ``HttpOnly``, ``SameSite=Strict``
+session cookie. Admin routes check the viewer against
+:class:`~tg_game.web.admins.AdminPolicy` on every request.
 """
 
 import asyncio
 import contextlib
 import logging
 import secrets
-import socket
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import httpx2
-import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tg_contracts import Viewer
 from tg_game.web.admins import DEV_ID_PREFIX, AdminPolicy
@@ -52,10 +49,15 @@ from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
 from tg_game.web.twitch_login import LoginFailedError, TwitchApp, TwitchLogin
 from tg_runtime import (
+    NO_STORE,
     AdminContribution,
     CurrentAdmin,
+    EmbeddedServer,
     WebContribution,
+    harden,
     is_admin,
+    is_loopback,
+    mount_kit,
     require_admin,
     viewer_of,
 )
@@ -63,9 +65,6 @@ from tg_runtime import (
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
-NO_CACHE = {"Cache-Control": "no-store"}
-LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]", "::1"]
-CSRF_HEADER = "x-tgame"
 SESSION_COOKIE = "tgame_session"
 STATE_COOKIE = "tgame_login_state"
 MAX_PENDING_LOGINS = 200
@@ -145,8 +144,6 @@ def create_app(
 ) -> FastAPI:
     policy = admins if admins is not None else AdminPolicy(settings.admins)
     app = FastAPI(title="Player page", docs_url=None, redoc_url=None, openapi_url=None)
-    loopback = settings.host in LOOPBACK_HOSTS
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOOPBACK_HOSTS if loopback else ["*"])
     pending: dict[str, _PendingDevice] = {}
     pages = [
         PageLink(feature=c.feature, title=c.title, url=f"/f/{c.feature}/")
@@ -155,19 +152,17 @@ def create_app(
     ]
 
     @app.middleware("http")
-    async def session_and_header(  # pyright: ignore[reportUnusedFunction]
+    async def identify_viewer(  # pyright: ignore[reportUnusedFunction]
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.method not in ("GET", "HEAD") and CSRF_HEADER not in request.headers:
-            return JSONResponse({"detail": f"missing {CSRF_HEADER} header"}, status_code=403)
         token = request.cookies.get(SESSION_COOKIE)
         viewer = await sessions.viewer(token) if token else None
         request.state.viewer = viewer
         request.state.admin = viewer is not None and policy.is_admin(viewer)
-        response = await call_next(request)
-        if request.url.path.startswith(("/static/", "/f/")):
-            response.headers.setdefault("Cache-Control", "no-cache")  # updates show at once
-        return response
+        return await call_next(request)
+
+    # Feature pages and assets revalidate too: updates show at once.
+    harden(app, host=settings.host, revalidate=("/static/", "/f/"))
 
     async def log_in(viewer: Viewer, response: Response) -> None:
         token = await sessions.create(viewer)
@@ -187,15 +182,15 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
-        return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
+        return FileResponse(STATIC_DIR / "index.html", headers=NO_STORE)
 
     @app.get("/admin", include_in_schema=False)
     async def admin_page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
-        return FileResponse(STATIC_DIR / "admin.html", headers=NO_CACHE)
+        return FileResponse(STATIC_DIR / "admin.html", headers=NO_STORE)
 
     @app.get("/login/callback", include_in_schema=False)
     async def callback() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
-        return FileResponse(STATIC_DIR / "callback.html", headers=NO_CACHE)
+        return FileResponse(STATIC_DIR / "callback.html", headers=NO_STORE)
 
     @app.get("/login/twitch", include_in_schema=False)
     async def redirect_login(request: Request) -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
@@ -355,6 +350,7 @@ def create_app(
         if contribution.pages_dir is not None:
             app.mount(prefix, StaticFiles(directory=contribution.pages_dir, html=True))
 
+    mount_kit(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
@@ -371,14 +367,6 @@ def rank_players(players: Sequence[Viewer], query: str) -> list[Viewer]:
         return closeness, viewer.display_name.lower()
 
     return sorted(unique, key=rank)
-
-
-class _EmbeddedServer(uvicorn.Server):
-    """Uvicorn normally installs its own Ctrl+C handling; the manager owns that instead."""
-
-    @contextlib.contextmanager
-    def capture_signals(self) -> Generator[None]:
-        yield
 
 
 class PlayerWeb:
@@ -416,22 +404,13 @@ class PlayerWeb:
                 admin_contributions,
                 admins=self.admins,
             )
-            config = uvicorn.Config(
-                self.app, host=self.settings.host, log_config=None, access_log=False
-            )
-            server = _EmbeddedServer(config)
-            # Binding ourselves turns "port in use" into a normal OSError (a failed service)
-            # instead of uvicorn calling sys.exit(), which would take down the whole process.
-            listener = socket.create_server((self.settings.host, self.settings.port))
-            self.bound_port = listener.getsockname()[1]
-            serving = asyncio.create_task(server.serve(sockets=[listener]))
-            self._announce()
+            server = EmbeddedServer(self.app, host=self.settings.host, port=self.settings.port)
             try:
-                yield
+                async with server:
+                    self.bound_port = server.port
+                    self._announce()
+                    yield
             finally:
-                server.should_exit = True
-                await serving
-                listener.close()
                 self._sessions = None
                 await sessions.close()
                 self.bound_port = None
@@ -447,9 +426,10 @@ class PlayerWeb:
             await self._sessions.set_broadcaster(broadcaster)
 
     def _announce(self) -> None:
-        host = "localhost" if self.settings.host in LOOPBACK_HOSTS else self.settings.host
+        loopback = is_loopback(self.settings.host)
+        host = "localhost" if loopback else self.settings.host
         logger.info("Player page at http://%s:%d/", host, self.bound_port)
-        if self.settings.host not in LOOPBACK_HOSTS:
+        if not loopback:
             logger.warning(
                 "The player page is reachable from other devices (host %s); it is plain HTTP",
                 self.settings.host,

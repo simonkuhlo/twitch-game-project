@@ -17,7 +17,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff. Depends on FastAPI for the router type features hand over |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`) plus the frontend kit (`tg_runtime/kit/`). Depends on FastAPI and uvicorn |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
@@ -163,9 +163,9 @@ While running:
 | `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/`, its pages under `/f/<key>/`. `PlayerWeb`: starts and stops the server |
 | `sessions.py` | `SessionStore`: `data/web.sqlite3` (a `FeatureStorage`), table `sessions` (SHA-256 of the cookie token, viewer id/login/name, expiry) |
 | `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), redirect URL for the implicit flow (`authorize_url`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested |
-| `static/` | `player.js` (shared helpers: `api()`, `<Page>`, the login components), `player.css`, `index.html` (start page), `callback.html` (redirect login), `vendor/htm-preact.js` (htm + Preact, vendored; see `vendor/README.md`) |
+| `static/` | `player.js` (re-exports the [frontend kit](#frontend-kit) and adds `<Page>`, `useSession()` and the login components), `player.css`, `index.html` (start page), `admin.html`/`admin.js` (admin area), `callback.html` (redirect login) |
 
-Each request passes a middleware that refuses mutating requests without the `X-Tgame` header (403) and sets `request.state.viewer` from the session cookie (`tgame_session`, `HttpOnly`, `SameSite=Strict`). Feature routes read it with the `CurrentViewer` dependency from `tg_runtime.web`, which answers `401` if nobody is logged in. Host names are checked like the manager's while bound to a loopback address.
+The app is hardened like every web server ([Web servers](#web-servers-tg_runtimewebserver)): mutating requests need the `X-Tgame` header, Host names are checked while bound to a loopback address. A middleware sets `request.state.viewer` from the session cookie (`tgame_session`, `HttpOnly`, `SameSite=Strict`). Feature routes read it with the `CurrentViewer` dependency from `tg_runtime.web`, which answers `401` if nobody is logged in. The [frontend kit](#frontend-kit) is served at `/static/common/`.
 
 The device code login keeps pending logins in memory (id → device code, expiry, poll interval; at most 200); the page polls `POST /api/login/device/{id}`, and the server asks Twitch at most once per interval Twitch allows (`slow_down` adds 5 s). The redirect login stores a random `state` in a `SameSite=Lax` cookie before sending the browser to Twitch; `callback.html` posts the token from the URL fragment with that state to `POST /api/login/token`.
 
@@ -234,9 +234,66 @@ References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-we
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
 - Handles `PlayCue`. A `CueResolver` maps the cue key to the feature's `[cues.*]` config, producing a `CueMessage` (`cue`, `template_url`, `assets_url`, `duration_ms`, `data`). A `Broadcaster` sends it as JSON to every connected page.
-- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). An `AssetResolver` checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
+- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
 - The page logic is in `tg_overlay/web/overlay.js`; see [Overlay](../guide/overlay.md) for template rules.
 - `bound_port` and the `listening` event expose the actual port. Tests use `port = 0` to get any free port.
+
+## Web servers (`tg_runtime.webserver`)
+
+The manager UI, the player page and the overlay are FastAPI apps on uvicorn inside the system's event loop. What they have in common is in `tg_runtime.webserver`, used by all three (decisions #34, #59, #77):
+
+| Name | What it does |
+|------|--------------|
+| `harden(app, host=..., revalidate=("/static/",))` | Adds `TrustedHostMiddleware` (only loopback names in `Host` while bound to a loopback address, against DNS rebinding; any name otherwise), refuses requests other than `GET`/`HEAD` without an `X-Tgame` header with `403` (a page from another origin can't send one without a CORS preflight, which we never answer), and sends `Cache-Control: no-cache` for the `revalidate` path prefixes unless a route set its own |
+| `accept_same_origin(websocket)` | Accepts a WebSocket only if its `Origin` matches `Host` (or there is no `Origin`: not a browser); closes others with `1008`. Browsers don't apply CORS to WebSockets, so this is the only guard |
+| `EmbeddedServer(app, host=, port=, graceful_timeout=)` | `async with` serves the app; it binds the port itself, so a taken port is an `OSError` (a failed service) instead of uvicorn calling `sys.exit()`, and it leaves Ctrl+C to the CLI. `port` is the bound port (useful with `0`); `wait()` blocks until it stops |
+| `mount_kit(app)` | Serves the [frontend kit](#frontend-kit) at `/static/common/`. Mount it before the app's own `/static` |
+| `NO_STORE`, `LOOPBACK_HOSTS`, `CSRF_HEADER`, `is_loopback()` | The constants behind it |
+
+`packages/runtime/tests/test_webserver.py` covers the hardening once; each server's tests check it is applied.
+
+## Frontend kit
+
+The manager and the player page share one frontend stack: Preact + htm as ES modules, no build step and no Node.js (decisions #58, #78). It ships as package data of `tg_runtime` (`tg_runtime/kit/`), and both servers serve it at `/static/common/`. Pages import it by URL:
+
+```js
+import { html, render, useState, api, useSocket, ActionButton } from "/static/common/kit.js";
+```
+
+| File | Contents |
+|------|----------|
+| `kit.js` | The entry point: re-exports everything below plus `html`, `render` and the hooks |
+| `vendor/htm-preact.js` | htm + Preact, vendored (versions, licenses and how to update in `vendor/README.md`) |
+| `api.js` | `api(method, path, body)` with the `X-Tgame` header; throws `ApiError` (`.status`, `.detail` as the server sent it, `.errors` from the manager's error shape, `.body`) |
+| `socket.js` | `useSocket(path, onMessage)`: a WebSocket to the page's own server as a hook, reconnecting with a growing pause (0.5 s up to 8 s); returns whether it is connected |
+| `components.js` | `ActionButton` (runs an async action, disabled meanwhile, optional `confirm`), `StatusPill`, `Banner`, `loadStyles(href)`. They render class names only; each UI's stylesheet styles them |
+| `form/` | The [schema form](#the-schema-form) |
+
+The player page's `/static/player.js` re-exports the kit, so feature pages that import from it keep working. The overlay doesn't use the kit: OBS shows only templates there.
+
+### The schema form
+
+`form/form.js` exports `SchemaForm`, an editing form generated from a JSON schema as Pydantic writes it (decision #32). The manager's settings page uses it; it knows nothing about specific settings, and any page can use it:
+
+```js
+import { SchemaForm, firstUnreadable } from "/static/common/form/form.js";
+html`<${SchemaForm} schema=${schema} value=${value} onChange=${setValue}
+  overrides=${[{ path, source }]} secrets=${[path]} errors=${[{ path, message }]} />`
+```
+
+It is a **controlled component**: it shows `value` and reports each edit as a whole new value through `onChange`; the caller keeps the value and compares it to decide whether something changed. Values in `overrides` (from a `.local.toml` file or environment variables) and `secrets` are read-only with a note. `errors` (from a refused save) are shown at the deepest field they belong to; a path with a union tag in it (`…, 0, "channel_points", "cost"`) is also tried with one part left out, and collapsed items holding an error open. A field that can't be read (invalid JSON in a text box) holds an `Unreadable`; `firstUnreadable(value)` finds it before saving.
+
+| File | Contents |
+|------|----------|
+| `form.js` | `SchemaForm`: the context every control reads (definitions, locks, error placement) |
+| `control.js` | The dispatcher: `Control` picks a component by the schema's **shape**, `Field` is the labelled row (key, help text from the docstring, lock note, errors). `shapes()` is the registry |
+| `scalars.js` | `checkbox`, `number` (unparseable input goes to the server as typed, so validation names the field), `text` (password box for secrets, a text area for long values), `choice` (enums and `Literal`s), `constant`, and the JSON box for anything unknown |
+| `containers.js` | `object` (one field per property), `table` (`dict[str, X]`: editable keys, add, remove), `list` (move, remove, add; lists of objects show collapsible items named after their `name`/`title`/`id` live while typing, with duplicate, and from 6 items a filter and expand/collapse all) |
+| `unions.js` | `optional` (`X | None`: a "set" checkbox), `tagged union` (a select for the discriminator, then the variant's fields; switching keeps the fields both variants share), other unions as the JSON box |
+| `schema.js` | Reading schemas: `$ref`s, unions, discriminators, blank values for new items |
+| `form.css` | Its styles, loaded by `form.js`; colours come from the page's CSS variables |
+
+A shape is `{ name, matches(schema, defs), component, wide?(schema, defs) }`; the first match in `shapes()` edits the value. **Supporting a new kind of schema** = one component and one entry in `shapes()`.
 
 ## Configuration loading
 
@@ -263,23 +320,28 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | `manager.py` | `Manager`: holds the current `System`, builds it, starts and stops it, feeds the UI. `ManagerSettings` and `LogSettings` (`manager.toml`). `UiLogHandler` forwards log records to the UI |
 | `logs.py` | Where log lines go: console handler (`setup_console`) and the rotating JSON-lines file (`apply_settings`) |
 | `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file |
-| `web.py` | `create_app()` (FastAPI routes) and `WebServer` (uvicorn in the same event loop) |
-| `web/` | Two pages: `index.html` + `dashboard.js` (services, scenario, event log, log) at `/`, and `settings.html` + `settings.js` (the settings editor) at `/settings`. Both load `manager.js` (HTTP helper, WebSocket, header and banners; a page script plugs in through its `page` hooks), `form.js` (form from JSON schema) and `manager.css` |
+| `api.py` | The contract with the browser: Pydantic models of every HTTP body and WebSocket message (see below) |
+| `web/` | `create_app()` and `WebServer` (`__init__.py`, uvicorn in the same event loop via `EmbeddedServer`), one router module per area: `system.py` (`/api/state`, start/stop), `config.py` (`/api/config`), `ws.py` (`/ws`), `pages.py` (every other path answers with the app shell), and `errors.py` (one error shape) |
+| `web/static/` | The browser side, ES modules on the [frontend kit](#frontend-kit): `index.html` + `app.js` (the app shell), `pages.js` (the page registry), `dashboard.js`, `settings.js`, `store.js` (WebSocket state), `shell.js` (what the shell offers pages), `types.js` (JSDoc types of `api.py`), `manager.css` |
 | `cli.py` | The `tgame` command |
 
 **Rebuilding.** `Manager.build()` calls `build_system()` and keeps the result, or `None` plus the `ConfigError` text if the configuration is invalid. Each build has a **new bus**, so the manager re-subscribes its observers on every build (`Manager.observe()` lets others, like the dev console, do the same). `start_system()` rebuilds only when no service is running; `restart_system()` stops, rebuilds and starts. Starting a single service reuses the current build, because services take their settings in their constructor. An `asyncio.Lock` serializes these operations, so two clicks can't interleave a stop and a start.
 
-**What the UI receives.** One WebSocket (`/ws`) per open page (both pages connect: the header needs the state). On connect it gets `{"type": "history", "entries": [...]}` (the last `history_size` messages and log lines, a `deque`) and a `state` snapshot. Then live updates:
+**What the UI receives.** One WebSocket (`/ws`) per open browser tab (the app shell connects once; switching pages keeps it). Every message is a model from `tg_manager.api`, a frozen Pydantic model told apart by `type` (`UiMessage`, a discriminated union). On connect it gets a `History` (`{"type": "history", "entries": [...]}`: the last `history_size` messages and log lines, a `deque`) and a `StateSnapshot`. Then live updates:
 
-| `type` | Sent when | Content |
-|--------|-----------|---------|
-| `state` | Build, `ServiceStateChanged`, `ConnectionStateChanged`, `ScenarioChanged`, prompts, settings saved | `system` (`built`, `config_error`, `config_changed`), `services` (`name`, `state`, `error`, `connections`: the last `ConnectionStateChanged` per target while the service runs), `scenario` (`name`, `actions`), `prompts` |
-| `message` | Any bus message | `kind` (`event`/`command`), `name` (class name), `time`, `data` (`model_dump(mode="json")` without id and timestamp) |
-| `log` | Any log record of level INFO or above | `time`, `level`, `logger`, `text`, `fields` |
+| `type` | Model | Sent when | Content |
+|--------|-------|-----------|---------|
+| `state` | `StateSnapshot` | Build, `ServiceStateChanged`, `ConnectionStateChanged`, `ScenarioChanged`, prompts, settings saved | `system` (`built`, `config_error`, `config_changed`), `services` (`name`, `state`, `error`, `connections`: the last `ConnectionStateChanged` per target while the service runs), `scenario` (`name`, `actions`), `prompts` (`key`, `service`, `text`, `url`) |
+| `message` | `MessageEntry` | Any bus message | `kind` (`event`/`command`), `name` (class name), `time`, `data` (`model_dump(mode="json")` without id and timestamp) |
+| `log` | `LogEntry` | Any log record of level INFO or above | `time`, `level`, `logger`, `text`, `fields` |
+
+`Manager.emit()` takes these models (a snapshot is sent, messages and log lines are also kept for the history), so pyright checks every payload. The browser side documents the same shapes as JSDoc types in `web/static/types.js`.
 
 Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` puts updates into all of them without waiting, and a page whose queue is full misses updates instead of slowing down the bus. The WebSocket handler waits for whichever comes first, a queued update or the page disconnecting (only reading notices a disconnect). `UiLogHandler` may be called from other threads (feature storage, stdin reader), so it hands records to the event loop with `call_soon_threadsafe`.
 
-**HTTP API.** `GET /api/state`; `POST /api/system/{start,stop,restart}`; `POST /api/services/{name}/{start,stop}`; `GET /api/config` (sections); `GET /api/config/{section}` (schema, effective value, overrides, secrets, version); `PUT /api/config/{section}` with `{"value", "version"}` → `200` with the changed paths and the new view, `422` with `errors: [{path, message}]`, or `409` if the file changed meanwhile.
+**HTTP API.** Every route declares its response model (`tg_manager.api`): `GET /api/state` and `POST /api/system/{start,stop,restart}`, `POST /api/services/{name}/{start,stop}` → `StateSnapshot`; `GET /api/config` → `SectionSummary[]`; `GET /api/config/{section}` → `SectionDetails` (schema, effective value, overrides, secrets, version); `PUT /api/config/{section}` with a `SaveRequest` (`{"value", "version"}`) → `200` `SaveResult` (the new details plus the changed paths), `422` with field errors, or `409` if the file changed meanwhile.
+
+**Errors** always have one shape, `ApiError`: `{"detail": "...", "errors": [{"path": [...], "message": "..."}]}` (`errors` is empty unless problems have a place). Routes raise `ApiProblem(status, detail, errors)`; `errors.py` turns it, FastAPI's `HTTPException` and request validation errors into that shape. Paths under `/api/` that match no route are a JSON `404`, not the shell.
 
 **Saving settings** (`ConfigEditor`):
 
@@ -289,9 +351,11 @@ Each page has its own `asyncio.Queue` (`Manager.listen()`); `Manager.emit()` put
 4. It validates the merged result with the section model (errors with their paths go back to the form), then copies the config folder to a temporary directory, writes the new file there and runs `build_system()` on it, which catches errors between sections.
 5. Only then it replaces the real file (write to a temporary file, then `replace`, so nothing ever reads half a file).
 
-In the page, `settings.js` enables *Save* and *Revert* only while the form differs from what was loaded: it serializes `form.get()` right after building the form and again on every `input`, `change` and `click` inside it (list and table buttons change the form without an input event). Comparing against the form's own first output, rather than the server's value, means normalisations in `form.js` (blank defaults, key order) never look like a change.
+In the page, `settings.js` keeps the form's value in state (the [schema form](#the-schema-form) is a controlled component) and enables *Save* and *Revert* only while that value, as JSON, differs from the loaded one. Changing a field back makes the form clean again. Leaving the page with unsaved changes asks first: links inside the app through the shell's leave guard, reloads and closing the tab through `beforeunload`.
 
-**Protection.** The API changes files and stops services, and any web page open in the same browser could send requests to `127.0.0.1`. So: non-GET requests need an `X-Tgame` header (a cross-origin page can't add one without a CORS preflight, which the server never approves); the WebSocket refuses connections whose `Origin` isn't the manager's own host; and `TrustedHostMiddleware` rejects Host headers other than loopback names (against DNS rebinding), unless `host` is set to a non-loopback address.
+**Protection.** The API changes files and stops services, so the app uses the shared hardening of all web servers ([Web servers](#web-servers-tg_runtimewebserver)): the `X-Tgame` header on changes, same-origin WebSockets and trusted Host names.
+
+**App shell and page registry.** The server answers every page path with `index.html`, which loads `app.js`. The shell renders the header (system status, Start/Stop/Restart, connection dot), the banners (operator prompts, config error, "restart to apply", failed actions) and the page that `pages.js` registers for the path: `{ path, title, component }`. Links to registered paths switch pages without loading the page again (`history.pushState`), and the back button works. All pages share one WebSocket state (`store.js`, read with `useStore()`), so the event log survives a page switch. Pages use the shell through `useShell()`: `act(method, url)` (call a system endpoint, show the returned snapshot, show failures as a banner), `flash(text)`, `navigate(path)` and `useLeaveGuard(dirty, question)`. **Adding a page** = one module exporting a component, plus one entry in `pages.js`; nothing on the server.
 
 ## Logging
 
@@ -331,7 +395,8 @@ Messages stay readable sentences with `%s` placeholders; fields are for what you
 - `uv run pytest` runs all tests under `packages/`, `services/` and `features/`. Each package keeps its tests in its own `tests/` folder.
 - Async tests are plain `async def test_...` functions (pytest-asyncio in auto mode).
 - `test_service.py` in the overlay starts the real uvicorn server, because FastAPI's `TestClient` bypasses uvicorn and would miss server-level problems.
-- `services/manager/tests/test_manager.py` does the same for the manager UI, using `httpx2` for HTTP and `websockets` as the page's WebSocket. `test_config_editor.py` saves into temporary config folders, including a round trip through every real section.
+- `services/manager/tests/test_manager.py` does the same for the manager UI, using `httpx2` for HTTP and `websockets` as the page's WebSocket; WebSocket messages are validated against `UiMessage`. `test_config_editor.py` saves into temporary config folders, including a round trip through every real section.
+- **Browser tests** (`@pytest.mark.browser`, `services/manager/tests/test_browser.py`) drive the real pages in Chromium with [Playwright](https://playwright.dev/python/): a whole system runs in a background thread on free ports with its own config and data folders, and the tests check the dashboard, page switching, the settings form (edit, field error, revert, save, every section renders, the leave guard) and the player page's dev login and cards page. They need Chromium once: `uv run playwright install chromium`; without it they are skipped with that hint. Playwright's sync API runs its own event loop while started, which pytest-asyncio can't share, so `conftest.py` starts it per test module instead of using the `pytest-playwright` plugin's session-wide fixtures.
 - `services/manager/tests/test_docs.py` checks that the documentation covers all settings and features; `test_boundaries.py` that every feature is under the import-linter contracts.
 - Reconnect tests run fake servers (`websockets.serve`) that go away and come back on the same port; the Twitch fake can go `offline` (every HTTP request raises `httpx2.ConnectError`).
 - `uv run lint-imports` checks the import rules (see [Packages](#packages-and-allowed-dependencies)).
