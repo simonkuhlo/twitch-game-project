@@ -220,6 +220,16 @@ def test_inconsistent_catalogs_are_rejected(overrides: dict[str, Any], message: 
         catalog(**overrides)
 
 
+def test_starter_cards_must_reference_known_cards_and_positive_counts():
+    with pytest.raises(ValidationError, match="starter_cards contains unknown card 'nope'"):
+        catalog(starter_cards={"nope": 1})
+    with pytest.raises(ValidationError, match="must be at least 1"):
+        catalog(starter_cards={"stick": 0})
+
+    c = catalog(starter_cards={"stick": 2, "lucky": 1})
+    assert c.starter_cards == {"stick": 2, "lucky": 1}
+
+
 # --- Pack rolls ----------------------------------------------------------------------
 
 

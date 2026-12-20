@@ -25,6 +25,9 @@ class Catalog(StrictModel):
     default_character: str
     """Id of the character card every player can play, owned or not. New players start
     with it."""
+    starter_cards: dict[str, int] = Field(default_factory=dict)
+    """Card ids new players receive once (card id -> number of copies). Character cards
+    included."""
     packs: tuple[Pack, ...] = ()
 
     @model_validator(mode="after")
@@ -52,6 +55,11 @@ class Catalog(StrictModel):
                 found.append(f"character {character.id!r}: slot ids must be unique")
         if self.default_character not in {character.id for character in self.characters}:
             found.append(f"default_character {self.default_character!r} is not a character card")
+        for card_id, count in self.starter_cards.items():
+            if card_id not in self.card_by_id:
+                found.append(f"starter_cards contains unknown card {card_id!r}")
+            if count < 1:
+                found.append(f"starter_cards[{card_id!r}] must be at least 1")
         for pack in self.packs:
             found.extend(problems(pack, self.cards, self.rarities))
         if found:

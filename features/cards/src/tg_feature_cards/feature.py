@@ -2,6 +2,7 @@
 
 import logging
 import random
+import sqlite3
 from collections.abc import Sequence
 from functools import partial
 from itertools import batched
@@ -184,14 +185,20 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         await complete(event, "fulfilled")
 
     async def show_collection(event: ActionTriggered) -> None:
-        owned = await storage.run(partial(store.inventory_of, player_id=event.viewer.id))
+        def load(db: sqlite3.Connection) -> dict[str, int]:
+            store.ensure_player(db, settings, event.viewer, equip=settings.auto_equip)
+            return store.inventory_of(db, event.viewer.id)
+
+        owned = await storage.run(load)
         text = format_collection(settings, settings.texts, event.viewer.display_name, owned)
         await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
 
     async def show_loadout(event: ActionTriggered) -> None:
-        _, character_id, loadout = await storage.run(
-            partial(store.player_view, catalog=settings, player_id=event.viewer.id)
-        )
+        def load(db: sqlite3.Connection) -> tuple[dict[str, int], str, dict[str, list[str]]]:
+            store.ensure_player(db, settings, event.viewer, equip=settings.auto_equip)
+            return store.player_view(db, settings, event.viewer.id)
+
+        _, character_id, loadout = await storage.run(load)
         text = format_loadout(
             settings,
             settings.texts,
@@ -204,4 +211,12 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     ctx.action("open_pack", open_pack)
     ctx.action("show_collection", show_collection)
     ctx.action("show_loadout", show_loadout)
-    setup_duels(ctx, settings, settings.combat, settings.duels, settings.images.character, storage)
+    setup_duels(
+        ctx,
+        settings,
+        settings.combat,
+        settings.duels,
+        settings.images.character,
+        storage,
+        auto_equip=settings.auto_equip,
+    )

@@ -358,6 +358,7 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 | `default_character` | id of a character card | `"gunslinger"` | Every player can play it without owning it; the character of players who haven't chosen one |
 | `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
+| `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ pocket_pistol = 1, quick_hand = 1 }` |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |

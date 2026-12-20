@@ -11,6 +11,7 @@
 import asyncio
 import logging
 import random
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -125,6 +126,7 @@ def setup_duels[S: BaseModel](
     character_image: str,
     storage: FeatureStorage,
     *,
+    auto_equip: bool = True,
     clock: Callable[[], float] = time.monotonic,
     rng: random.Random | None = None,
 ) -> None:
@@ -179,8 +181,12 @@ def setup_duels[S: BaseModel](
                 await say(texts.unknown_player.format(viewer=me.name, target=login), event)
                 return
             target = Duelist(id=found[0], name=found[1])
-        await storage.run(partial(store.upsert_player, viewer=viewer))
-        mine = await storage.run(partial(store.player_view, catalog=catalog, player_id=viewer.id))
+        mine = await storage.run(
+            lambda db: (
+                store.ensure_player(db, catalog, viewer, equip=auto_equip),
+                store.player_view(db, catalog, viewer.id),
+            )[1]
+        )
         if not fighter_of(mine, me.name).weapons:
             await say(texts.no_weapon.format(viewer=me.name, player=me.name), event)
             return
@@ -210,13 +216,18 @@ def setup_duels[S: BaseModel](
             await say(texts.busy.format(viewer=viewer.display_name), event)
             return
         challenges.remove(challenge)
-        await storage.run(partial(store.upsert_player, viewer=viewer))
         a_name = challenge.challenger.name
         b_name = viewer.display_name if viewer.display_name != a_name else f"{a_name} (2)"
-        a_view = await storage.run(
-            partial(store.player_view, catalog=catalog, player_id=challenge.challenger.id)
-        )
-        b_view = await storage.run(partial(store.player_view, catalog=catalog, player_id=viewer.id))
+
+        def both_views(
+            db: sqlite3.Connection,
+        ) -> tuple[tuple[dict[str, int], str, Loadout], tuple[dict[str, int], str, Loadout]]:
+            store.ensure_player(db, catalog, viewer, equip=auto_equip)
+            a = store.player_view(db, catalog, challenge.challenger.id)
+            b = store.player_view(db, catalog, viewer.id)
+            return a, b
+
+        a_view, b_view = await storage.run(both_views)
         a, b = fighter_of(a_view, a_name), fighter_of(b_view, b_name)
         for fighter in (a, b):
             if not fighter.weapons:

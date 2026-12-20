@@ -182,7 +182,7 @@ def duel_infos(
 
 
 def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer) -> PlayerData:
-    store.upsert_player(db, viewer)
+    store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
     owned = store.inventory_of(db, viewer.id)
     playable = settings.playable(owned)
     known = settings.by_rarity(
@@ -237,7 +237,7 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
             raise HTTPException(422, [f"There is no character {body.character!r}."])
 
         def choose(db: sqlite3.Connection) -> PlayerData:
-            store.upsert_player(db, viewer)
+            store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
             if not settings.can_play(character.id, store.inventory_of(db, viewer.id)):
                 raise HTTPException(422, [f"You don't own {character.name}."])
             store.set_active_character(db, viewer.id, character.id)
@@ -255,7 +255,7 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
 
         def save(db: sqlite3.Connection) -> PlayerData:
             # Checked inside the transaction, against the cards owned right now.
-            store.upsert_player(db, viewer)
+            store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
             owned = store.inventory_of(db, viewer.id)
             if not settings.can_play(character.id, owned):
                 raise HTTPException(422, [f"You don't own {character.name}."])
