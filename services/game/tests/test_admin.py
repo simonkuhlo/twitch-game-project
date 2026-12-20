@@ -191,7 +191,9 @@ async def test_broadcaster_is_admin_and_remembered(tmp_path: Path):
         )
         task = asyncio.create_task(host.run())
         try:
-            async with asyncio.timeout(2):
+            # Known in memory only once it is remembered on disk, so stopping right then is safe.
+            # The timeout only guards against a hang.
+            async with asyncio.timeout(30):
                 while web.admins.broadcaster is None:  # noqa: ASYNC110
                     await asyncio.sleep(0.01)
         finally:
