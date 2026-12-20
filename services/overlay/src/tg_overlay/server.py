@@ -118,7 +118,7 @@ class OverlayService:
         settings: OverlaySettings,
     ) -> None:
         self._bus = bus
-        self._settings = settings
+        self.settings = settings
         self._cues = CueResolver(features)
         self._broadcaster = Broadcaster()
         self.bound_port: int | None = None
@@ -140,12 +140,12 @@ class OverlayService:
         await self._broadcaster.send(message)
 
     async def run(self) -> None:
-        server = EmbeddedServer(self.app, host=self._settings.host, port=self._settings.port)
+        server = EmbeddedServer(self.app, host=self.settings.host, port=self.settings.port)
         async with server:
             self.bound_port = server.port
             self.listening.set()
             subscription = self._bus.subscribe(PlayCue, self._on_play_cue)
-            logger.info("Overlay at http://%s:%d/", self._settings.host, self.bound_port)
+            logger.info("Overlay at http://%s:%d/", self.settings.host, self.bound_port)
             try:
                 await server.wait()
             finally:

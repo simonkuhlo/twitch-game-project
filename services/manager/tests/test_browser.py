@@ -6,6 +6,7 @@ config and data folders. Needs ``uv run playwright install chromium`` once (see 
 
 import asyncio
 import logging
+import re
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -226,3 +227,13 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     # A new player only has the default character, so there is no character choice yet.
     expect(page.get_by_role("heading", name="Gunslinger's loadout")).to_be_visible()
     expect(page.get_by_role("heading", name="Character")).to_have_count(0)
+
+
+def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    overlay = page.get_by_role("link", name="Open Overlay")
+    player = page.get_by_role("link", name="Open Player page")
+    expect(overlay).to_be_visible()
+    expect(player).to_be_visible()
+    expect(overlay).to_have_attribute("href", re.compile(r"http://127\.0\.0\.1:\d+/$"))
+    expect(player).to_have_attribute("href", re.compile(r"http://(localhost|127\.0\.0\.1):\d+/$"))

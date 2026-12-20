@@ -46,6 +46,8 @@ Services that connect to something outside (`obs`, `twitch`) show their connecti
 
 *Scenario* shows the active scenario and the actions it offers right now.
 
+*Open page* has buttons for the other web UIs: the **[overlay](overlay.md)** (for the OBS Browser Source) and, when enabled, the **[player page](player-page.md)**. They open in a new tab.
+
 ## Events
 
 Every message on the bus, newest first: events (something happened, e.g. `ActionTriggered`, `SceneChanged`) and commands (something should happen, e.g. `PlayCue`, `SendChatMessage`). Click an entry to see all its data. The [message catalogue](../dev/architecture.md#message-catalogue) explains each one.

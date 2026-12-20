@@ -9,8 +9,9 @@
  *   error: string | null, connections: ConnectionInfo[] }} ServiceInfo
  * @typedef {{ name: string | null, actions: string[] }} ScenarioInfo
  * @typedef {{ key: string, service: string, text: string, url: string | null }} PromptInfo
+ * @typedef {{ name: string, url: string }} WebUiInfo
  * @typedef {{ type: "state", system: SystemInfo, services: ServiceInfo[],
- *   scenario: ScenarioInfo | null, prompts: PromptInfo[] }} StateSnapshot
+ *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[] }} StateSnapshot
  */
 
 /**

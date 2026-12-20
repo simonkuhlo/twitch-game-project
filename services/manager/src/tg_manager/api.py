@@ -71,12 +71,20 @@ class PromptInfo(_Wire):
     url: str | None
 
 
+class WebUiInfo(_Wire):
+    """A web UI that belongs to the system."""
+
+    name: str
+    url: str
+
+
 class StateSnapshot(_Wire):
     type: Literal["state"] = "state"
     system: SystemInfo
     services: list[ServiceInfo]
     scenario: ScenarioInfo | None
     prompts: list[PromptInfo]
+    web_uis: list[WebUiInfo]
 
 
 # --- events and log lines ------------------------------------------------------------

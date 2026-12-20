@@ -45,6 +45,7 @@ from tg_manager.api import (
     ServiceInfo,
     StateSnapshot,
     SystemInfo,
+    WebUiInfo,
 )
 from tg_manager.config_editor import (
     ConfigEditor,
@@ -115,6 +116,11 @@ def manager_section() -> ConfigSection:
     return ConfigSection(
         key="manager", title="Manager", model=ManagerSettings, applies="restart of tgame"
     )
+
+
+def _ui_url(host: str, port: int, bound_port: int | None) -> str:
+    shown = "localhost" if host == "0.0.0.0" else host
+    return f"http://{shown}:{bound_port if bound_port is not None else port}/"
 
 
 class Manager:
@@ -230,6 +236,7 @@ class Manager:
 
     def snapshot(self) -> StateSnapshot:
         services: list[ServiceInfo] = []
+        web_uis: list[WebUiInfo] = []
         if self.system is not None:
             supervisor = self.system.supervisor
             services = [
@@ -251,6 +258,7 @@ class Manager:
                 )
                 for n in supervisor.names
             ]
+            web_uis = self._web_uis()
         return StateSnapshot(
             system=SystemInfo(
                 built=self.system is not None,
@@ -263,7 +271,28 @@ class Manager:
                 PromptInfo(key=p.key, service=p.service, text=p.text, url=p.url)
                 for p in self._prompts.values()
             ],
+            web_uis=web_uis,
         )
+
+    def _web_uis(self) -> list[WebUiInfo]:
+        if self.system is None:
+            return []
+        overlay = self.system.overlay
+        uis = [
+            WebUiInfo(
+                name="Overlay",
+                url=_ui_url(overlay.settings.host, overlay.settings.port, overlay.bound_port),
+            )
+        ]
+        player = self.system.game.web
+        if player is not None:
+            uis.append(
+                WebUiInfo(
+                    name="Player page",
+                    url=_ui_url(player.settings.host, player.settings.port, player.bound_port),
+                )
+            )
+        return uis
 
     @property
     def history(self) -> list[HistoryEntry]:
