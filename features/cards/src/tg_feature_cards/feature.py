@@ -13,7 +13,12 @@ from pydantic import Field, JsonValue
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin_api import admin_router
-from tg_feature_cards.chat import ChatTexts, format_loadout, format_player_page
+from tg_feature_cards.chat import (
+    ChatTexts,
+    format_loadout,
+    format_player_page,
+    format_player_page_unavailable,
+)
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
@@ -73,8 +78,9 @@ class CardsSettings(Catalog):
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
-    player_page_url: str = "http://localhost:8092/f/cards/"
-    """Link the ``show_collection`` command posts in chat (the player page's cards view)."""
+    player_page_url: str | None = None
+    """Link the ``show_collection`` command posts in chat (the player page's cards view).
+    When not set, the address is taken from the running web server (``config/web.toml``)."""
     page_title: str = Field(default="Your cards", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
     admin_title: str = Field(default="Cards", min_length=1)
@@ -236,9 +242,14 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             store.ensure_player(db, settings, event.viewer, equip=settings.auto_equip)
 
         await storage.run(touch)
-        text = format_player_page(
-            settings.texts, event.viewer.display_name, settings.player_page_url
-        )
+        url = settings.player_page_url if settings.player_page_url is not None else ctx.page_url()
+        if url is None:
+            logger.warning(
+                "No player page URL available (web page disabled and player_page_url not set)"
+            )
+            text = format_player_page_unavailable(settings.texts, event.viewer.display_name)
+        else:
+            text = format_player_page(settings.texts, event.viewer.display_name, url)
         await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
 
     async def show_loadout(event: ActionTriggered) -> None:

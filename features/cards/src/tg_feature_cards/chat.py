@@ -35,6 +35,8 @@ class ChatTexts(StrictModel):
 
     player_page: str = "{viewer}, manage your cards here: {url}"
     """Reply to the inventory command: a link to the player page."""
+    player_page_unavailable: str = "{viewer}, the player page is not running right now."
+    """Reply to the inventory command when no player page URL is available."""
     separator: str = ", "
     """Between cards in a list."""
     loadout: str = "{viewer} plays {character}: {slots}"
@@ -51,6 +53,7 @@ class ChatTexts(StrictModel):
         # Format each text once with sample values, so a typo fails at startup, not in chat.
         try:
             self.player_page.format(viewer="v", url="https://example.test")
+            self.player_page_unavailable.format(viewer="v")
             self.loadout.format(viewer="v", character="c", slots="s")
             self.slot.format(slot="s", cards="c")
         except (KeyError, IndexError, ValueError) as error:
@@ -61,6 +64,12 @@ class ChatTexts(StrictModel):
 def format_player_page(texts: ChatTexts, viewer: str, url: str) -> str:
     """The player page link reply."""
     text = texts.player_page.format(viewer=viewer, url=url)
+    return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
+
+
+def format_player_page_unavailable(texts: ChatTexts, viewer: str) -> str:
+    """Reply when the player page link can't be built."""
+    text = texts.player_page_unavailable.format(viewer=viewer)
     return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
 
 

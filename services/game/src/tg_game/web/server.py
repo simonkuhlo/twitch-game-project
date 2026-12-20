@@ -392,6 +392,12 @@ class PlayerWeb:
         """The actual port while serving (useful when configured as 0 = any free port)."""
         self.app: FastAPI | None = None
 
+    def page_url(self, feature: str) -> str:
+        """The player page URL of a feature, built from the web settings."""
+        host = "localhost" if is_loopback(self.settings.host) else self.settings.host
+        port = self.bound_port if self.bound_port is not None else self.settings.port
+        return f"http://{host}:{port}/f/{feature}/"
+
     @contextlib.asynccontextmanager
     async def serving(
         self,

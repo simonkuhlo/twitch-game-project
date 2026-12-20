@@ -214,3 +214,14 @@ async def test_context_reads_and_saves_settings_through_the_bus(tmp_path: Path, 
     assert result.outcome == "saved"
     assert saved[0].settings == {"greeting": "hey"}
     assert saved[0].feature == "demo"
+
+
+async def test_context_page_url(tmp_path: Path, config_dir: Path):
+    loaded = make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+    ctx = FeatureContext(loaded, InMemoryBus())
+    assert ctx.page_url() is None
+
+    with_url = FeatureContext(
+        loaded, InMemoryBus(), page_url=lambda: "http://localhost:9999/f/demo/"
+    )
+    assert with_url.page_url() == "http://localhost:9999/f/demo/"
