@@ -1,0 +1,30 @@
+name: Goal
+description: A bigger piece of work made of several tasks, delivered as one branch and one pull request.
+labels: ["goal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title: the outcome ("Overlay simulators").
+        After filing, on the Project: `Kind`, `Horizon`, `Status`, `Estimate` (a rough guess of the whole).
+        Then add the tasks with *Create sub-issue* in the side panel, each with its own `Estimate`.
+        The goal is *Ready* when its tasks are known and estimated.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What and why
+      description: What the project gains when this goal is done.
+    validations:
+      required: true
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions
+      description: Choices already made for this goal (they become rows in docs/decisions.md in the goal's PR).
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: What runs, what is tested and documented at the end.
+    validations:
+      required: true

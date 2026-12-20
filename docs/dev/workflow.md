@@ -10,20 +10,24 @@ Everything is an issue, so everything lives on the Project and can be created an
 |------|------------|--------------|
 | **Task** | An issue: one piece of work with an `Estimate` | Part of its goal's pull request; a task without a goal (a fix, a small feature) gets its own branch and PR that closes it |
 | **Goal** | An issue labelled `goal`; its sub-issues are its tasks, its body says what it is for and when it is done (`Done when: …`) | One branch (`goal/<number>-<slug>`) and one pull request that closes the goal and all its tasks; the PR body holds the walkthrough |
+| **Instruction** | An issue labelled `instruction`: something that should be done, but whose size and shape are not clear yet. The assignee works them out and may ask back in the comments | Carried out directly (its own branch and PR, or no code at all) and closed with a summary; or turned into tasks or a goal and closed with links to them |
+| **Idea** | An issue labelled `idea`: a suggestion to discuss. No work starts from it | Nothing by itself. Closed *as completed* once it has been turned into goals or tasks (linked in a comment), or *as not planned* when it is dropped (with the reason) |
 
 A goal can be small (two tasks) or large. A theme too big for one pull request (e.g. a co-op boss fight) is a goal whose sub-issues are smaller goals, each delivered as above. Milestones are no longer used ([decision #87](../decisions.md)); M0–M15 stay as closed milestones for history.
 
 There are no sprints. Work happens in bursts, so the goal is the rhythm: it ends with something that runs.
 
+Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/); blank issues are switched off. The form sets the shape's label (a task has none). The shape is a label and not a Project field because forms can set labels but not Project fields. `Kind` stays what the work is about (feature, fix, chore, housekeeping) and applies to every shape ([decision #88](../decisions.md)).
+
 ### Estimates
 
-`Estimate` is a number on the Project: **points** of effort, relative to each other, not hours: 1 (trivial), 2, 3, 5, 8. A task bigger than 8 gets split. Every task gets an estimate at the latest when it becomes *Ready*.
+`Estimate` is a number on the Project: **points** of effort, relative to each other, not hours: 1 (trivial), 2, 3, 5, 8. A task bigger than 8 gets split. Every task gets an estimate at the latest when it becomes *Ready*. Ideas and instructions have none: they can't be measured yet. An instruction carried out as it is gets one when its shape is clear.
 
 A goal gets its own estimate when it is created: a rough guess of the whole. The sum of its tasks appears in the *Tasks by goal* view (field sum in the group header); comparing the guess with the sum is how estimates get better.
 
 ### Creating a goal
 
-1. In the Project: *Add item* → *Create new issue* in this repository. Title: the outcome (`Overlay simulators`). Body: what and why, then `Done when: …`. Labels: `goal` plus `area:*`/`feature:*`.
+1. In the Project: *Add item* → *Create new issue* in this repository, form **Goal** (it sets the `goal` label). Title: the outcome (`Overlay simulators`). Body: what and why, then `Done when: …`. Add `area:*`/`feature:*` labels.
 2. Fields: `Kind`, `Horizon`, `Status`, `Estimate` (the rough guess).
 3. In the issue's side panel: *Create sub-issue* (or *Add existing issue*) for each task; give each its `Estimate`.
 4. The goal is *Ready* when its tasks are known and estimated.
@@ -59,10 +63,11 @@ Under the Project's *Workflows*: **Auto-add to project** for `is:issue,pr is:ope
 
 ### Filing an issue
 
-1. Title says what should be true afterwards ("Add …", "Fix …").
-2. Labels: one or more `area:*` or `feature:*`, plus `bug`/`documentation`/`question` where they fit.
-3. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now), `Estimate`.
-4. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).
+1. *New issue* in the repository (or *Add item* → *Create new issue* in the Project) and pick the form for its [shape](#units-of-work): **Idea** if it still needs discussion, **Instruction** if it should be done but needs shaping, **Task** if you can say what "done" is and estimate it, **Goal** for several tasks.
+2. Title: tasks and instructions say what should be true afterwards ("Add …", "Fix …"), goals name the outcome, ideas start with `Idea:`.
+3. Labels: one or more `area:*` or `feature:*`, plus `bug`/`documentation`/`question` where they fit.
+4. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now); `Estimate` for tasks and goals.
+5. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).
 
 ### Rebuilding the Project
 
@@ -104,4 +109,4 @@ A choice between real options (architecture, game rules, how we work) gets a row
 
 ## Housekeeping
 
-A [housekeeping session](../housekeeping/README.md) runs at the **end of every goal of 8 points or more**, and otherwise when about **5 pull requests** were merged since the last one. It collects what changed, checks the project against checklists and files a report plus issues.
+A [housekeeping session](../housekeeping/README.md) collects what changed, checks the project against checklists and files a report plus issues. Housekeeping is **due when 5 or more tasks or instructions were closed as completed** since the last session's tag. The workflow [`housekeeping-due.yml`](../../.github/workflows/housekeeping-due.yml) counts them and opens a *Housekeeping due* issue; it closes that issue again when the session pushes its tag. The session itself is started by hand: run the `housekeeping` skill in Claude Code when the issue appears, or earlier (for example right after a large goal).

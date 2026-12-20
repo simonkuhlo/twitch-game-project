@@ -1,0 +1,27 @@
+name: Instruction
+description: Something that should be done, but whose exact shape the assignee still has to work out.
+labels: ["instruction"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An instruction says *what* should happen; the assignee works out *how much* and *how*.
+        They may ask back in the comments, turn it into tasks or a goal (then close this one with links),
+        or carry it out directly and close it with a summary of what was done.
+        On the Project: `Kind`, `Horizon`, `Status`; no `Estimate` until its shape is clear.
+  - type: textarea
+    id: instruction
+    attributes:
+      label: What should be done
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why now, what triggered it, links to related issues or code.
+  - type: textarea
+    id: limits
+    attributes:
+      label: Limits
+      description: What must not change, what to ask about before doing.
