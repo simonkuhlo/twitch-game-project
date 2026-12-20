@@ -261,7 +261,7 @@ def test_feature_settings_can_be_saved(tmp_path: Path):
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["texts"]["collection_empty"] = "Nothing yet, {viewer}!"
+    value["settings"]["texts"]["player_page"] = "Manage cards: {url}"
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
@@ -269,9 +269,7 @@ def test_feature_settings_can_be_saved(tmp_path: Path):
     ed.save(section, value, version=view.version, check=check)
 
     written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
-    assert written.unwrap() == {
-        "settings": {"texts": {"collection_empty": "Nothing yet, {viewer}!"}}
-    }
+    assert written.unwrap() == {"settings": {"texts": {"player_page": "Manage cards: {url}"}}}
 
 
 def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
@@ -308,7 +306,7 @@ def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["texts"]["collection_empty"] = "{nope}"
+    value["settings"]["texts"]["player_page"] = "{nope}"
 
     with pytest.raises(SaveRejectedError) as rejected:
         ed.save(section, value, version=view.version, check=no_check)

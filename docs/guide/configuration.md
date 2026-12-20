@@ -307,7 +307,7 @@ Triggers take effect while the action is available in the active scenario and th
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `command` | text: lowercase letters, digits, `_` | required | The command without its prefix: `cards` reacts to `!cards` (and `!Cards`). Text after the command is passed to the action as input |
+| `command` | text: lowercase letters, digits, `_` | required | The command without its prefix: `inventory` reacts to `!inventory` (and `!Inventory`). Text after the command is passed to the action as input |
 | `args` | table of texts | `{}` | Passed to the action; see [Trigger args](#trigger-args) |
 
 Example with both kinds:

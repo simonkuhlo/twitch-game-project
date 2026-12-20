@@ -47,15 +47,15 @@ Dev console: `open_pack Alice pack=armory`, or `open_pack Alice` for the first t
 
 ### `cards.show_collection`
 
-The bot replies in chat, as a reply to the viewer's message, with the viewer's cards:
+The bot replies in chat, as a reply to the viewer's message, with a link to the player page where the viewer manages their character and inventory:
 
 ```
-Alice's cards: Resilience, 3x Hunting Rifle, Pocket Pistol, Rusty Revolver
+Alice, manage your cards here: http://localhost:8092/f/cards/
 ```
 
-Rarest first, then by name; several copies are shown once with a count. Cards no longer in the catalog are listed last under their `id`. If the list doesn't fit into one chat message (500 characters), the last cards are replaced by "and N more".
+The URL comes from `settings.player_page_url`. The text comes from `settings.texts.player_page` (`{viewer}`, `{url}`).
 
-Default trigger: chat command **`!cards`**. Dev console: `show_collection Alice` (the reply is printed as `[chat] ...`).
+Default trigger: chat command **`!inventory`**. Dev console: `show_collection Alice` (the reply is printed as `[chat] ...`).
 
 ### `cards.show_loadout`
 
@@ -359,6 +359,7 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 | `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ pocket_pistol = 1, quick_hand = 1 }` |
+| `player_page_url` | text (URL) | `"http://localhost:8092/f/cards/"` | Link the `show_collection` command posts in chat. Point it at this server's player page. |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |
@@ -523,12 +524,8 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 
 | Key | Default | Placeholders |
 |-----|---------|--------------|
-| `collection` | `"{viewer}'s cards: {cards}"` | `{viewer}`, `{cards}` (the joined list) |
-| `collection_empty` | `"{viewer} has no cards yet. Open a pack!"` | `{viewer}` |
-| `card` | `"{name}"` | `{name}`, `{rarity}`, `{kind}`, `{count}` |
-| `stacked_card` | `"{count}x {name}"` | Used instead of `card` for more than one copy; same placeholders |
+| `player_page` | `"{viewer}, manage your cards here: {url}"` | `{viewer}`, `{url}` (from `settings.player_page_url`) |
 | `separator` | `", "` | Between cards |
-| `more` | `" and {count} more"` | Appended when the list had to be shortened: `{count}` |
 | `loadout` | `"{viewer} plays {character}: {slots}"` | `{viewer}`, `{character}`, `{slots}` (the joined slot groups) |
 | `slot` | `"{slot}: {cards}"` | One slot group: `{slot}` (its name), `{cards}` |
 | `slot_separator` | `" \| "` | Between slot groups |

@@ -18,7 +18,7 @@ from tg_contracts import (
     Viewer,
 )
 from tg_feature_cards import CardsSettings, feature
-from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, ChatTexts, format_collection
+from tg_feature_cards.chat import ChatTexts, format_player_page
 from tg_feature_cards.domain import roll_pack
 from tg_feature_cards.feature import reveal_data
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, discover_features
@@ -57,6 +57,9 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
     assert (loaded.assets_dir / settings.images.pack).is_file()
     packs = {trigger.args["pack"] for trigger in loaded.config.actions["open_pack"].triggers}
     assert packs == set(settings.pack_by_id)
+    trigger = loaded.config.actions["show_collection"].triggers[0]
+    assert trigger.kind == "chat_command"
+    assert trigger.command == "inventory"
 
 
 def test_every_shipped_pack_can_be_rolled(tmp_path: Path):
@@ -69,7 +72,7 @@ def test_every_shipped_pack_can_be_rolled(tmp_path: Path):
 
 def test_broken_placeholder_in_a_chat_text_is_rejected():
     with pytest.raises(ValidationError, match="unknown or broken placeholder"):
-        ChatTexts(collection="{viewr}: {cards}")
+        ChatTexts(player_page="{viewr}: {url}")
 
 
 # --- Pack triggers -------------------------------------------------------------------
@@ -240,6 +243,26 @@ async def test_storage_failure_raises_before_anything_is_shown(harness: Harness)
     assert harness.of(PlayCue) == []
 
 
+async def test_inventory_command_posts_player_page_link(harness: Harness):
+    await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
+
+    [message] = harness.of(SendChatMessage)
+    assert message.text == "Alice, manage your cards here: http://localhost:8092/f/cards/"
+    assert message.reply_to_message_id == "m-1"
+
+
+async def test_inventory_command_uses_configured_url_and_text(tmp_path: Path):
+    harness = Harness(
+        tmp_path,
+        '[settings]\nplayer_page_url = "https://example.test/cards"\n'
+        '[settings.texts]\nplayer_page = "{viewer}: {url}"\n',
+    )
+    await harness.trigger("show_collection", source="chat_command")
+    await harness.ctx.close()
+
+    assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: https://example.test/cards"]
+
+
 async def test_collection_and_loadout_survive_a_restart(tmp_path: Path):
     first = Harness(tmp_path)
     for _ in range(3):
@@ -251,45 +274,22 @@ async def test_collection_and_loadout_survive_a_restart(tmp_path: Path):
     await second.trigger("show_loadout", source="chat_command", chat_message_id="m-2")
     await second.ctx.close()
 
-    collection, loadout = second.of(SendChatMessage)
-    assert collection.text.startswith("Alice's cards: ")
-    assert collection.reply_to_message_id == "m-1"
-    for cue in first.of(PlayCue):
-        pages: Any = cue.data["pages"]
-        for card in pages[0]["cards"]:
-            assert card["name"] in collection.text
+    link, loadout = second.of(SendChatMessage)
+    assert link.text == "Alice, manage your cards here: http://localhost:8092/f/cards/"
+    assert link.reply_to_message_id == "m-1"
     assert loadout.text.startswith("Alice plays Gunslinger: Weapons: ")
     assert "| Traits: - | Burn traits: - | Universal: " in loadout.text  # armory: weapons only
     assert loadout.reply_to_message_id == "m-2"
 
 
-async def test_empty_collection_reply(harness: Harness):
-    await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
-    assert [m.text for m in harness.of(SendChatMessage)] == ["Alice has no cards yet. Open a pack!"]
-
-
 # --- Chat texts ----------------------------------------------------------------------
 
 
-def test_collection_lists_rarest_first_with_counts(tmp_path: Path):
-    settings = defaults(tmp_path)
-    owned = {"pocket_pistol": 1, "resilience": 1, "hunting_rifle": 3, "gone": 2}
-    text = format_collection(settings, settings.texts, "Alice", owned)
-    assert text == "Alice's cards: Resilience, 3x Hunting Rifle, Pocket Pistol, 2x gone"
-
-
-def test_long_collection_is_shortened_to_one_chat_message(tmp_path: Path):
-    base = defaults(tmp_path)
-    weapon = next(card for card in base.cards if card.kind == "weapon")
-    cards = [
-        {**weapon.model_dump(), "id": f"c{n:03}", "name": f"Card number {n:03}"} for n in range(80)
-    ] + [character.model_dump() for character in base.characters]
-    settings = CardsSettings.model_validate(base.model_dump() | {"cards": cards, "packs": []})
-    text = format_collection(settings, settings.texts, "Alice", {f"c{n:03}": 1 for n in range(80)})
-
-    assert len(text) <= CHAT_MESSAGE_LIMIT
-    assert text.startswith("Alice's cards: Card number 000, ")
-    assert text.endswith("more")
+def test_player_page_text_is_formatted():
+    text = format_player_page(
+        ChatTexts(player_page="{viewer} -> {url}"), "Alice", "https://example.test"
+    )
+    assert text == "Alice -> https://example.test"
 
 
 async def test_new_player_gets_starter_cards_once(tmp_path: Path):
@@ -302,32 +302,36 @@ starter_cards = { pocket_pistol = 2, quick_hand = 1 }
     await first.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await first.ctx.close()
 
-    collection, loadout = first.of(SendChatMessage)
-    assert "2x Pocket Pistol" in collection.text
-    assert "Quick Hand" in collection.text
+    _link, loadout = first.of(SendChatMessage)
     assert "Pocket Pistol" in loadout.text
     assert "Quick Hand" in loadout.text
+    assert first.rows("SELECT card_id, count FROM inventory ORDER BY card_id") == [
+        ("pocket_pistol", 2),
+        ("quick_hand", 1),
+    ]
 
     # Existing player is not granted again (and not duplicated on next sighting).
     second = Harness(tmp_path, config)
-    await second.trigger("show_collection", source="chat_command", chat_message_id="m3")
+    await second.trigger("show_loadout", source="chat_command", chat_message_id="m3")
     await second.ctx.close()
-    [collection2] = second.of(SendChatMessage)
-    assert collection2.text == collection.text
+    [loadout2] = second.of(SendChatMessage)
+    assert loadout2.text == loadout.text
+    assert second.rows("SELECT card_id, count FROM inventory ORDER BY card_id") == [
+        ("pocket_pistol", 2),
+        ("quick_hand", 1),
+    ]
 
 
 async def test_existing_player_does_not_get_newly_configured_starters(tmp_path: Path):
     before = Harness(tmp_path)
     await before.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await before.ctx.close()
-    [msg] = before.of(SendChatMessage)
-    assert msg.text == "Alice has no cards yet. Open a pack!"
+    assert before.rows("SELECT * FROM inventory") == []
 
     after = Harness(tmp_path, "[settings]\nstarter_cards = { pocket_pistol = 1 }\n")
     await after.trigger("show_collection", source="chat_command", chat_message_id="m2")
     await after.ctx.close()
-    [msg2] = after.of(SendChatMessage)
-    assert msg2.text == "Alice has no cards yet. Open a pack!"
+    assert after.rows("SELECT * FROM inventory") == []
 
 
 async def test_starter_cards_respect_auto_equip(tmp_path: Path):
@@ -340,8 +344,8 @@ starter_cards = { pocket_pistol = 1 }
     await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
-    collection, loadout = harness.of(SendChatMessage)
-    assert "Pocket Pistol" in collection.text
+    _link, loadout = harness.of(SendChatMessage)
+    assert harness.rows("SELECT card_id, count FROM inventory") == [("pocket_pistol", 1)]
     assert "Weapons: -" in loadout.text
 
 
@@ -350,8 +354,8 @@ async def test_a_starter_character_is_owned_but_not_equipped(tmp_path: Path):
     await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
-    collection, loadout = harness.of(SendChatMessage)
-    assert "Sharpshooter" in collection.text
+    _link, loadout = harness.of(SendChatMessage)
+    assert harness.rows("SELECT card_id, count FROM inventory") == [("sharpshooter", 1)]
     # Owning it makes it playable; the player still plays the default until they switch.
     assert loadout.text.startswith("Alice plays Gunslinger:")
     assert "Sharpshooter" not in loadout.text

@@ -13,7 +13,7 @@ from pydantic import Field, JsonValue
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin_api import admin_router
-from tg_feature_cards.chat import ChatTexts, format_collection, format_loadout
+from tg_feature_cards.chat import ChatTexts, format_loadout, format_player_page
 from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
 from tg_feature_cards.domain.combat import CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
@@ -72,6 +72,8 @@ class CardsSettings(Catalog):
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
+    player_page_url: str = "http://localhost:8092/f/cards/"
+    """Link the ``show_collection`` command posts in chat (the player page's cards view)."""
     page_title: str = Field(default="Your cards", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
     admin_title: str = Field(default="Cards", min_length=1)
@@ -185,12 +187,14 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         await complete(event, "fulfilled")
 
     async def show_collection(event: ActionTriggered) -> None:
-        def load(db: sqlite3.Connection) -> dict[str, int]:
+        # The player page shows the full collection and loadout; the command just shares the link.
+        def touch(db: sqlite3.Connection) -> None:
             store.ensure_player(db, settings, event.viewer, equip=settings.auto_equip)
-            return store.inventory_of(db, event.viewer.id)
 
-        owned = await storage.run(load)
-        text = format_collection(settings, settings.texts, event.viewer.display_name, owned)
+        await storage.run(touch)
+        text = format_player_page(
+            settings.texts, event.viewer.display_name, settings.player_page_url
+        )
         await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
 
     async def show_loadout(event: ActionTriggered) -> None:
