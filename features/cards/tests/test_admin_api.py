@@ -1,22 +1,79 @@
 """The admin API, behind a stand-in for the web server that logs in an admin."""
 
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from pathlib import Path
 
 import httpx2
 import pytest
 from fastapi import FastAPI, Request, Response
+from pydantic import JsonValue, ValidationError
 
-from tg_contracts import Viewer
+from tg_contracts import (
+    FeatureSettingsReported,
+    FeatureSettingsSaved,
+    SettingsProblem,
+    Viewer,
+)
 from tg_feature_cards import CardsSettings, feature, store
 from tg_feature_cards.admin_api import admin_router
-from tg_runtime import ConfigStore, FeatureStorage
+from tg_runtime import ConfigStore, FeatureStorage, NoReplyError
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
 BOB = Viewer(id="2", login="bob_99", display_name="Bobby")
 URL = f"/admin/players/{ALICE.id}"
+
+
+class FakeManager:
+    """Stands in for the manager answering ``ctx.read_settings`` / ``ctx.save_settings``."""
+
+    def __init__(self, settings: CardsSettings) -> None:
+        self.saved: dict[str, JsonValue] = settings.model_dump(mode="json")
+        self.version = "v1"
+        self.present = True
+
+    async def read_settings(self) -> FeatureSettingsReported:
+        if not self.present:
+            raise NoReplyError("nobody")
+        return FeatureSettingsReported.model_validate(
+            {
+                "request_id": UUID_ZERO,
+                "feature": "cards",
+                "settings": self.saved,
+                "version": self.version,
+            }
+        )
+
+    async def save_settings(
+        self, settings: Mapping[str, JsonValue], *, version: str
+    ) -> FeatureSettingsSaved:
+        def answer(outcome: str, **more: object) -> FeatureSettingsSaved:
+            data = {"request_id": UUID_ZERO, "feature": "cards", "outcome": outcome, **more}
+            return FeatureSettingsSaved.model_validate(data)
+
+        if version != self.version:
+            return answer("stale")
+        try:
+            CardsSettings.model_validate(settings)
+        except ValidationError as error:
+            problems = [
+                SettingsProblem(path=tuple(e["loc"]), message=e["msg"]) for e in error.errors()
+            ]
+            return answer("invalid", message="invalid", problems=problems)
+        if dict(settings) == self.saved:
+            return answer("unchanged", version=self.version)
+        self.saved = dict(settings)
+        self.version = "v2"
+        return answer("saved", version=self.version)
+
+
+UUID_ZERO = "00000000-0000-0000-0000-000000000000"
+
+
+@pytest.fixture
+def manager(settings: CardsSettings) -> FakeManager:
+    return FakeManager(settings)
 
 
 @pytest.fixture
@@ -34,7 +91,7 @@ async def storage(tmp_path: Path) -> AsyncGenerator[FeatureStorage]:
 
 @pytest.fixture
 async def client(
-    settings: CardsSettings, storage: FeatureStorage
+    settings: CardsSettings, storage: FeatureStorage, manager: FakeManager
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     app = FastAPI()
 
@@ -47,7 +104,7 @@ async def client(
         request.state.admin = True
         return await call_next(request)
 
-    app.include_router(admin_router(settings, storage, random.Random(1)), prefix="/admin")
+    app.include_router(admin_router(settings, storage, random.Random(1), manager), prefix="/admin")
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -199,3 +256,94 @@ async def test_duel_history_and_deleting_duels(client: httpx2.AsyncClient, stora
     data = (await client.delete(f"{URL}/duels")).json()
     assert data["duels"] == []
     assert data["stats"] == {"wins": 0, "losses": 0, "draws": 0}
+
+
+async def test_catalog_summary_for_the_balancing_page(
+    client: httpx2.AsyncClient, settings: CardsSettings
+):
+    data = (await client.get("/admin/catalog")).json()
+    assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
+    assert data["cards"][0]["id"] == settings.by_rarity(settings.cards)[0].id
+    assert data["default_runs"] == settings.balancing.default_runs
+
+
+async def test_balancing_simulates_every_pair(client: httpx2.AsyncClient):
+    body = {
+        "contenders": [
+            {"name": "Gold", "character": "gunslinger", "cards": ["golden_revolver"]},
+            {"name": "Pistol", "character": "gunslinger", "cards": ["pocket_pistol"]},
+            {"name": "Rifle", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+        ],
+        "runs": 10,
+        "seed": 5,
+    }
+    result = (await client.post("/admin/balance", json=body)).json()
+    assert result["names"] == ["Gold", "Pistol", "Rifle"]
+    assert (result["runs"], result["seed"]) == (10, 5)
+    assert result["matchups"][0][0] is None
+    cell = result["matchups"][0][1]
+    assert cell["wins"] + cell["losses"] + cell["draws"] == 10
+    assert cell["win_rate"] == cell["wins"] / 10
+    assert len(result["overall"]) == 3
+    assert (await client.post("/admin/balance", json=body)).json() == result, "same seed"
+
+
+async def test_balancing_refuses_bad_loadouts_and_too_many_duels(
+    client: httpx2.AsyncClient, settings: CardsSettings
+):
+    bad: dict[str, JsonValue] = {
+        "contenders": [
+            {"name": "A", "character": "gunslinger", "cards": ["nope"]},
+            {"name": "B", "character": "gunslinger", "cards": []},
+        ],
+        "runs": 1,
+    }
+    response = await client.post("/admin/balance", json=bad)
+    assert response.status_code == 422
+    assert response.json()["detail"] == ["A: unknown cards: nope"]
+
+    many: dict[str, JsonValue] = {**bad, "runs": settings.balancing.max_duels + 1}
+    response = await client.post("/admin/balance", json=many)
+    assert response.status_code == 422
+    assert "balancing.max_duels" in response.json()["detail"][0]
+
+
+async def test_catalog_editor_loads_and_saves_through_the_manager(
+    client: httpx2.AsyncClient,
+    manager: FakeManager,
+    storage: FeatureStorage,
+    settings: CardsSettings,
+):
+    await give(storage, settings, "pocket_pistol", "pocket_pistol")
+    data = (await client.get("/admin/catalog/edit")).json()
+    assert data["version"] == "v1"
+    assert data["owned"] == {"pocket_pistol": 2}
+    assert data["restart_needed"] is False
+    assert data["kind_names"]["weapon"] == "Weapon"
+    cards = data["cards"]
+    cards[0]["damage"] = 99
+
+    saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
+    assert saved["outcome"] == "saved"
+    assert saved["version"] == "v2"
+    saved_cards = manager.saved["cards"]
+    assert isinstance(saved_cards, list)
+    assert saved_cards[0] == cards[0]
+    assert (await client.get("/admin/catalog/edit")).json()["restart_needed"] is True
+
+    stale = await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})
+    assert stale.json()["outcome"] == "stale"
+
+
+async def test_catalog_editor_reports_problems_and_needs_the_manager(
+    client: httpx2.AsyncClient, manager: FakeManager
+):
+    data = (await client.get("/admin/catalog/edit")).json()
+    cards = data["cards"]
+    cards[1]["rarity"] = "mythic"
+    saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
+    assert saved["outcome"] == "invalid"
+    assert saved["problems"]
+
+    manager.present = False
+    assert (await client.get("/admin/catalog/edit")).status_code == 503

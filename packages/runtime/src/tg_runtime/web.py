@@ -21,7 +21,8 @@ A request without a login gets ``401`` before the route runs.
 Features can also contribute to the page's **admin area** with ``ctx.admin(...)`` (see
 :class:`AdminContribution`): an admin router, served under ``/f/<feature>/api/admin/`` and
 reachable by admins only (the server checks this for every route, so feature code can't
-forget it), a panel shown for each player the admin looks up, and a way to find players.
+forget it), a panel shown for each player the admin looks up, a way to find players, and
+tool pages that aren't about one player (e.g. balancing, editing the catalog).
 Admin routes may still take :data:`CurrentAdmin` to know who made the change.
 """
 
@@ -57,6 +58,17 @@ type PlayerFinder = Callable[[str, int], Awaitable[list[Viewer]]]
 
 
 @dataclass(frozen=True)
+class AdminTool:
+    """A page of the admin area that isn't about one player."""
+
+    key: str
+    """Unique within the feature; the admin page links to it as ``?tool=<feature>/<key>``."""
+    title: str
+    module: str
+    """URL of an ES module exporting ``AdminPage()``, a Preact component."""
+
+
+@dataclass(frozen=True)
 class AdminContribution:
     """One feature's part of the admin area (see the module docs)."""
 
@@ -70,6 +82,7 @@ class AdminContribution:
     and edits this feature's data of one player (``player`` is a :class:`Viewer` as JSON)."""
     find_players: PlayerFinder | None = None
     """How the admin search finds this feature's players."""
+    tools: tuple[AdminTool, ...] = ()
 
 
 def viewer_of(request: Request) -> Viewer | None:

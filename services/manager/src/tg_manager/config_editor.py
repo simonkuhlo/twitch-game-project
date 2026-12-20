@@ -21,14 +21,15 @@ import hashlib
 import os
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
-from typing import Any, Union, cast, get_args, get_origin
+from typing import Any, Literal, Union, cast, get_args, get_origin
 
 import tomlkit
 from pydantic import BaseModel, JsonValue, SecretStr, ValidationError
+from pydantic_core import to_jsonable_python
 from tomlkit.exceptions import TOMLKitError
 
 from tg_runtime import ConfigError, ConfigStore
@@ -152,7 +153,7 @@ class ConfigEditor:
         validated = self._validate(section, document.unwrap())
         # Lists replace lower layers as a whole, and a table only shows up as a change when
         # its key is new, so both can be written without values that equal the defaults.
-        compact = validated.model_dump(mode="json", exclude_defaults=True)
+        compact = compact_dump(validated)
         for change_path, value in changes:
             if isinstance(value, list | dict):
                 apply_change(document, change_path, _lookup(compact, change_path, value))
@@ -166,7 +167,8 @@ class ConfigEditor:
             try:
                 check(copy)
             except ConfigError as error:
-                raise SaveRejectedError(str(error).replace(str(copy), str(path.parent))) from error
+                message = str(error).replace(str(copy), str(self._store.config_dir))
+                raise SaveRejectedError(message) from error
 
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_file = path.with_name(f"{path.name}.saving")
@@ -221,6 +223,27 @@ def diff(
         changes += [((*path, key), None) for key in old if key not in new]
         return changes
     return [] if old == new else [(path, new)]
+
+
+def compact_dump(value: object) -> JsonValue:
+    """Like ``model_dump(mode="json", exclude_defaults=True)``, but keeps fields typed as a
+    ``Literal``: they are tags telling the variants of a union apart (a weapon card's
+    ``kind = "weapon"``), and without them the written list can't be read back."""
+    if isinstance(value, BaseModel):
+        dumped: dict[str, JsonValue] = {}
+        for name, field in type(value).model_fields.items():
+            item = getattr(value, name)
+            tag = get_origin(field.annotation) is Literal
+            default = None if field.is_required() else field.get_default(call_default_factory=True)
+            if not tag and not field.is_required() and item == default:
+                continue
+            dumped[field.alias or name] = compact_dump(item)
+        return dumped
+    if isinstance(value, Mapping):
+        return {str(k): compact_dump(v) for k, v in cast(Mapping[object, object], value).items()}
+    if isinstance(value, list | tuple):
+        return [compact_dump(v) for v in cast(Sequence[object], value)]
+    return cast(JsonValue, to_jsonable_python(value))
 
 
 def apply_change(document: MutableMapping[str, Any], path: ConfigPath, value: JsonValue) -> None:

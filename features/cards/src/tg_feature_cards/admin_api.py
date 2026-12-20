@@ -13,20 +13,38 @@ The game host lets only admins reach these routes. Every route works on one play
 - ``DELETE /players/{id}/cards``               take every card and loadout away
 - ``DELETE /players/{id}/duels/{duel}``        forget one duel (both players' stats change)
 - ``DELETE /players/{id}/duels``               forget all their duels
+- ``GET    /catalog``                          characters and cards, for building loadouts
+- ``POST   /balance``                          simulate every pair of loadouts (see
+  :class:`BalanceRequest`); ``422`` if a loadout can't be built or it's too many duels
+- ``GET    /catalog/edit``                     the cards as saved in config, to edit them
+- ``PUT    /catalog/edit``                     ``{"cards": [...], "version": v}``: save the
+  card list to ``config/features/cards.toml`` through the manager (applies on restart)
+
+The catalog editor needs the manager (it owns the config files): without it, ``503``.
 """
 
+import asyncio
 import logging
 import random
 import sqlite3
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
-from tg_contracts import Viewer
+from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, SettingsProblem, Viewer
 from tg_feature_cards import store
-from tg_feature_cards.domain import Loadout, clean_loadout, loadout_problems, roll_pack
-from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
+from tg_feature_cards.domain import (
+    CARD_KINDS,
+    Loadout,
+    clean_loadout,
+    loadout_problems,
+    roll_pack,
+)
+from tg_feature_cards.domain.balance import BalanceReport, Contender, Matchup, balance
+from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
+from tg_runtime import CurrentAdmin, FeatureStorage, NoReplyError, log_fields
 
 if TYPE_CHECKING:  # feature.py imports this module
     from tg_feature_cards.feature import CardsSettings
@@ -67,22 +85,6 @@ class AdminPack(BaseModel):
     name: str
 
 
-class AdminDuel(BaseModel):
-    id: int
-    fought_at: str
-    character: str
-    opponent: str
-    opponent_character: str
-    result: Literal["win", "loss", "draw"]
-    duration: float
-
-
-class AdminStats(BaseModel):
-    wins: int
-    losses: int
-    draws: int
-
-
 class AdminPlayerData(BaseModel):
     player: Viewer
     cards: list[AdminCard]
@@ -90,8 +92,8 @@ class AdminPlayerData(BaseModel):
     characters: list[AdminCharacter]
     active_character: str
     packs: list[AdminPack]
-    stats: AdminStats
-    duels: list[AdminDuel]
+    stats: DuelStatsInfo
+    duels: list[DuelInfo]
     """The latest duels, at most ``duels_shown``."""
     duels_shown: int = DUELS_SHOWN
 
@@ -114,6 +116,128 @@ class PackOpened(BaseModel):
     data: AdminPlayerData
 
 
+class SettingsAccess(Protocol):
+    """Reading and saving the feature's own settings (the feature context does both)."""
+
+    async def read_settings(self) -> FeatureSettingsReported: ...
+
+    async def save_settings(
+        self, settings: Mapping[str, JsonValue], *, version: str
+    ) -> FeatureSettingsSaved: ...
+
+
+class RarityName(BaseModel):
+    name: str
+    color: str
+
+
+class CatalogEdit(BaseModel):
+    cards: list[JsonValue]
+    """As saved in config (with defaults), each a table like in ``[[settings.cards]]``."""
+    version: str
+    error: str | None
+    """Why the saved settings are invalid now, if they are."""
+    locked: bool
+    """The cards are set in a local file or environment variable; saving can't change them."""
+    rarities: dict[str, RarityName]
+    weapon_types: list[str]
+    action_types: list[str]
+    kind_names: dict[str, str]
+    owned: dict[str, int]
+    """Card id → copies all players own: removing or renaming such a card orphans them."""
+    restart_needed: bool
+    """The saved cards differ from the ones the running system uses (until a restart)."""
+
+
+class CatalogSave(BaseModel):
+    cards: list[JsonValue]
+    version: str
+
+
+class CatalogSaved(BaseModel):
+    outcome: Literal["saved", "unchanged", "invalid", "stale"]
+    message: str
+    problems: list[SettingsProblem]
+    version: str | None
+
+
+class CatalogCharacter(BaseModel):
+    id: str
+    name: str
+    slots: list[AdminSlot]
+
+
+class CatalogCard(BaseModel):
+    id: str
+    name: str
+    kind_name: str
+    rarity: str
+    color: str
+    size: int
+
+
+class CatalogSummary(BaseModel):
+    characters: list[CatalogCharacter]
+    cards: list[CatalogCard]
+    """Rarest first."""
+    default_runs: int
+    max_duels: int
+
+
+class ContenderRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    character: str
+    cards: list[str] = Field(max_length=50)
+
+
+class BalanceRequest(BaseModel):
+    contenders: list[ContenderRequest] = Field(min_length=2, max_length=20)
+    runs: int = Field(ge=1, le=100_000)
+    """Duels per pair."""
+    seed: int | None = None
+    """``None``: a random one (the answer tells which)."""
+
+
+class MatchupInfo(BaseModel):
+    wins: int
+    losses: int
+    draws: int
+    win_rate: float
+    """Wins / duels, 0 to 1."""
+    average_duration: float
+
+    @classmethod
+    def of(cls, matchup: Matchup) -> MatchupInfo:
+        rate = matchup.wins / matchup.runs if matchup.runs else 0.0
+        return cls(
+            wins=matchup.wins,
+            losses=matchup.losses,
+            draws=matchup.draws,
+            win_rate=rate,
+            average_duration=matchup.average_duration,
+        )
+
+
+class BalanceResult(BaseModel):
+    names: list[str]
+    runs: int
+    seed: int
+    matchups: list[list[MatchupInfo | None]]
+    """``matchups[i][j]``: contender ``i`` against ``j``; ``null`` on the diagonal."""
+    overall: list[MatchupInfo]
+    """Each contender against all others."""
+
+    @classmethod
+    def of(cls, report: BalanceReport) -> BalanceResult:
+        return cls(
+            names=list(report.names),
+            runs=report.runs,
+            seed=report.seed,
+            matchups=[[m and MatchupInfo.of(m) for m in row] for row in report.matchups],
+            overall=[MatchupInfo.of(report.overall(i)) for i in range(len(report.names))],
+        )
+
+
 def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) -> AdminPlayerData:
     owned = store.inventory_of(db, player.id)
     cards = [
@@ -133,7 +257,6 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
         for i, n in owned.items()
         if i not in settings.card_by_id
     ]
-    stats = store.duel_stats(db, player.id)
     return AdminPlayerData(
         player=player,
         cards=cards,
@@ -152,29 +275,9 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
         ],
         active_character=settings.character(store.active_character_id(db, player.id)).id,
         packs=[AdminPack(id=pack.id, name=pack.name) for pack in settings.packs],
-        stats=AdminStats(
-            wins=stats.wins if stats else 0,
-            losses=stats.losses if stats else 0,
-            draws=stats.draws if stats else 0,
-        ),
-        duels=[
-            AdminDuel(
-                id=d.id,
-                fought_at=d.fought_at,
-                character=_character_name(settings, d.character),
-                opponent=d.opponent,
-                opponent_character=_character_name(settings, d.opponent_character),
-                result=d.result,
-                duration=d.duration,
-            )
-            for d in store.duels_of(db, player.id, DUELS_SHOWN)
-        ],
+        stats=duel_stats_info(db, player.id),
+        duels=duel_infos(db, settings, player.id, DUELS_SHOWN),
     )
-
-
-def _character_name(settings: CardsSettings, character_id: str) -> str:
-    character = settings.character_by_id.get(character_id)
-    return character.name if character else character_id
 
 
 def _player(db: sqlite3.Connection, player_id: str) -> Viewer:
@@ -184,8 +287,130 @@ def _player(db: sqlite3.Connection, player_id: str) -> Viewer:
     return player
 
 
-def admin_router(settings: CardsSettings, storage: FeatureStorage, rng: random.Random) -> APIRouter:
+def admin_router(
+    settings: CardsSettings,
+    storage: FeatureStorage,
+    rng: random.Random,
+    access: SettingsAccess,
+) -> APIRouter:
     router = APIRouter()
+
+    async def read() -> FeatureSettingsReported:
+        try:
+            reported = await access.read_settings()
+        except NoReplyError:
+            raise HTTPException(
+                503, "Editing the catalog needs the manager (tgame run or tgame dev)."
+            ) from None
+        if reported.settings is None:
+            raise HTTPException(503, "The manager doesn't know this feature's settings.")
+        return reported
+
+    @router.get("/catalog/edit")
+    async def catalog_edit() -> CatalogEdit:  # pyright: ignore[reportUnusedFunction]
+        reported = await read()
+        saved = reported.settings or {}
+        cards = saved.get("cards")
+        owned = await storage.run(store.owned_totals)
+        return CatalogEdit(
+            cards=list(cards) if isinstance(cards, list) else [],
+            version=reported.version,
+            error=reported.error,
+            locked=any(path[:1] == ("cards",) for path in reported.locked),
+            rarities={
+                key: RarityName(name=r.name, color=r.color) for key, r in settings.rarities.items()
+            },
+            weapon_types=list(settings.weapon_types),
+            action_types=list(settings.action_types),
+            kind_names={kind: settings.texts.kinds.of(kind) for kind in CARD_KINDS},
+            owned=owned,
+            restart_needed=cards != [card.model_dump(mode="json") for card in settings.cards],
+        )
+
+    @router.put("/catalog/edit")
+    async def save_catalog(body: CatalogSave, admin: CurrentAdmin) -> CatalogSaved:  # pyright: ignore[reportUnusedFunction]
+        reported = await read()
+        if reported.version != body.version:
+            return CatalogSaved(
+                outcome="stale",
+                message="The settings changed meanwhile. Load them again.",
+                problems=[],
+                version=None,
+            )
+        edited = {**(reported.settings or {}), "cards": body.cards}
+        try:
+            saved = await access.save_settings(edited, version=body.version)
+        except NoReplyError:
+            raise HTTPException(503, "Editing the catalog needs the manager.") from None
+        if saved.outcome == "saved":
+            logger.info(
+                "Admin %s saved the card catalog (%d cards)",
+                admin.login,
+                len(body.cards),
+                extra=log_fields(admin=admin.login),
+            )
+        return CatalogSaved(
+            outcome=saved.outcome,
+            message=saved.message,
+            problems=list(saved.problems),
+            version=saved.version,
+        )
+
+    @router.get("/catalog")
+    async def catalog() -> CatalogSummary:  # pyright: ignore[reportUnusedFunction]
+        return CatalogSummary(
+            characters=[
+                CatalogCharacter(
+                    id=c.id,
+                    name=c.name,
+                    slots=[AdminSlot(id=g.id, name=g.name, amount=g.amount) for g in c.slots],
+                )
+                for c in settings.characters
+            ],
+            cards=[
+                CatalogCard(
+                    id=card.id,
+                    name=card.name,
+                    kind_name=settings.texts.kinds.of(card.kind),
+                    rarity=settings.rarities[card.rarity].name,
+                    color=settings.rarities[card.rarity].color,
+                    size=card.size,
+                )
+                for card in settings.by_rarity(settings.cards)
+            ],
+            default_runs=settings.balancing.default_runs,
+            max_duels=settings.balancing.max_duels,
+        )
+
+    @router.post("/balance")
+    async def run_balance(body: BalanceRequest, admin: CurrentAdmin) -> BalanceResult:  # pyright: ignore[reportUnusedFunction]
+        size = len(body.contenders)
+        duels = size * (size - 1) // 2 * body.runs
+        if duels > settings.balancing.max_duels:
+            raise HTTPException(
+                422,
+                [
+                    f"That's {duels} duels; at most {settings.balancing.max_duels} "
+                    "(balancing.max_duels). Use fewer runs or loadouts."
+                ],
+            )
+        seed = body.seed if body.seed is not None else rng.randrange(1_000_000)
+        contenders = [Contender(c.name, c.character, tuple(c.cards)) for c in body.contenders]
+        try:
+            # A thread, so the event loop (overlay cues, chat) keeps running meanwhile.
+            report = await asyncio.to_thread(
+                balance, settings, settings.combat, contenders, runs=body.runs, seed=seed
+            )
+        except ValueError as error:
+            raise HTTPException(422, [str(error)]) from None
+        logger.info(
+            "Admin %s simulated %d duels between %d loadouts",
+            admin.login,
+            duels,
+            size,
+            extra=log_fields(admin=admin.login, duels=duels),
+        )
+        return BalanceResult.of(report)
 
     @router.get("/players/{player_id}")
     async def player(player_id: str) -> AdminPlayerData:  # pyright: ignore[reportUnusedFunction]

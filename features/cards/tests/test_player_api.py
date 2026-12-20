@@ -127,3 +127,33 @@ async def test_a_loadout_breaking_the_rules_is_refused_with_reasons(
 async def test_unknown_character_loadout_is_404(client: httpx2.AsyncClient):
     response = await client.put("/api/loadout/nobody", json={"slots": {}})
     assert response.status_code == 404
+
+
+async def test_player_data_has_duel_stats_and_latest_duels(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    assert (await client.get("/api/player")).json()["duels"] == {
+        "stats": {"wins": 0, "losses": 0, "draws": 0},
+        "history": [],
+    }
+    bob = Viewer(id="2", login="bob", display_name="Bob")
+    await storage.run(lambda db: store.upsert_player(db, bob))
+    for day, winner in [(1, ALICE.id), (2, None), (3, bob.id)]:
+        record = store.DuelRecord(
+            fought_at=f"2026-12-0{day}T10:00:00+00:00",
+            seed=1,
+            player_a=bob.id,
+            player_b=ALICE.id,
+            character_a="sharpshooter",
+            character_b="gunslinger",
+            winner=winner,
+            duration=20.0,
+        )
+        await storage.run(lambda db, r=record: store.record_duel(db, r))
+
+    duels = (await client.get("/api/player")).json()["duels"]
+    assert duels["stats"] == {"wins": 1, "losses": 1, "draws": 1}
+    assert [d["result"] for d in duels["history"]] == ["loss", "draw", "win"]
+    latest = duels["history"][0]
+    assert (latest["opponent"], latest["character"]) == ("Bob", "Gunslinger")
+    assert len(duels["history"]) <= settings.duels.page_history

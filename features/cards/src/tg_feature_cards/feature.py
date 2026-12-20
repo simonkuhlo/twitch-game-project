@@ -50,6 +50,15 @@ class DefaultImages(StrictModel):
                 return self.burn_trait
 
 
+class BalancingSettings(StrictModel):
+    """The admin area's *Balancing* page."""
+
+    default_runs: int = Field(default=200, ge=1)
+    """Duels per pair the page suggests."""
+    max_duels: int = Field(default=50_000, ge=1)
+    """Most duels one run of the page may simulate (pairs times runs); about 4000 per second."""
+
+
 class CardsSettings(Catalog):
     auto_equip: bool = True
     """Put newly pulled cards into free matching slots of the player's active character."""
@@ -62,6 +71,11 @@ class CardsSettings(Catalog):
     """Name of this feature's part of the player page, in its navigation."""
     admin_title: str = Field(default="Cards", min_length=1)
     """Heading of this feature's panel on a player in the admin area."""
+    balancing_title: str = Field(default="Balancing", min_length=1)
+    """Name of the admin area's balancing page."""
+    catalog_title: str = Field(default="Card catalog", min_length=1)
+    """Name of the admin area's card catalog editor."""
+    balancing: BalancingSettings = BalancingSettings()
 
     def image_of(self, card: Card) -> str:
         return card.image or self.images.of(card.kind)
@@ -122,9 +136,10 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
 
     ctx.admin(
         title=settings.admin_title,
-        router=admin_router(settings, storage, rng),
+        router=admin_router(settings, storage, rng, ctx),
         panel="admin.js",
         find_players=find_players,
+        tools={settings.catalog_title: "catalog.js", settings.balancing_title: "balance.js"},
     )
 
     async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:

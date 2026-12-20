@@ -1,4 +1,5 @@
-// The cards feature's player page: choose a character, equip cards, see the collection.
+// The cards feature's player page: choose a character, equip cards, see the collection
+// and the viewer's duels.
 //
 // Uses the shared helpers of the player page (served by the game host at /static/) and this
 // feature's API at /f/cards/api/. The server checks every rule again when saving; the checks
@@ -88,7 +89,37 @@ function Cards({ data, setData }) {
       </div>
     </section>
     <${Collection} data=${data} cards=${cards} rarities=${rarities} free=${free}
-      groups=${character.slots} fits=${fits} onEquip=${equip} />`;
+      groups=${character.slots} fits=${fits} onEquip=${equip} />
+    <${Duels} duels=${data.duels} />`;
+}
+
+function Duels({ duels }) {
+  const { wins, losses, draws } = duels.stats;
+  const fought = wins + losses + draws;
+  const results = { win: "Won", loss: "Lost", draw: "Draw" };
+  return html`
+    <section class="card">
+      <h2>Duels</h2>
+      ${fought === 0 ? html`<p class="muted">No duels yet. Challenge someone in chat with !duel.</p>` : html`
+        <div class="duel-stats">
+          <div><b>${wins}</b><span class="muted small">won</span></div>
+          <div><b>${losses}</b><span class="muted small">lost</span></div>
+          <div><b>${draws}</b><span class="muted small">drawn</span></div>
+          <div><b>${Math.round((wins / fought) * 100)}%</b><span class="muted small">win rate</span></div>
+        </div>
+        ${duels.history.length > 0 && html`
+          <table class="duels">
+            <tbody>
+              ${duels.history.map((d) => html`
+                <tr key=${d.id}>
+                  <td class=${`result ${d.result}`}>${results[d.result]}</td>
+                  <td>vs <b>${d.opponent}</b></td>
+                  <td class="muted small">${d.character} vs ${d.opponent_character} · ${Math.round(d.duration)}s</td>
+                  <td class="muted small">${new Date(d.fought_at).toLocaleString()}</td>
+                </tr>`)}
+            </tbody>
+          </table>`}`}
+    </section>`;
 }
 
 function Characters({ data, onChoose, locked }) {

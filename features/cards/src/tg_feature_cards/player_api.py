@@ -3,14 +3,15 @@
 Every route works on the logged-in viewer (``CurrentViewer``); a viewer who never opened a
 pack simply has an empty inventory.
 
-- ``GET  /player``                 everything the page shows (see :class:`PlayerData`)
+- ``GET  /player``                 everything the page shows (see :class:`PlayerData`),
+  including duel stats and the latest duels
 - ``PUT  /character``              ``{"character": id}``: the active character
 - ``PUT  /loadout/{character}``    ``{"slots": {group: [card ids]}}``: a whole loadout;
   ``422`` with ``{"detail": [problem, ...]}`` if it breaks a rule
 """
 
 import sqlite3
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -77,6 +78,33 @@ class CharacterInfo(BaseModel):
     slots: list[SlotInfo]
 
 
+class DuelInfo(BaseModel):
+    """A duel from one player's point of view."""
+
+    id: int
+    fought_at: str
+    """ISO 8601, UTC."""
+    character: str
+    """Name of the player's character."""
+    opponent: str
+    opponent_character: str
+    result: Literal["win", "loss", "draw"]
+    duration: float
+    """Seconds of combat time."""
+
+
+class DuelStatsInfo(BaseModel):
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
+
+
+class PlayerDuels(BaseModel):
+    stats: DuelStatsInfo
+    history: list[DuelInfo]
+    """The latest duels (``duels.page_history``), latest first."""
+
+
 class PlayerData(BaseModel):
     rarities: list[RarityInfo]
     """From most common to rarest."""
@@ -88,6 +116,7 @@ class PlayerData(BaseModel):
     active_character: str
     loadouts: dict[str, Loadout]
     """Character id → its loadout (slot group id → card ids), as the rules allow it today."""
+    duels: PlayerDuels
 
 
 class CharacterChoice(BaseModel):
@@ -113,6 +142,36 @@ def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
         image=f"/f/cards/assets/{settings.image_of(card)}",
         weapon=weapon,
     )
+
+
+def duel_stats_info(db: sqlite3.Connection, player_id: str) -> DuelStatsInfo:
+    stats = store.duel_stats(db, player_id)
+    if stats is None:
+        return DuelStatsInfo()
+    return DuelStatsInfo(wins=stats.wins, losses=stats.losses, draws=stats.draws)
+
+
+def duel_infos(
+    db: sqlite3.Connection, settings: CardsSettings, player_id: str, limit: int
+) -> list[DuelInfo]:
+    """The player's latest duels, with character names (ids of characters no longer there)."""
+
+    def name(character_id: str) -> str:
+        character = settings.character_by_id.get(character_id)
+        return character.name if character else character_id
+
+    return [
+        DuelInfo(
+            id=d.id,
+            fought_at=d.fought_at,
+            character=name(d.character),
+            opponent=d.opponent,
+            opponent_character=name(d.opponent_character),
+            result=d.result,
+            duration=d.duration,
+        )
+        for d in (store.duels_of(db, player_id, limit) if limit > 0 else [])
+    ]
 
 
 def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer) -> PlayerData:
@@ -147,6 +206,10 @@ def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer)
             )
             for character in settings.characters
         },
+        duels=PlayerDuels(
+            stats=duel_stats_info(db, viewer.id),
+            history=duel_infos(db, settings, viewer.id, settings.duels.page_history),
+        ),
     )
 
 

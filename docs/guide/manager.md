@@ -82,7 +82,9 @@ The open section is part of the address (`/settings#obs`), so a reload or a book
 
 ### Things to know
 
-- **Lists are saved as a whole.** Changing one card of the cards feature's card list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items.
+- **Long lists** (more than five entries, like the cards feature's cards) get a toolbar: a **filter** that matches any value inside an entry (a name, an id, `pistol`…), the number of entries, and **Expand all** / **Collapse all**. Each entry is collapsed under its name, which follows your typing, and has ↑ ↓ (move), **Duplicate** (a copy right below) and **Remove**.
+- **Lists are saved as a whole.** Changing one card of the cards feature's card list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items, except the fields that tell kinds apart (a card's `kind`).
+- **Features can save their own settings** the same way, e.g. the cards feature's [catalog editor](player-page.md#admin-area) in the player page's admin area. Those saves show up like yours: the *restart to apply* banner and a log line.
 - **Clearing an optional value** (unticking *set*) removes the key from the file, so the default applies again. TOML has no "empty" value.
 - **Removing an entry that comes from the defaults** (e.g. a rarity the cards feature ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
 - If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident. To see the file's new values without any changes of yours, click the section in the list again.

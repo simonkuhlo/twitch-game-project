@@ -92,6 +92,9 @@ class DuelSettings(StrictModel):
     max_waiting: int = Field(default=3, ge=0)
     """Replays that may wait while one plays. Accepting more is refused ("arena full")."""
     leaderboard_size: int = Field(default=5, ge=1, le=20)
+    """Players listed by ``!leaderboard``."""
+    page_history: int = Field(default=10, ge=0, le=100)
+    """Latest duels a viewer sees on their cards page. 0: only the stats."""
     replay: ReplaySettings = ReplaySettings()
     texts: DuelTexts = DuelTexts()
 

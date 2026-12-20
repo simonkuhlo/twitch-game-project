@@ -14,6 +14,7 @@ For now the page is meant for **this computer and your home network** only (deci
    - **Character**: the configured characters with their stats and slots; *Play as …* makes one the active character.
    - **Loadout**: the active character's slot groups and the cards in them. *Remove* takes a card out; the collection's *Equip to…* puts one in. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
    - **Collection**: every card the viewer owns, rarest first, with how many copies are still free.
+   - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
 
@@ -37,6 +38,11 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Take all cards**: removes every card and loadout and resets the character. Duels stay.
 
 Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).
+
+**Tool pages:** features can add pages that aren't about one player; they show as tabs next to *Players* (`/admin?tool=<feature>/<key>`). The cards feature has two:
+
+- **Card catalog**: edit the cards (search, duplicate, delete, weapon stats, rarity, images). *Save* writes `config/features/cards.toml` through the manager, checked like the manager's settings page; the game uses it after a **system restart** in the manager. Needs `tgame run` or `tgame dev` (the manager), else the page says so. See the [cards README](../../features/cards/README.md#card-catalog-editor).
+- **Balancing**: build loadouts (or copy a player's), simulate many duels between every pair, read the win rates. See the [cards README](../../features/cards/README.md#balancing).
 
 ## Logging in
 

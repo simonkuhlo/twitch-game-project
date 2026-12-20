@@ -217,20 +217,32 @@ const SchemaForm = (() => {
     };
   }
 
+  // Lists. Lists of objects show each item collapsed under its name (updated while typing),
+  // with a toolbar once they get long: a filter (matches any value in the item), expand or
+  // collapse all, and per item move, duplicate and remove.
   function list(schema, value, path, ctx, disabled) {
     const itemSchema = deref(schema.items || {}, ctx);
     const complex = itemSchema.type === "object" || variantsOf(itemSchema, ctx).length > 1;
     const items = [];
     const box = h("div", { class: complex ? "nested" : "" });
+    const count = h("span", { class: "muted" });
+    const filter = h("input", { type: "search", class: "filter", placeholder: "Filter…" });
+    let query = "";
+    const matches = (item) => !query || JSON.stringify(item.inner.get()).toLowerCase().includes(query);
     const render = () => {
       items.forEach((item, i) => {
         // Paths follow positions, so errors land on the right item after reordering.
         ctx.fields.set(pathKey([...path, i]), item.el);
         box.insertBefore(item.el, adder);
+        item.relabel?.(i);
+        item.el.hidden = !matches(item);
       });
+      const visible = items.filter((item) => !item.el.hidden).length;
+      count.textContent = query ? `${visible} of ${items.length} shown` : `${items.length} items`;
+      toolbar.hidden = !complex || items.length < 6;
     };
-    const add = (itemValue) => {
-      const inner = control(itemSchema, itemValue, [...path, items.length], ctx);
+    const make = (itemValue, index) => {
+      const inner = control(itemSchema, itemValue, [...path, index], ctx);
       const item = { inner };
       const move = (step) => () => {
         const i = items.indexOf(item);
@@ -239,32 +251,54 @@ const SchemaForm = (() => {
         [items[i], items[j]] = [items[j], items[i]];
         render();
       };
-      const buttons = [
+      const remove = h("button", { class: "small", disabled, onclick: () => {
+        items.splice(items.indexOf(item), 1);
+        item.el.remove();
+        render();
+      } }, "Remove");
+      const moves = [
         h("button", { class: "small", disabled, title: "Move up", onclick: move(-1) }, "↑"),
         h("button", { class: "small", disabled, title: "Move down", onclick: move(1) }, "↓"),
-        h("button", { class: "small", disabled, onclick: () => {
-          items.splice(items.indexOf(item), 1);
-          item.el.remove();
-          render();
-        } }, "Remove"),
       ];
       if (complex) {
-        const label = h("span", { class: "grow mono" }, itemLabel(itemValue, items.length));
+        const label = h("span", { class: "grow mono" });
+        item.relabel = (i) => { label.textContent = itemLabel(item.inner.get(), i); };
+        const copy = h("button", { class: "small", disabled, title: "Add a copy below", onclick: (e) => {
+          e.preventDefault();
+          const i = items.indexOf(item);
+          const twin = make(structuredClone(item.inner.get()), i + 1);
+          items.splice(i + 1, 0, twin);
+          render();
+          twin.el.open = true;
+        } }, "Duplicate");
+        const body = h("div", { class: "body" }, inner.el);
+        const relabel = () => item.relabel(items.indexOf(item));
+        body.addEventListener("input", relabel);
+        body.addEventListener("change", relabel);
         item.el = h("details", { class: "item", open: (value || []).length <= 3 },
-          h("summary", {}, label, ...buttons), h("div", { class: "body" }, inner.el));
+          h("summary", {}, label, ...moves, copy, remove), body);
       } else {
-        item.el = h("div", { class: "row" }, h("div", { class: "grow" }, inner.el), ...buttons);
+        item.el = h("div", { class: "row" }, h("div", { class: "grow" }, inner.el), ...moves, remove);
       }
-      items.push(item);
+      return item;
     };
+    const openAll = (open) => () => items.forEach((item) => { if (!item.el.hidden) item.el.open = open; });
+    const toolbar = h("div", { class: "list-toolbar" },
+      filter, count,
+      h("button", { class: "small", onclick: openAll(true) }, "Expand all"),
+      h("button", { class: "small", onclick: openAll(false) }, "Collapse all"));
+    filter.addEventListener("input", () => { query = filter.value.trim().toLowerCase(); render(); });
     const adder = h("div", { class: "adder" },
       h("button", { class: "small", disabled, onclick: () => {
-        add(blank(itemSchema, ctx));
+        query = "";
+        filter.value = "";
+        items.push(make(blank(itemSchema, ctx), items.length));
         render();
         items.at(-1).el.setAttribute?.("open", "");
       } }, "Add"));
+    if (complex) box.append(toolbar);
     box.append(adder);
-    for (const itemValue of value || []) add(itemValue);
+    for (const itemValue of value || []) items.push(make(itemValue, items.length));
     render();
     return { el: box, get: () => items.map((item) => item.inner.get()) };
   }

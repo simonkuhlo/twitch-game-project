@@ -9,17 +9,23 @@ from typing import Any
 import httpx2
 import pytest
 import websockets
+from pydantic import JsonValue
 from websockets.exceptions import InvalidStatus
 
 from tg_contracts import (
     ConnectionStateChanged,
     Event,
+    FeatureSettingsReported,
+    FeatureSettingsRequested,
+    FeatureSettingsSaved,
     OperatorPromptCleared,
     OperatorPromptRaised,
+    SaveFeatureSettings,
     SceneChanged,
 )
 from tg_manager.manager import Manager, ManagerSettings, Update
 from tg_manager.web import WebServer
+from tg_runtime import request
 
 
 def write_config(path: Path) -> Path:
@@ -285,15 +291,17 @@ async def test_websocket_sends_history_state_and_live_messages(server: str, mana
     await manager.start_system()
     async with websockets.connect(f"ws://{server}/ws") as socket:
         history = await receive(socket, "history")
-        assert any(e.get("name") == "ScenarioChanged" for e in history["entries"])
+        seen = {e.get("name") for e in history["entries"]}
         assert (await receive(socket, "state"))["system"]["built"] is True
 
         assert manager.system is not None
         await manager.system.bus.publish(Demo(note="hi"))
         message = await receive(socket, "message")
         while message["name"] != "Demo":  # startup messages may still arrive live
+            seen.add(message["name"])
             message = await receive(socket, "message")
         assert message["data"] == {"note": "hi"}
+        assert "ScenarioChanged" in seen, "startup messages come as history or live"
 
 
 async def test_websocket_from_another_site_is_refused(server: str):
@@ -304,3 +312,58 @@ async def test_websocket_from_another_site_is_refused(server: str):
 
 class Demo(Event):
     note: str
+
+
+async def ask[R: Event](manager: Manager, message: Any, reply_type: type[R]) -> R:
+    assert manager.system is not None
+    return await request(manager.system.bus, message, reply_type, reply_within=1)
+
+
+async def test_features_read_and_save_their_settings_over_the_bus(manager: Manager, config: Path):
+    manager.build()
+    reported = await ask(
+        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
+    )
+    assert reported.settings is not None
+    assert reported.error is None
+    cards = reported.settings["cards"]
+    assert isinstance(cards, list)
+    first = cards[0]
+    assert isinstance(first, dict)
+
+    renamed: list[JsonValue] = [{**first, "name": "Renamed"}, *cards[1:]]
+    save = SaveFeatureSettings(
+        feature="cards", settings={**reported.settings, "cards": renamed}, version=reported.version
+    )
+    saved = await ask(manager, save, FeatureSettingsSaved)
+    assert saved.outcome == "saved", (saved.message, saved.problems)
+    assert saved.version != reported.version
+    assert 'name = "Renamed"' in (config / "features" / "cards.toml").read_text(encoding="utf-8")
+    assert manager.snapshot()["system"]["config_changed"] is True
+
+    again = await ask(manager, save, FeatureSettingsSaved)
+    assert again.outcome == "stale", "the version from before the save is outdated"
+
+
+async def test_invalid_feature_settings_are_refused_with_paths(manager: Manager, config: Path):
+    manager.build()
+    reported = await ask(
+        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
+    )
+    assert reported.settings is not None
+    cards = reported.settings["cards"]
+    assert isinstance(cards, list)
+    first = cards[0]
+    assert isinstance(first, dict)
+    broken: list[JsonValue] = [{**first, "rarity": "mythic"}, *cards[1:]]
+    save = SaveFeatureSettings(
+        feature="cards", settings={**reported.settings, "cards": broken}, version=reported.version
+    )
+    saved = await ask(manager, save, FeatureSettingsSaved)
+    assert saved.outcome == "invalid"
+    assert saved.problems or saved.message
+    assert all(p.path[:1] != ("settings",) for p in saved.problems)
+    assert not (config / "features" / "cards.toml").exists()
+
+    unknown = await ask(manager, FeatureSettingsRequested(feature="nope"), FeatureSettingsReported)
+    assert unknown.settings is None

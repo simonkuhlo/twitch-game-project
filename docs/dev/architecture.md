@@ -65,6 +65,10 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `ScenarioChanged` | Event | game host | Twitch gateway | The active `scenario` (or `None`), its available `actions`, and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
 | `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
 | `BroadcasterIdentified` | Event | Twitch gateway (after login, and on request) | game host | The account the system acts for is `broadcaster` (a `Viewer`). The player page treats it as an admin and remembers it |
+| `FeatureSettingsRequested` | Event | features (`ctx.read_settings`) | manager | "Tell me feature `feature`'s settings as saved"; answered with `FeatureSettingsReported` |
+| `FeatureSettingsReported` | Event | manager | the requesting feature | `request_id` (the request's `message_id`), `settings` (the effective `[settings]` table; `None` for an unknown feature), `version`, `error`, `locked` paths |
+| `SaveFeatureSettings` | Command | features (`ctx.save_settings`) | manager | Write feature `feature`'s whole `settings` table against `version`, with the settings page's checks |
+| `FeatureSettingsSaved` | Event | manager | the requesting feature | `request_id`, `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (paths inside `settings`), the new `version` |
 | `BroadcasterRequested` | Event | game host (on start, if the player page is on) | Twitch gateway | "Tell me the broadcaster"; answered with `BroadcasterIdentified` once signed in |
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `cards.pack_opened`) with `data`, for `duration_ms` if given (else the cue's configured duration) |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
@@ -75,6 +79,8 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `ConnectionStateChanged` | Event | `ConnectionMonitor` in the OBS and Twitch gateways | manager | `service`'s connection to `target` (e.g. `OBS at ws://127.0.0.1:4455`) is now `connected` or `disconnected` (with `detail` and `retry_in_seconds`). Published on every change and every failed attempt. Informational: services reconnect by themselves |
 
 The manager additionally observes *every* message by subscribing to the `Message` base class, for its event log.
+
+**Request and reply.** The bus has no return values, so a question is a message and its answer another message whose `request_id` is the question's `message_id`. `tg_runtime.request(bus, message, ReplyType)` does both: it subscribes to the reply type, publishes, and returns the matching reply, or raises `NoReplyError` if none arrives. Because `InMemoryBus.publish` awaits every handler, a handler that answers at once has answered before `publish` returns; `reply_within` only covers answers that come later. Used for feature settings (above); `CurrentSceneRequested` and `BroadcasterRequested` are the older, fire-and-forget form (the answer is a normal event everyone may use).
 
 The `...Requested` events exist because services start one after another: whoever starts later asks for the current state instead of relying on having seen the last change. This way the start order doesn't matter.
 

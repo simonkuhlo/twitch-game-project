@@ -11,9 +11,11 @@
 .admin .who h2 { margin-bottom: 2px; }
 .admin code { font: 13px ui-monospace, monospace; color: var(--text); }
 
-/* Building blocks for feature panels. */
-.admin table { width: 100%; border-collapse: collapse; }
-.admin th, .admin td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+
+/* Building blocks for feature panels and tool pages. */
+.admin table, .admin-tool table { width: 100%; border-collapse: collapse; }
+.admin th, .admin td, .admin-tool th, .admin-tool td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .admin th { color: var(--muted); font-weight: 600; }
 .admin td.num, .admin th.num { text-align: right; }
 .admin input.count { width: 70px; text-align: right; }
@@ -21,3 +23,12 @@
 .admin h3 { margin: 18px 0 8px; font-size: 16px; }
 .admin button.danger { background: #b23a4a; }
 .admin .notice { color: var(--gold); }
+.admin-tool th { color: var(--muted); font-weight: 600; }
+.admin-tool .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.admin-tool h3 { margin: 18px 0 8px; font-size: 16px; }
+.admin-tool button.danger { background: #b23a4a; }
+.admin-tool .notice { color: var(--gold); }
+.admin-tool textarea {
+  font: 13px ui-monospace, monospace; color: var(--text); background: var(--panel-2);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
+}

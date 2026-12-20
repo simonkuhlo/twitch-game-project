@@ -5,6 +5,7 @@ e.g. the action key ``cards.open_pack`` or the cue key ``cards.pack_opened``.
 """
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -75,6 +76,61 @@ class BroadcasterIdentified(Event):
 
 class BroadcasterRequested(Event):
     """Someone needs the broadcaster; a signed-in gateway answers with BroadcasterIdentified."""
+
+
+# --- Feature settings ------------------------------------------------------
+
+type SettingsPath = tuple[str | int, ...]
+"""A location inside a feature's ``settings`` table, e.g. ``("cards", 3, "damage")``."""
+
+
+class SettingsProblem(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: SettingsPath
+    message: str
+
+
+class FeatureSettingsRequested(Event):
+    """A feature wants its editable settings (as saved, not as running); whoever owns the
+    configuration (the manager) answers with :class:`FeatureSettingsReported`."""
+
+    feature: str
+
+
+class FeatureSettingsReported(Event):
+    request_id: UUID
+    """``message_id`` of the request."""
+    feature: str
+    settings: dict[str, JsonValue] | None
+    """The effective ``[settings]`` table (all layers); ``None`` if there is no such feature."""
+    version: str
+    """Pass back when saving; a save against an older version is refused."""
+    error: str | None = None
+    """Why the saved settings are invalid right now, if they are."""
+    locked: tuple[SettingsPath, ...] = ()
+    """Paths set in a local file or environment variable: saving can't change them."""
+
+
+class SaveFeatureSettings(Command):
+    """Write a feature's whole ``settings`` table to its config file; answered with
+    :class:`FeatureSettingsSaved`. Takes effect when the system is restarted."""
+
+    feature: str
+    settings: dict[str, JsonValue]
+    version: str
+
+
+class FeatureSettingsSaved(Event):
+    request_id: UUID
+    """``message_id`` of the :class:`SaveFeatureSettings`."""
+    feature: str
+    outcome: Literal["saved", "unchanged", "invalid", "stale"]
+    """``stale``: the file changed since the settings were read; read them again."""
+    message: str = ""
+    problems: tuple[SettingsProblem, ...] = ()
+    version: str | None = None
+    """The new version (after ``saved`` or ``unchanged``)."""
 
 
 # --- Scenes and scenarios ----------------------------------------------

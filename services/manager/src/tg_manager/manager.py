@@ -3,6 +3,10 @@
 The manager outlives the :class:`System` it runs. Starting the whole system builds a new
 one from the configuration files (a new bus, new services), so saved settings take effect
 on the next system start or restart. Starting a single service reuses the current build.
+
+It also answers features that edit their own settings over the bus
+(``FeatureSettingsRequested`` / ``SaveFeatureSettings``), with the same editor and checks as
+the settings page.
 """
 
 import asyncio
@@ -19,13 +23,25 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from tg_contracts import (
     Command,
     ConnectionStateChanged,
+    FeatureSettingsReported,
+    FeatureSettingsRequested,
+    FeatureSettingsSaved,
     Message,
     OperatorPromptCleared,
     OperatorPromptRaised,
+    SaveFeatureSettings,
     ScenarioChanged,
     ServiceStateChanged,
+    SettingsPath,
+    SettingsProblem,
 )
-from tg_manager.config_editor import ConfigEditor, ConfigSection
+from tg_manager.config_editor import (
+    ConfigEditor,
+    ConfigPath,
+    ConfigSection,
+    SaveRejectedError,
+    StaleVersionError,
+)
 from tg_manager.system import System, build_system, config_sections
 from tg_runtime import (
     ConfigError,
@@ -265,6 +281,8 @@ class Manager:
             (ScenarioChanged, self._on_scenario),
             (OperatorPromptRaised, self._on_prompt_raised),
             (OperatorPromptCleared, self._on_prompt_cleared),
+            (FeatureSettingsRequested, self._on_settings_requested),
+            (SaveFeatureSettings, self._on_save_settings),
         ]
 
     async def _on_message(self, message: Message) -> None:
@@ -299,6 +317,92 @@ class Manager:
     async def _on_prompt_cleared(self, event: OperatorPromptCleared) -> None:
         if self._prompts.pop(event.key, None) is not None:
             self._publish_state()
+
+    # --- features editing their own settings ------------------------------------
+
+    async def _on_settings_requested(self, event: FeatureSettingsRequested) -> None:
+        section = self.sections.get(f"features/{event.feature}")
+        reply = FeatureSettingsReported(
+            request_id=event.message_id, feature=event.feature, settings=None, version=""
+        )
+        if section is not None:
+            view = self.editor.view(section)
+            value = view.value if isinstance(view.value, dict) else {}
+            settings = value.get("settings")
+            reply = reply.model_copy(
+                update={
+                    "settings": settings if isinstance(settings, dict) else {},
+                    "version": view.version,
+                    "error": view.error,
+                    "locked": tuple(
+                        p for o in view.overrides if (p := _inside_settings(o.path)) is not None
+                    ),
+                }
+            )
+        await self._require_system().bus.publish(reply)
+
+    async def _on_save_settings(self, command: SaveFeatureSettings) -> None:
+        bus = self._require_system().bus
+        key = f"features/{command.feature}"
+
+        def answer(
+            outcome: Literal["saved", "unchanged", "invalid", "stale"],
+            message: str = "",
+            *,
+            problems: tuple[SettingsProblem, ...] = (),
+            version: str | None = None,
+        ) -> FeatureSettingsSaved:
+            return FeatureSettingsSaved(
+                request_id=command.message_id,
+                feature=command.feature,
+                outcome=outcome,
+                message=message,
+                problems=problems,
+                version=version,
+            )
+
+        section = self.sections.get(key)
+        if section is None:
+            await bus.publish(answer("invalid", f"There is no feature {command.feature!r}"))
+            return
+        view = self.editor.view(section)
+        edited = {**(view.value if isinstance(view.value, dict) else {})}
+        edited["settings"] = command.settings
+        try:
+            # In a thread: the save builds a whole system from a copy of the config to check it.
+            changed = await asyncio.to_thread(
+                self.editor.save,
+                section,
+                edited,
+                version=command.version,
+                check=self.check_config,
+            )
+        except StaleVersionError as error:
+            await bus.publish(answer("stale", f"{error}. Load the settings again."))
+            return
+        except SaveRejectedError as error:
+            problems = tuple(
+                SettingsProblem(path=_settings_path(path), message=text)
+                for path, text in error.errors
+            )
+            await bus.publish(answer("invalid", str(error), problems=problems))
+            return
+        version = self.editor.view(section).version
+        if changed:
+            logger.info("Feature %s saved its settings to %s", command.feature, key)
+            self.config_saved()
+        await bus.publish(answer("saved" if changed else "unchanged", version=version))
+
+
+def _settings_path(path: ConfigPath) -> SettingsPath:
+    """Where a problem is, relative to the ``settings`` table if it is inside it."""
+    inside = _inside_settings(path)
+    return path if inside is None else inside
+
+
+def _inside_settings(path: ConfigPath) -> SettingsPath | None:
+    """A path below a feature config's ``settings`` table, without that first part."""
+    return tuple(path[1:]) if path[:1] == ("settings",) else None
 
 
 class NoSystemError(RuntimeError):
