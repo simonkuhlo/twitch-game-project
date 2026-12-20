@@ -1,7 +1,8 @@
 """Characters and loadouts.
 
-A character is an archetype from config: base stats and slot groups. Every player has one
-active character and, per character, a loadout: which owned cards sit in which slot group.
+A character is a card (see :class:`~tg_feature_cards.domain.cards.Character`): base stats
+and slot groups. Every player has one active character, which they own (or the default
+character), and per character a loadout: which owned cards sit in which slot group.
 
 A slot group has a capacity (``amount``); every equipped card takes up its ``size`` of it.
 Each equipped card uses one owned copy, so equipping a card twice needs two copies.
@@ -10,47 +11,10 @@ Each equipped card uses one owned copy, so equipping a card twice needs two copi
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from pydantic import Field
-
-from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
-from tg_feature_cards.domain.cards import Card, CardKind
+from tg_feature_cards.domain.cards import Card, Character, is_equipable
 
 type Loadout = dict[str, list[str]]
 """Slot group id → equipped card ids, in slot order (the order matters in combat)."""
-
-
-class BaseStats(StrictModel):
-    max_health: float = Field(gt=0)
-    accuracy: float = Field(ge=0, le=100)
-    """In percent. Part of every weapon's hit chance."""
-    crit_chance: float = Field(ge=0, le=100)
-    """In percent. Chance that a hit is critical."""
-    action_rate: float = Field(gt=0)
-    """Seconds the character waits before picking and doing its next action."""
-
-
-class SlotGroup(StrictModel):
-    id: str = Field(pattern=ID_PATTERN)
-    """Stable key stored in loadouts."""
-    name: str = Field(min_length=1)
-    amount: int = Field(ge=1)
-    """Capacity: the sizes of the equipped cards add up to at most this."""
-    kinds: tuple[CardKind, ...] = ()
-    """Card kinds allowed here. Empty: any kind."""
-
-    def accepts(self, card: Card) -> bool:
-        return not self.kinds or card.kind in self.kinds
-
-
-class Character(StrictModel):
-    id: str = Field(pattern=ID_PATTERN)
-    name: str = Field(min_length=1)
-    stats: BaseStats
-    slots: tuple[SlotGroup, ...] = Field(min_length=1)
-    """Slot groups in order. Auto-equip fills the first group that fits."""
-    image: str | None = None
-    """Image for the duel replay, relative to the feature's assets folder. Default:
-    ``images.character``."""
 
 
 def clean_loadout(
@@ -68,7 +32,9 @@ def clean_loadout(
         kept: list[str] = []
         for card_id in loadout.get(group.id, ()):
             card = cards.get(card_id)
-            if card is None or not group.accepts(card) or used + card.size > group.amount:
+            if card is None or not is_equipable(card) or not group.accepts(card):
+                continue
+            if used + card.size > group.amount:
                 continue
             kept.append(card_id)
             used += card.size
@@ -92,11 +58,11 @@ def auto_equip(
     equipped = Counter(card_id for ids in loadout.values() for card_id in ids)
     added: list[tuple[str, str]] = []
     for card in new_cards:
-        if equipped[card.id] >= owned.get(card.id, 0):
+        if not is_equipable(card) or equipped[card.id] >= owned.get(card.id, 0):
             continue
         for group in character.slots:
             ids = loadout.setdefault(group.id, [])
-            used = sum(cards[card_id].size for card_id in ids)
+            used = sum(_size(cards[card_id]) for card_id in ids)
             if group.accepts(card) and used + card.size <= group.amount:
                 ids.append(card.id)
                 equipped[card.id] += 1
@@ -133,7 +99,7 @@ def loadout_problems(
                 continue
             if not group.accepts(card):
                 problems.append(f"{card.name} can't go into {group.name}.")
-            used += card.size
+            used += _size(card)
             equipped[card_id] += 1
         if used > group.amount:
             problems.append(f"{group.name} holds {group.amount}, but the cards need {used}.")
@@ -142,3 +108,8 @@ def loadout_problems(
         if card_id in cards and count > have:
             problems.append(f"{cards[card_id].name}: {count} equipped, but you own {have}.")
     return problems
+
+
+def _size(card: Card) -> int:
+    """Slot capacity a card takes up; characters never sit in slots (0)."""
+    return card.size if is_equipable(card) else 0

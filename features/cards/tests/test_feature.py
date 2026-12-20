@@ -112,7 +112,8 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
     settings = CardsSettings.model_validate(
         defaults(tmp_path).model_dump() | {"reveal": {"cards_per_page": 2, "page_ms": 1000}}
     )
-    cards = list(settings.cards[:5])
+    weapons = [card for card in settings.cards if card.kind == "weapon"]
+    cards = [*weapons[:4], settings.character_by_id["sharpshooter"]]
 
     data = reveal_data(settings, "Alice", settings.packs[0], cards)
 
@@ -131,6 +132,15 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
         "rarity": "Common",
         "color": "#B8B8B8",
         "image": "images/weapon.svg",
+        "description": "",
+    }
+    last: Any = pages[2]
+    assert last["cards"][0] == {
+        "name": "Sharpshooter",
+        "kind": "Character",
+        "rarity": "Rare",
+        "color": settings.rarities["rare"].color,
+        "image": "images/character.svg",
         "description": "",
     }
 
@@ -270,10 +280,10 @@ def test_collection_lists_rarest_first_with_counts(tmp_path: Path):
 
 def test_long_collection_is_shortened_to_one_chat_message(tmp_path: Path):
     base = defaults(tmp_path)
+    weapon = next(card for card in base.cards if card.kind == "weapon")
     cards = [
-        {**base.cards[0].model_dump(), "id": f"c{n:03}", "name": f"Card number {n:03}"}
-        for n in range(80)
-    ]
+        {**weapon.model_dump(), "id": f"c{n:03}", "name": f"Card number {n:03}"} for n in range(80)
+    ] + [character.model_dump() for character in base.characters]
     settings = CardsSettings.model_validate(base.model_dump() | {"cards": cards, "packs": []})
     text = format_collection(settings, settings.texts, "Alice", {f"c{n:03}": 1 for n in range(80)})
 
@@ -333,3 +343,15 @@ starter_cards = { pocket_pistol = 1 }
     collection, loadout = harness.of(SendChatMessage)
     assert "Pocket Pistol" in collection.text
     assert "Weapons: -" in loadout.text
+
+
+async def test_a_starter_character_is_owned_but_not_equipped(tmp_path: Path):
+    harness = Harness(tmp_path, "[settings]\nstarter_cards = { sharpshooter = 1 }\n")
+    await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
+    await harness.ctx.close()
+    collection, loadout = harness.of(SendChatMessage)
+    assert "Sharpshooter" in collection.text
+    # Owning it makes it playable; the player still plays the default until they switch.
+    assert loadout.text.startswith("Alice plays Gunslinger:")
+    assert "Sharpshooter" not in loadout.text

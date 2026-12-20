@@ -10,8 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from math import prod
 
-from tg_feature_cards.domain.cards import WeaponCard
-from tg_feature_cards.domain.characters import BaseStats
+from tg_feature_cards.domain.cards import BaseStats, WeaponCard
 from tg_feature_cards.domain.traits import Stat, WeaponFilter
 
 PERCENT_STATS: frozenset[Stat] = frozenset({"accuracy", "crit_chance", "weapon_accuracy"})

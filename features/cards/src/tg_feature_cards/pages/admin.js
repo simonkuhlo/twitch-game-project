@@ -62,9 +62,12 @@ function Overview({ data, change, setNotice }) {
       <label>Active character
         <select value=${data.active_character}
           onChange=${(e) => change("PUT", "/character", { character: e.target.value })}>
-          ${data.characters.map((c) => html`<option value=${c.id}>${c.name}</option>`)}
+          ${data.characters.map((c) => html`<option value=${c.id} disabled=${!c.playable}>${c.name}${c.playable ? "" : " (not owned)"}</option>`)}
         </select>
       </label>
+      ${data.chosen_character && data.chosen_character !== data.active_character && html`
+        <span class="muted">Chose ${data.characters.find((c) => c.id === data.chosen_character)?.name || data.chosen_character},
+          but doesn't own it: plays the default until they get the card again.</span>`}
     </div>
     ${data.packs.length > 0 && html`
       <div class="row">

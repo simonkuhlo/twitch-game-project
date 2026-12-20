@@ -1,23 +1,29 @@
-"""Cards: the collectible things players pull from packs and equip on their character.
+"""Cards: the collectible things players pull from packs.
 
-Every card has the base attributes (``id``, ``name``, ``rarity``, ``size``, ...) and a
-``kind`` that decides its remaining attributes and how combat uses it:
+Every card has the base attributes (``id``, ``name``, ``rarity``, ``weight``, ...) and a
+``kind`` that decides its remaining attributes and how the game uses it:
 
 - ``weapon``: attacks foes when ready.
 - ``trait``: an effect that activates on its own when its trigger happens.
 - ``burn_trait``: like a trait, but used up when it activates (removed from the inventory).
+- ``character``: an archetype a player can play (base stats and slot groups).
+
+Weapons and traits are **equipable**: they go into a character's slot groups and take up
+their ``size`` there. Characters are not equipable: a player owning one can choose it.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeIs
 
 from pydantic import Field
 
 from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
 from tg_feature_cards.domain.traits import TraitRule
 
-type CardKind = Literal["weapon", "trait", "burn_trait"]
+type EquipableKind = Literal["weapon", "trait", "burn_trait"]
+type CardKind = Literal["weapon", "trait", "burn_trait", "character"]
 
-CARD_KINDS: tuple[CardKind, ...] = ("weapon", "trait", "burn_trait")
+EQUIPABLE_KINDS: tuple[EquipableKind, ...] = ("weapon", "trait", "burn_trait")
+CARD_KINDS: tuple[CardKind, ...] = (*EQUIPABLE_KINDS, "character")
 
 
 class Rarity(StrictModel):
@@ -32,8 +38,6 @@ class _CardBase(StrictModel):
     name: str = Field(min_length=1, max_length=60)
     rarity: str
     """Key of one of the ``rarities``."""
-    size: int = Field(default=1, ge=1)
-    """How much of a slot group's capacity the card takes up when equipped."""
     weight: float = Field(default=1, gt=0)
     """Relative chance among the cards of the same rarity in a pack."""
     description: str = ""
@@ -42,7 +46,14 @@ class _CardBase(StrictModel):
     """Image for the overlay, relative to the feature's assets folder. Default per kind."""
 
 
-class WeaponCard(_CardBase):
+class EquipableCard(_CardBase):
+    """A card that goes into a character's slot groups: a weapon or a trait."""
+
+    size: int = Field(default=1, ge=1)
+    """How much of a slot group's capacity the card takes up when equipped."""
+
+
+class WeaponCard(EquipableCard):
     kind: Literal["weapon"] = "weapon"
     weapon_type: str
     """One of ``weapon_types``. Other cards' effects can refer to it."""
@@ -62,12 +73,49 @@ class WeaponCard(_CardBase):
     """Damage multiplier of a critical hit."""
 
 
-class TraitCard(_CardBase):
+class TraitCard(EquipableCard):
     kind: Literal["trait", "burn_trait"]
     """``burn_trait``: used up when its effect activates."""
     rules: tuple[TraitRule, ...] = ()
     """What the trait does in combat (see :mod:`tg_feature_cards.domain.traits`)."""
 
 
-type Card = Annotated[WeaponCard | TraitCard, Field(discriminator="kind")]
+class BaseStats(StrictModel):
+    max_health: float = Field(gt=0)
+    accuracy: float = Field(ge=0, le=100)
+    """In percent. Part of every weapon's hit chance."""
+    crit_chance: float = Field(ge=0, le=100)
+    """In percent. Chance that a hit is critical."""
+    action_rate: float = Field(gt=0)
+    """Seconds the character waits before picking and doing its next action."""
+
+
+class SlotGroup(StrictModel):
+    id: str = Field(pattern=ID_PATTERN)
+    """Stable key stored in loadouts."""
+    name: str = Field(min_length=1)
+    amount: int = Field(ge=1)
+    """Capacity: the sizes of the equipped cards add up to at most this."""
+    kinds: tuple[EquipableKind, ...] = ()
+    """Card kinds allowed here. Empty: any equipable kind."""
+
+    def accepts(self, card: Card) -> bool:
+        return is_equipable(card) and (not self.kinds or card.kind in self.kinds)
+
+
+class Character(_CardBase):
+    """A character card: an archetype with base stats and slot groups a player can play."""
+
+    kind: Literal["character"] = "character"
+    stats: BaseStats
+    slots: tuple[SlotGroup, ...] = Field(min_length=1)
+    """Slot groups in order. Auto-equip fills the first group that fits."""
+
+
+type Card = Annotated[WeaponCard | TraitCard | Character, Field(discriminator="kind")]
 """Any card. The ``kind`` field tells Pydantic which model to use."""
+
+
+def is_equipable(card: Card) -> TypeIs[WeaponCard | TraitCard]:
+    """Whether the card goes into slot groups (a weapon or a trait, not a character)."""
+    return isinstance(card, EquipableCard)

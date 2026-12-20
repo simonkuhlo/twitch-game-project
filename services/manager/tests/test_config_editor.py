@@ -285,7 +285,8 @@ def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["cards"][0]["damage"] = 99
+    i = next(i for i, card in enumerate(value["settings"]["cards"]) if card["kind"] == "weapon")
+    value["settings"]["cards"][i]["damage"] = 99
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
@@ -294,10 +295,10 @@ def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
 
     written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
     cards = written.unwrap()["settings"]["cards"]
-    assert cards[0]["kind"] == "weapon"
-    assert cards[0]["damage"] == 99
-    assert "weight" not in cards[0], "other defaults are still left out"
-    assert values(ed.view(section))["settings"]["cards"][0]["damage"] == 99
+    assert cards[i]["kind"] == "weapon"
+    assert cards[i]["damage"] == 99
+    assert "weight" not in cards[i], "other defaults are still left out"
+    assert values(ed.view(section))["settings"]["cards"][i]["damage"] == 99
 
 
 def test_feature_model_validation_errors_are_rejected(tmp_path: Path):

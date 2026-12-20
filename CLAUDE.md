@@ -18,5 +18,5 @@ Learning project: a Twitch-driven stream game (Python 3.14, uv workspace). Desig
 
 - Run the system: `uv run tgame check | run | dev` (dev = console to trigger actions; overlay at http://127.0.0.1:8090/?debug).
 - Commands: `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run lint-imports` (`python -m uv` if `uv` is not on PATH). All must pass before committing. Browser tests (`@pytest.mark.browser`) need Chromium once: `uv run playwright install chromium` (skipped without it).
-- One branch and one PR per milestone; the PR body closes its issues and contains the walkthrough.
+- One branch and one PR per milestone; the PR body closes its issues and contains the walkthrough. Small adjustments and single issues outside a milestone get their own branch and PR (the PR closes the issue).
 - The user wants each milestone built fully and then explained, focusing on technologies new to them (Twitch EventSub, obs-websocket, uv, asyncio architecture), not basic Python.

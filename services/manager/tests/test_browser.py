@@ -106,7 +106,7 @@ def live(tmp_path: Path) -> Iterator[LiveSystem]:
 
 def test_dashboard_shows_services_and_live_events(live: LiveSystem, page: Page):
     page.goto(live.manager_url)
-    expect(page).to_have_title("Dashboard Â· tgame manager")
+    expect(page).to_have_title("Dashboard · tgame manager")
     overlay = page.locator('tr[data-service="overlay"]')
     expect(overlay.locator(".pill")).to_have_text("running")
     expect(page.locator('tr[data-service="game"] .pill')).to_have_text("running")
@@ -224,8 +224,9 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     expect(page.locator(".who")).to_have_text("tester")
 
     page.goto(f"{live.player_url}/f/cards/")
-    expect(page.get_by_role("heading", name="Character")).to_be_visible()
-    expect(page.get_by_text("Gunslinger").first).to_be_visible()
+    # A new player only has the default character, so there is no character choice yet.
+    expect(page.get_by_role("heading", name="Gunslinger's loadout")).to_be_visible()
+    expect(page.get_by_role("heading", name="Character")).to_have_count(0)
 
 
 def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):

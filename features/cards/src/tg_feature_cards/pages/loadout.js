@@ -6,7 +6,8 @@
 //
 // Rules (an object passed to every function):
 //   groups  the active character's slot groups ({ id, name, amount, kinds })
-//   cards   card id -> card ({ id, kind, size, ... }), every card the player owns
+//   cards   card id -> card ({ id, kind, equipable, size, ... }), every card the player owns.
+//           Cards that aren't equipable (characters) never go into a group.
 //   owned   card id -> copies owned
 //
 // A drag starts at a source and ends on a target:
@@ -39,6 +40,7 @@ export function allowed(rules, loadout) {
   for (const group of rules.groups) {
     for (const id of loadout[group.id] || []) {
       const card = rules.cards[id];
+      if (card && !card.equipable) return false;
       if (card && group.kinds.length > 0 && !group.kinds.includes(card.kind)) return false;
     }
     if (usedIn(rules, loadout, group) > group.amount) return false;
