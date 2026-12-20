@@ -2,10 +2,13 @@
 // and the viewer's duels.
 //
 // Uses the shared helpers of the player page (served by the game host at /static/) and this
-// feature's API at /f/cards/api/. The server checks every rule again when saving; the checks
-// here only keep the buttons honest.
+// feature's API at /f/cards/api/. Cards are equipped by drag and drop (drag.js) or with the
+// buttons; both apply the same rules (loadout.js). The server checks every rule again when
+// saving; the checks here only keep the page honest.
 
 import { html, render, useState, useEffect, useMemo, api, Page } from "/static/player.js";
+import { useDrag } from "./drag.js";
+import { applyDrop, canDropInto, cellsOf, copy, freeCopies, usedIn } from "./loadout.js";
 
 const API = "/f/cards/api";
 
@@ -32,15 +35,26 @@ function Cards({ data, setData }) {
 
   const saved = data.loadouts[character.id];
   const changed = JSON.stringify(normalize(draft, character)) !== JSON.stringify(normalize(saved, character));
-  const equippedCount = countEquipped(draft);
-  const free = (id) => (data.owned[id] || 0) - (equippedCount[id] || 0);
-  const used = (group) => (draft[group.id] || []).reduce((sum, id) => sum + (cards[id]?.size || 1), 0);
-  const fits = (group, card) =>
-    (group.kinds.length === 0 || group.kinds.includes(card.kind)) && used(group) + card.size <= group.amount;
-
-  const equip = (group, card) => setDraft({ ...draft, [group.id]: [...(draft[group.id] || []), card.id] });
+  const rules = { groups: character.slots, cards, owned: data.owned };
+  const free = (id) => freeCopies(rules, draft, id);
+  const drop = (source, target) => {
+    const next = applyDrop(rules, draft, source, target);
+    if (next) setDraft(next);
+  };
+  // The buttons are drops too: "Equip to…" onto the group's end, "Remove" onto the collection.
+  const toGroupEnd = (group) => ({ group: group.id, index: null });
+  const fits = (group, card) => applyDrop(rules, draft, { cardId: card.id }, toGroupEnd(group)) !== null;
+  const equip = (group, card) => drop({ cardId: card.id }, toGroupEnd(group));
   const unequip = (group, index) =>
-    setDraft({ ...draft, [group.id]: draft[group.id].filter((_, i) => i !== index) });
+    drop({ cardId: draft[group.id][index], group: group.id, index }, { collection: true });
+
+  const { drag, draggable } = useDrag(drop);
+  // How a drop target looks while something is dragged over it.
+  const dropClass = (target) => {
+    if (!drag || JSON.stringify(drag.over) !== JSON.stringify(target)) return "";
+    return applyDrop(rules, draft, drag.source, target) ? "drop-ok" : "drop-no";
+  };
+  const isSource = (group, index) => drag?.source.group === group.id && drag.source.index === index;
 
   const save = async () => {
     setSaving(true);
@@ -70,27 +84,49 @@ function Cards({ data, setData }) {
         <button disabled=${!changed || saving} onClick=${save}>Save</button>
       </div>
       ${problems.length > 0 && html`<ul class="error">${problems.map((p) => html`<li>${p}</li>`)}</ul>`}
+      <p class="muted small">
+        Drag cards from your collection into the slots, between slots to reorder or move them, and back to the
+        collection to take them out.
+      </p>
       <div class="groups">
-        ${character.slots.map((group) => html`
-          <div class="group">
+        ${character.slots.map((group) => {
+          const open = drag && canDropInto(rules, draft, drag.source, group);
+          return html`
+          <div class=${`group ${open ? "can-drop" : ""}`}>
             <div class="group-head">
               <b>${group.name}</b>
-              <span class="muted">${used(group)} / ${group.amount}</span>
+              <span class="muted">${usedIn(rules, draft, group)} / ${group.amount}</span>
               <span class="muted small">${group.kinds.length ? group.kinds.map(kindName(data)).join(", ") : "any card"}</span>
             </div>
-            <div class="slots">
-              ${(draft[group.id] || []).map((id, index) => cards[id] && html`
-                <${CardTile} card=${cards[id]} rarity=${rarities[cards[id].rarity]} small>
-                  <button class="small ghost" onClick=${() => unequip(group, index)}>Remove</button>
-                <//>`)}
-              ${used(group) < group.amount && html`<div class="empty-slot">empty</div>`}
+            <div class="cells">
+              ${cellsOf(rules, draft, group).map((cell, position) => {
+                // `cell` only tells the empty cells apart, for the highlight; the drop ignores it.
+                const target = { group: group.id, index: cell.index, cell: position };
+                if (cell.cardId === null) {
+                  return html`<div class=${`cell empty-slot ${dropClass(target)}`} data-drop=${JSON.stringify(target)}>empty</div>`;
+                }
+                const card = cards[cell.cardId];
+                return html`
+                  <div class=${`cell ${dropClass(target)} ${isSource(group, cell.index) ? "drag-source" : ""}`}
+                    style=${`grid-column: span ${cell.span}`} data-drop=${JSON.stringify(target)}
+                    ...${draggable({ cardId: cell.cardId, group: group.id, index: cell.index })}>
+                    ${card
+                      ? html`<${CardTile} card=${card} rarity=${rarities[card.rarity]} small>
+                          <button class="small ghost" onClick=${() => unequip(group, cell.index)}>Remove</button>
+                        <//>`
+                      : html`<div class="tile small">${cell.cardId}</div>`}
+                  </div>`;
+              })}
             </div>
-          </div>`)}
+          </div>`;
+        })}
       </div>
     </section>
     <${Collection} data=${data} cards=${cards} rarities=${rarities} free=${free}
-      groups=${character.slots} fits=${fits} onEquip=${equip} />
-    <${Duels} duels=${data.duels} />`;
+      groups=${character.slots} fits=${fits} onEquip=${equip} draggable=${draggable}
+      dropClass=${drag?.source.group != null ? dropClass(COLLECTION) : ""} dragging=${drag?.source.group != null} />
+    <${Duels} duels=${data.duels} />
+    ${drag && html`<${Ghost} drag=${drag} card=${cards[drag.source.cardId]} rarities=${rarities} />`}`;
 }
 
 function Duels({ duels }) {
@@ -145,14 +181,26 @@ function Characters({ data, onChoose, locked }) {
     </section>`;
 }
 
-function Collection({ data, cards, rarities, free, groups, fits, onEquip }) {
+// The card under the pointer while dragging.
+function Ghost({ drag, card, rarities }) {
+  if (!card) return null;
+  return html`
+    <div class="drag-ghost" style=${`left: ${drag.x}px; top: ${drag.y}px`}>
+      <${CardTile} card=${card} rarity=${rarities[card.rarity]} small />
+    </div>`;
+}
+
+const COLLECTION = { collection: true };
+
+function Collection({ data, cards, rarities, free, groups, fits, onEquip, draggable, dropClass, dragging }) {
   const [kind, setKind] = useState("all");
   const kinds = [...new Set(data.cards.map((c) => c.kind))];
   const shown = data.cards.filter((c) => kind === "all" || c.kind === kind);
   return html`
-    <section class="card">
+    <section class=${`card collection ${dragging ? "can-drop" : ""} ${dropClass}`} data-drop=${JSON.stringify(COLLECTION)}>
       <div class="row">
         <h2 class="grow">Collection</h2>
+        ${dragging && html`<span class="muted">Drop here to take the card out</span>`}
         ${kinds.length > 1 && html`
           <div class="tabs">
             ${["all", ...kinds].map((k) => html`
@@ -167,7 +215,8 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip }) {
           const targets = groups.filter((g) => fits(g, card));
           const left = free(card.id);
           return html`
-            <${CardTile} card=${card} rarity=${rarities[card.rarity]} count=${data.owned[card.id]}>
+            <${CardTile} card=${card} rarity=${rarities[card.rarity]} count=${data.owned[card.id]}
+              drag=${left > 0 ? draggable({ cardId: card.id }) : {}}>
               <span class="muted small">${left} of ${data.owned[card.id]} free</span>
               ${left > 0 && targets.length > 0 && html`
                 <select onChange=${(e) => { const g = groups.find((x) => x.id === e.target.value); e.target.value = ""; if (g) onEquip(g, card); }}>
@@ -180,11 +229,11 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip }) {
     </section>`;
 }
 
-function CardTile({ card, rarity, count, small, children }) {
+function CardTile({ card, rarity, count, small, drag = {}, children }) {
   const color = rarity?.color || "#888";
   return html`
-    <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description}>
-      <img src=${card.image} alt="" />
+    <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description} ...${drag}>
+      <img src=${card.image} alt="" draggable="false" />
       <div class="name">${card.name}${count > 1 ? html` <span class="count">×${count}</span>` : ""}</div>
       <div class="meta">${rarity?.name || card.rarity} · ${card.kind_name}${card.size > 1 ? ` · size ${card.size}` : ""}</div>
       ${!small && card.weapon && html`
@@ -199,17 +248,9 @@ function CardTile({ card, rarity, count, small, children }) {
 
 // --- helpers -------------------------------------------------------------------
 
-const copy = (loadout) => JSON.parse(JSON.stringify(loadout || {}));
-
 // Every group of the character, in order, without others: what the server expects.
 const normalize = (loadout, character) =>
   Object.fromEntries(character.slots.map((g) => [g.id, loadout[g.id] || []]));
-
-function countEquipped(loadout) {
-  const counts = {};
-  for (const ids of Object.values(loadout)) for (const id of ids) counts[id] = (counts[id] || 0) + 1;
-  return counts;
-}
 
 const kindName = (data) => (kind) => data.cards.find((c) => c.kind === kind)?.kind_name
   || { weapon: "Weapon", trait: "Trait", burn_trait: "Burn trait" }[kind] || kind;

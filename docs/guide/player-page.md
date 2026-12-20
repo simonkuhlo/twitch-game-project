@@ -12,7 +12,13 @@ For now the page is meant for **this computer and your home network** only (deci
 2. The **start page** lists the pages of the enabled features, e.g. *Your cards*.
 3. A feature's page, e.g. the cards page:
    - **Character**: the configured characters with their stats and slots; *Play as …* makes one the active character.
-   - **Loadout**: the active character's slot groups and the cards in them. *Remove* takes a card out; the collection's *Equip to…* puts one in. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
+   - **Loadout**: the active character's slot groups, each shown as its slots (a card of size 2 covers two). Cards are equipped by **drag and drop**:
+     - from the collection onto a slot: an empty slot adds the card at the end of the group; a card adds it before that card, or replaces it if the group is full (the replaced card goes back to the collection);
+     - onto another card of the same group: moves it to that position (the order matters in combat);
+     - onto a slot of another group: moves it there, or swaps the two cards if that group is full;
+     - back onto the collection: takes it out.
+
+     While dragging, groups that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels. The buttons still work too: *Remove* takes a card out, the collection's *Equip to…* adds one at the end of a group. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
    - **Collection**: every card the viewer owns, rarest first, with how many copies are still free.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
