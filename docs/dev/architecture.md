@@ -60,7 +60,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI and uvicorn |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI, uvicorn and `websockets` (uvicorn's WebSocket support) |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |

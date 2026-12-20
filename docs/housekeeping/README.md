@@ -35,6 +35,6 @@ Every session ends phase 2 with one question: **which checklist item can become 
    - *Small fix* (a typo, a stale link, a wrong milestone on a closed issue): fix it directly, in the housekeeping branch or on GitHub.
    - *Real work*: an issue. Search open issues first; extend an existing one instead of filing a duplicate. Labels as in [filing an issue](../dev/workflow.md#filing-an-issue), `Kind` as fits the work.
 3. **File the report** as an issue labelled `housekeeping` (`Kind = housekeeping`, `Status = Done`), titled `Housekeeping YYYY-MM-DD`, using the [report template](../../.claude/skills/housekeeping/report-template.md). Finding issues are its sub-issues. The report holds a snapshot of the Roadmap view (open issues by Horizon and milestone): the Project has no history, so the reports are its history.
-4. **Open a PR** for the small fixes in the repository (branch `housekeeping/YYYY-MM-DD`), closing the report issue. Without repository changes, close the report issue directly.
+4. **Open a PR** for the small fixes in the repository (branch `chore/housekeeping-YYYY-MM-DD`; not `housekeeping/…`, which is the tag's name), closing the report issue. Without repository changes, close the report issue directly.
 5. **Tag** the commit the session checked (the `main` it started on): `git tag housekeeping/YYYY-MM-DD <commit>` and push the tag. The next session starts there.
 6. **Improve the process**: if a checklist item was useless or something was missed, change the checklist in the same PR.
