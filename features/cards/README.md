@@ -305,7 +305,9 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}`; `404` for an unknown character |
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`).
+The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
+
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
 
 ## Admin panel
 
