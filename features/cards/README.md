@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. The design is in [docs/game-plan.md](../../docs/game-plan.md).
+The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76, #82).
 
 | | |
 |---|---|
@@ -579,6 +579,25 @@ Template data:
 | `{{ $assets }}` | Asset folder URL |
 
 Customize it like the other cue: copy [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html) to `assets/cards/cues/duel.html`; character images go to `assets/cards/images/`.
+
+## Code layout
+
+The game's rules are a pure core; everything around it talks to Twitch, the database and the web (decision [#41](../../docs/decisions.md)).
+
+```
+src/tg_feature_cards/
+  domain/         the rules, no IO, no bus, no asyncio: cards, catalog checks, characters and
+                  loadouts, packs and the pack roll, traits, duel matchmaking, balancing
+    combat/       the combat engine: stats and modifiers, the simulation, the timeline
+  feature.py      settings model and action handlers (the Twitch-facing side)
+  duels.py        duels on stream: challenges, the fight, the replay queue, stats
+  replay.py       a fight's timeline → the data of the `cards.duel` cue
+  chat.py         chat replies from configured texts
+  store.py        the database (see Data)
+  player_api.py   player page API; admin_api.py: admin area API
+  simulate.py     the `tgame-duel` dev command
+  pages/          player page and admin modules; assets/: cue templates and card images
+```
 
 ## Data
 

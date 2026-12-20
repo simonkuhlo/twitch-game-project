@@ -4,7 +4,7 @@ A web page where viewers log in with their Twitch account and use what the game'
 
 The game host serves it while the system runs: **http://localhost:8092/**. Settings are in [`config/web.toml`](configuration.md#webtoml).
 
-For now the page is meant for **this computer and your home network** only (decision #49 in the [game plan](../game-plan.md)). Making it reachable for viewers on the internet (HTTPS, hosting or a tunnel) is a later step.
+For now the page is meant for **this computer and your home network** only ([decision #49](../decisions.md)). Making it reachable for viewers on the internet (HTTPS, hosting or a tunnel) is a later step.
 
 ## What viewers see
 

@@ -1,8 +1,9 @@
 # Twitch game project
 
 Viewers play a game on stream through Twitch channel points and chat; OBS scenes decide which
-game scenario is active. See [docs/mvp-plan.md](docs/mvp-plan.md) for architecture, decisions
-and milestones.
+game scenario is active. Roadmap and status: [GitHub Project](https://github.com/users/simonkuhlo/projects/7) and
+[milestones](https://github.com/simonkuhlo/twitch-game-project/milestones); why it is built this
+way: [docs/decisions.md](docs/decisions.md).
 
 **Documentation:** [docs/README.md](docs/README.md): getting started, configuration, overlay, features, architecture.
 
