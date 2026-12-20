@@ -4,10 +4,10 @@ Range: `housekeeping/<previous>`..`<commit checked>` (<date> – <date>)
 
 ## Work done
 
-<!-- Grouped by milestone and backlog; one line each, with PR/issue numbers. -->
+<!-- Grouped by goal and standalone tasks; one line each, with PR/issue numbers. -->
 
-- **M<n> <title>** (#PR): …
-- Backlog: …
+- **<goal title>** (#goal, #PR): …
+- Standalone: …
 
 ## Findings
 
@@ -19,10 +19,10 @@ Range: `housekeeping/<previous>`..`<commit checked>` (<date> – <date>)
 
 ## Roadmap snapshot
 
-<!-- Open issues from the Project, by Horizon then milestone. -->
+<!-- Open issues from the Project, by Horizon then goal, with Estimate. -->
 
 **Now**
-- M<n>: #… title
+- #<goal> <title> (<points>): #… task (<points>), …
 
 **Next**
 - …

@@ -2,9 +2,9 @@
 
 Why the system is built the way it is. Each row is a decision that shaped the architecture, the game rules or the way we work, with its reason. The rest of `docs/` describes *what* the system does; this page explains *why*.
 
-- **Adding a decision:** take the next free number and add a row at the end. Mention the issue or milestone it came from, and note *(chosen by the user)* when it was the user's call between options.
+- **Adding a decision:** take the next free number and add a row at the end. Mention the issue, goal or milestone it came from, and note *(chosen by the user)* when it was the user's call between options.
 - **Changing a decision:** never delete or renumber a row; other pages refer to decisions by number (e.g. "decision #49"). Edit the row so it describes today, and say what replaced what, like *(Characters became cards in #87, see 82.)*.
-- Numbers 1–40 come from the MVP (M0–M6), 41–76 and 82 from the card game (M7–M11 and the issues after it), 77–81 from M12, 83–86 from M14. Gaps in the order are historical; the numbers are what counts.
+- Numbers 1–40 come from the MVP (M0–M6), 41–76 and 82 from the card game (M7–M11 and the issues after it), 77–81 from M12, 83–86 from M14, 87 from #126. Gaps in the order are historical; the numbers are what counts.
 
 | # | Decision | Why |
 |---|----------|-----|
@@ -17,7 +17,7 @@ Why the system is built the way it is. Each row is a decision that shaped the ar
 | 7 | OBS via obs-websocket v5 (built into OBS 28+) | Only needed to read scene changes. Library choice revised in #19. |
 | 8 | Overlay as plain HTML/JS served by FastAPI | No frontend framework to learn for the MVP. |
 | 9 | Tooling: ruff (lint + format), pyright strict, pytest + pytest-asyncio | Fast feedback, consistent style. |
-| 10 | Each milestone is built by Claude and explained afterwards | Learning project: understanding comes from walkthroughs of working code. |
+| 10 | Each goal is built by Claude and explained afterwards *(milestones until #126, see 87)* | Learning project: understanding comes from walkthroughs of working code. |
 | 11 | Configuration-driven, feature-modular design (see [Design principles](dev/architecture.md#design-principles)) | Features can be added, changed and removed without touching infrastructure; streamers can customize without code. |
 | 12 | Scenarios are pure config; actions and their handlers live in feature packages | Recombining actions into scenarios needs no code. |
 | 13 | Feature discovery via entry points, enabled in config | Adding a package is enough to make it available; nothing central lists features in code. |
@@ -94,3 +94,4 @@ Why the system is built the way it is. Each row is a decision that shaped the ar
 | 84 | *(M14)* **Dependabot**, monthly, one grouped pull request per ecosystem (`uv`, `github-actions`) | Updates arrive tested by CI without flooding a hobby project with pull requests |
 | 85 | *(M14)* **No continuous delivery yet** (chosen by the user): the game runs from a clone on the streamer's PC, so there is nothing to release or deploy. Releases from version tags (#121) wait for onboarding (#101), deployment (#122) for a hosted player page (#111) | Automation without a consumer is maintenance without benefit |
 | 86 | *(M14, #115)* **Every settings model forbids unknown keys**, checked by a test that walks all config sections and their nested models; with the round trip through the shipped config this means no shipped file holds a key that nothing reads | Unused config keys are found by a test instead of a housekeeping item; a typo fails at startup with the key's name |
+| 87 | *(#126)* **Goals instead of milestones, sizes in points** (chosen by the user): a goal is an issue labelled `goal` with its tasks as sub-issues, delivered as one branch and PR; every issue has a Project number field `Estimate` in points (1, 2, 3, 5, 8). M0–M15 stay as closed milestones. Housekeeping after goals of 8 points or more, otherwise after about 5 merged PRs | Milestones live on the repository, not the Project: they can't be created or edited there, carry no fields (no size) and are heavy for small topics. A goal is an ordinary Project item with Status, Horizon and Estimate, and sub-issues give progress and grouping for free; a number field can be summed per goal, a size label can't |

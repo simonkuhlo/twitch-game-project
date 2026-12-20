@@ -1,6 +1,6 @@
 ---
 name: housekeeping
-description: Run a housekeeping session for this project - collect the work since the last session, check the project against the checklists in docs/housekeeping/, then (after the user approves) file a report issue, finding issues and small fixes, and set the marker tag. Use when the user asks for housekeeping, a chore session, a cleanup review, or when a milestone was just finished.
+description: Run a housekeeping session for this project - collect the work since the last session, check the project against the checklists in docs/housekeeping/, then (after the user approves) file a report issue, finding issues and small fixes, and set the marker tag. Use when the user asks for housekeeping, a chore session, a cleanup review, or when a goal was just finished.
 ---
 
 # Housekeeping session
@@ -12,8 +12,8 @@ Keep a task list with the phases. All GitHub work uses `gh` on `simonkuhlo/twitc
 ## Phase 1: collect
 
 1. `git fetch --tags origin`, then find the newest `housekeeping/*` tag. If there is none, ask the user for the starting point (a commit, tag or date) and suggest one.
-2. Collect from `<tag>..origin/main`: merged PRs (`gh pr list --state merged --search "merged:>=<date>"`), closed issues with their milestones, closed milestones, new rows in `docs/decisions.md` (`git diff <tag>..origin/main -- docs/decisions.md`).
-3. Show the user a short summary grouped by milestone and backlog work. Keep it to what the project gained, not a commit list.
+2. Collect from `<tag>..origin/main`: merged PRs (`gh pr list --state merged --search "merged:>=<date>"`), closed issues with their goal (`Parent issue`), closed goals (`gh issue list --state closed --label goal`), new rows in `docs/decisions.md` (`git diff <tag>..origin/main -- docs/decisions.md`).
+3. Show the user a short summary grouped by goal and standalone tasks. Keep it to what the project gained, not a commit list.
 
 ## Phase 2: check
 
@@ -30,6 +30,6 @@ Only with the approved list:
 1. Search open issues for each *issue* finding (`gh issue list --search "<keywords>"`); extend an existing issue instead of filing a duplicate.
 2. File the finding issues with labels, and add each to the Project with `Status`, `Horizon` and `Kind` set (`gh project item-add`, `gh project item-edit`).
 3. File the report issue from `report-template.md` in this folder: title `Housekeeping YYYY-MM-DD`, label `housekeeping`, on the Project with `Kind = housekeeping`, `Status = Done`. Link the finding issues as sub-issues: `gh api repos/simonkuhlo/twitch-game-project/issues/<report>/sub_issues -F sub_issue_id=<issue id>` (the numeric `id`, not the number).
-4. Small fixes in the repository: branch `chore/housekeeping-YYYY-MM-DD` from `origin/main` (never `housekeeping/…`: that is the tag's name, and a branch of the same name makes `git` refs ambiguous), fix, run all checks from `CLAUDE.md`, commit, open a PR that closes the report issue. Small fixes on GitHub (milestones, labels, fields): do them directly and list them in the report.
+4. Small fixes in the repository: branch `chore/housekeeping-YYYY-MM-DD` from `origin/main` (never `housekeeping/…`: that is the tag's name, and a branch of the same name makes `git` refs ambiguous), fix, run all checks from `CLAUDE.md`, commit, open a PR that closes the report issue. Small fixes on GitHub (goals, sub-issues, labels, fields): do them directly and list them in the report.
 5. Tag the commit the session checked: `git tag housekeeping/YYYY-MM-DD <commit>`; push the tag after the user agrees (it is the starting point of the next session).
 6. If the session showed a checklist item is useless or something was missed, change the checklist in the same PR and say so in the report.

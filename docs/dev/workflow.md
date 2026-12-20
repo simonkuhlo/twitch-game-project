@@ -4,14 +4,29 @@ Plans and status live on GitHub. The repository holds what the system does today
 
 ## Units of work
 
+Everything is an issue, so everything lives on the Project and can be created and edited there.
+
 | Unit | What it is | Delivered as |
 |------|------------|--------------|
-| **Milestone** | A shippable step with a clear "done when" in its description, numbered on (`M13 …`) | One branch and one pull request that closes all its issues; the PR body holds the walkthrough |
-| **Issue in a milestone** | One work piece of that milestone | Part of the milestone's PR |
-| **Issue without a milestone** | Backlog: a fix, a small feature, an idea | Its own branch and PR that closes it |
-| **Parent issue** | A larger theme (e.g. a boss fight) | Nothing by itself: its sub-issues are planned into milestones |
+| **Task** | An issue: one piece of work with an `Estimate` | Part of its goal's pull request; a task without a goal (a fix, a small feature) gets its own branch and PR that closes it |
+| **Goal** | An issue labelled `goal`; its sub-issues are its tasks, its body says what it is for and when it is done (`Done when: …`) | One branch (`goal/<number>-<slug>`) and one pull request that closes the goal and all its tasks; the PR body holds the walkthrough |
 
-There are no sprints. Work happens in bursts, so the milestone is the rhythm: it ends with something that runs, and with a housekeeping session.
+A goal can be small (two tasks) or large. A theme too big for one pull request (e.g. a co-op boss fight) is a goal whose sub-issues are smaller goals, each delivered as above. Milestones are no longer used ([decision #87](../decisions.md)); M0–M15 stay as closed milestones for history.
+
+There are no sprints. Work happens in bursts, so the goal is the rhythm: it ends with something that runs.
+
+### Estimates
+
+`Estimate` is a number on the Project: **points** of effort, relative to each other, not hours: 1 (trivial), 2, 3, 5, 8. A task bigger than 8 gets split. Every task gets an estimate at the latest when it becomes *Ready*.
+
+A goal gets its own estimate when it is created: a rough guess of the whole. The sum of its tasks appears in the *Tasks by goal* view (field sum in the group header); comparing the guess with the sum is how estimates get better.
+
+### Creating a goal
+
+1. In the Project: *Add item* → *Create new issue* in this repository. Title: the outcome (`Overlay simulators`). Body: what and why, then `Done when: …`. Labels: `goal` plus `area:*`/`feature:*`.
+2. Fields: `Kind`, `Horizon`, `Status`, `Estimate` (the rough guess).
+3. In the issue's side panel: *Create sub-issue* (or *Add existing issue*) for each task; give each its `Estimate`.
+4. The goal is *Ready* when its tasks are known and estimated.
 
 ## The Project
 
@@ -22,18 +37,20 @@ The roadmap is the GitHub Project [**Tgame roadmap**](https://github.com/users/s
 | Field | Values | Meaning |
 |-------|--------|---------|
 | `Status` | Backlog, Ready, In progress, Done | Backlog: not planned yet. Ready: planned and can be started. Done: closed or merged (set automatically) |
-| `Horizon` | Now, Next, Later | Now: the current milestone. Next: the next one or two. Later: ideas worth keeping, not planned. There are no dates: in a hobby project they would be fiction |
+| `Horizon` | Now, Next, Later | Now: the goal being worked on and its tasks. Next: the next one or two. Later: ideas worth keeping, not planned. There are no dates: in a hobby project they would be fiction |
 | `Kind` | feature, fix, chore, housekeeping | chore: tooling, docs, refactoring with no visible change. housekeeping: reports and what they found |
+| `Estimate` | Number | Points of effort, see [estimates](#estimates) |
 
-Area stays on the labels (`area:*`, `feature:*`), the milestone on the issue's milestone; the Project shows both.
+Area stays on the labels (`area:*`, `feature:*`), the goal in GitHub's built-in `Parent issue` field; `Sub-issues progress` shows how many of a goal's tasks are closed.
 
 ### Views
 
 | View | Layout | Settings |
 |------|--------|----------|
-| Roadmap | Table | Group by `Horizon`, sort by Milestone; hide `Status: Done` |
-| Board | Board | Columns by `Status`; filter `milestone:` the current milestone |
-| Backlog | Table | Filter `no:milestone is:open` |
+| Roadmap | Table | Filter `is:open`; group by `Horizon`, sort by `Parent issue`; columns `Estimate`, `Parent issue`, `Sub-issues progress` |
+| Goals | Table | Filter `label:goal is:open`; columns `Sub-issues progress`, `Estimate`, `Horizon`, `Status` |
+| Tasks by goal | Table | Filter `is:open -label:goal`; group by `Parent issue`, field sum `Estimate`. The *No Parent issue* group is the backlog of standalone tasks |
+| Board | Board | Columns by `Status`; filter `horizon:Now` |
 | Housekeeping | Table | Filter `kind:housekeeping` (reports and their findings) |
 
 ### Workflows
@@ -44,8 +61,8 @@ Under the Project's *Workflows*: **Auto-add to project** for `is:issue,pr is:ope
 
 1. Title says what should be true afterwards ("Add …", "Fix …").
 2. Labels: one or more `area:*` or `feature:*`, plus `bug`/`documentation`/`question` where they fit.
-3. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it goes into a milestone now).
-4. A milestone only when it is planned into one.
+3. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now), `Estimate`.
+4. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).
 
 ### Rebuilding the Project
 
@@ -87,4 +104,4 @@ A choice between real options (architecture, game rules, how we work) gets a row
 
 ## Housekeeping
 
-A [housekeeping session](../housekeeping/README.md) runs at the **end of every milestone**, and also when about **5 pull requests without a milestone** were merged since the last one. It collects what changed, checks the project against checklists and files a report plus issues.
+A [housekeeping session](../housekeeping/README.md) runs at the **end of every goal of 8 points or more**, and otherwise when about **5 pull requests** were merged since the last one. It collects what changed, checks the project against checklists and files a report plus issues.
