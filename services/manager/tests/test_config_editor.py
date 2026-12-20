@@ -1,5 +1,6 @@
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 import pytest
 import tomlkit
@@ -16,6 +17,7 @@ from tg_manager.config_editor import (
     leaf_paths,
     secret_paths,
 )
+from tg_manager.manager import manager_section
 from tg_manager.system import build_system, config_sections
 from tg_runtime import ConfigError, ConfigStore, discover_features
 
@@ -250,6 +252,57 @@ def test_shipped_config_round_trips_through_every_section(tmp_path: Path):
         view = ed.view(section)
         assert view.error is None, section.key
         assert diff(values(view), values(view)) == []
+
+
+def _models_in(annotation: object) -> Iterator[type[BaseModel]]:
+    """Every model class an annotation mentions: ``Inner``, ``list[Inner]``, ``A | B``, ..."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        yield annotation
+    for arg in get_args(annotation):
+        yield from _models_in(arg)
+
+
+def _nested_models(model: type[BaseModel]) -> set[type[BaseModel]]:
+    """``model`` and every model reachable through its fields."""
+    found: set[type[BaseModel]] = set()
+    todo = [model]
+    while todo:
+        current = todo.pop()
+        if current in found:
+            continue
+        found.add(current)
+        for field in current.model_fields.values():
+            todo.extend(_models_in(field.annotation))
+    return found
+
+
+def test_every_settings_model_rejects_unknown_keys():
+    """A config key no model reads (a typo, a removed setting) must fail at startup (#115).
+
+    Together with the round-trip test above, which loads every shipped config and
+    ``defaults.toml``, this means no shipped file contains a key that nothing reads."""
+    sections = [*config_sections(discover_features()), manager_section()]
+    lenient = sorted(
+        {
+            f"{section.key}: {model.__qualname__}"
+            for section in sections
+            for model in _nested_models(section.model)
+            if model.model_config.get("extra") != "forbid"
+        }
+    )
+    assert lenient == [], 'add extra="forbid" to these settings models'
+
+
+def test_unknown_keys_in_shipped_config_are_reported(tmp_path: Path):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "overlay.toml").write_text("prot = 9000\n", encoding="utf-8")
+    section = next(s for s in config_sections({}) if s.key == "overlay")
+
+    view = editor(config).view(section)
+
+    assert view.error is not None
+    assert "prot" in view.error
 
 
 def test_feature_settings_can_be_saved(tmp_path: Path):

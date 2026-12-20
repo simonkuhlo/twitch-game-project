@@ -40,7 +40,7 @@ WEB_DIR = Path(__file__).parent / "web"
 class OverlaySettings(BaseModel):
     """``config/overlay.toml``."""
 
-    model_config = ConfigDict(use_attribute_docstrings=True)
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
 
     host: str = "127.0.0.1"
     port: int = 8090
