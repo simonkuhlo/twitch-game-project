@@ -1,7 +1,7 @@
 """The admin API, behind a stand-in for the web server that logs in an admin."""
 
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 
 import httpx2
@@ -17,6 +17,9 @@ from tg_contracts import (
 )
 from tg_feature_cards import CardsSettings, feature, store
 from tg_feature_cards.admin_api import admin_router
+from tg_feature_cards.domain import Card, Pack
+from tg_feature_cards.domain.combat import Combatant, CombatResult
+from tg_feature_cards.duels import ArenaFull
 from tg_runtime import ConfigStore, FeatureStorage, NoReplyError
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")
@@ -362,3 +365,151 @@ async def test_catalog_editor_reports_problems_and_needs_the_manager(
 
     manager.present = False
     assert (await client.get("/admin/catalog/edit")).status_code == 503
+
+
+class Previews:
+    def __init__(self) -> None:
+        self.packs: list[tuple[str, Pack, list[Card]]] = []
+        self.duels: list[tuple[CombatResult, list[Combatant]]] = []
+        self.full = False
+
+    async def preview_pack(self, *, viewer: str, pack: Pack, cards: Sequence[Card]) -> None:
+        self.packs.append((viewer, pack, list(cards)))
+
+    async def preview_duel(self, *, result: CombatResult, fighters: Sequence[Combatant]) -> None:
+        if self.full:
+            raise ArenaFull("The arena is full. Try again when the current replay is done.")
+        self.duels.append((result, list(fighters)))
+
+
+@pytest.fixture
+def previews() -> Previews:
+    return Previews()
+
+
+@pytest.fixture
+async def sim_client(
+    settings: CardsSettings,
+    storage: FeatureStorage,
+    manager: FakeManager,
+    previews: Previews,
+) -> AsyncGenerator[httpx2.AsyncClient]:
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def log_in(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request.state.viewer = ADMIN
+        request.state.admin = True
+        return await call_next(request)
+
+    app.include_router(
+        admin_router(
+            settings,
+            storage,
+            random.Random(1),
+            manager,
+            preview_pack=previews.preview_pack,
+            preview_duel=previews.preview_duel,
+        ),
+        prefix="/admin",
+    )
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+async def test_pack_preview_rolls_and_plays_without_touching_inventory(
+    sim_client: httpx2.AsyncClient,
+    storage: FeatureStorage,
+    previews: Previews,
+):
+    response = await sim_client.post(
+        "/admin/simulate/pack", json={"pack": "starter", "viewer": "Zoe"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["pack"] == "Starter Pack"
+    assert body["viewer"] == "Zoe"
+    assert body["cards"]
+    assert len(previews.packs) == 1
+    viewer, pack, cards = previews.packs[0]
+    assert (viewer, pack.id) == ("Zoe", "starter")
+    assert [c.name for c in cards] == body["cards"]
+    assert await storage.run(lambda db: store.inventory_of(db, ALICE.id)) == {}
+
+
+async def test_pack_preview_shows_exact_cards(sim_client: httpx2.AsyncClient, previews: Previews):
+    body = {"pack": "starter", "viewer": "Preview", "cards": ["rusty_revolver", "quick_hand"]}
+    response = await sim_client.post("/admin/simulate/pack", json=body)
+    assert response.status_code == 200
+    assert response.json()["cards"] == ["Rusty Revolver", "Quick Hand"]
+    _, _, cards = previews.packs[0]
+    assert [c.id for c in cards] == ["rusty_revolver", "quick_hand"]
+
+
+async def test_pack_preview_rejects_unknown_pack_or_card(sim_client: httpx2.AsyncClient):
+    assert (await sim_client.post("/admin/simulate/pack", json={"pack": "nope"})).status_code == 404
+    bad = {"pack": "starter", "cards": ["nope"]}
+    response = await sim_client.post("/admin/simulate/pack", json=bad)
+    assert response.status_code == 422
+    assert "nope" in response.json()["detail"][0]
+
+
+async def test_duel_preview_simulates_and_enqueues_without_side_effects(
+    sim_client: httpx2.AsyncClient,
+    storage: FeatureStorage,
+    previews: Previews,
+):
+    body = {
+        "contenders": [
+            {"name": "Alice", "character": "gunslinger", "cards": ["golden_revolver"]},
+            {"name": "Bob", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+        ],
+        "seed": 7,
+    }
+    response = await sim_client.post("/admin/simulate/duel", json=body)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["seed"] == 7
+    assert result["winner"] in {"Alice", "Bob", None}
+    assert result["duration"] > 0
+    assert len(previews.duels) == 1
+    combat_result, fighters = previews.duels[0]
+    assert [f.name for f in fighters] == ["Alice", "Bob"]
+    assert combat_result.duration == result["duration"]
+    # No duel recorded, no cards burned/changed.
+    alice = await storage.run(lambda db: store.duel_stats(db, ALICE.id))
+    assert alice is None or (alice.wins, alice.losses, alice.draws) == (0, 0, 0)
+    assert await storage.run(lambda db: store.inventory_of(db, ALICE.id)) == {}
+
+
+async def test_duel_preview_rejects_bad_loadout_and_full_arena(
+    sim_client: httpx2.AsyncClient, previews: Previews
+):
+    bad: dict[str, JsonValue] = {
+        "contenders": [
+            {"name": "A", "character": "gunslinger", "cards": ["nope"]},
+            {"name": "B", "character": "gunslinger", "cards": []},
+        ],
+    }
+    response = await sim_client.post("/admin/simulate/duel", json=bad)
+    assert response.status_code == 422
+
+    previews.full = True
+    body = {
+        "contenders": [
+            {"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]},
+            {"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+        ],
+        "seed": 1,
+    }
+    response = await sim_client.post("/admin/simulate/duel", json=body)
+    assert response.status_code == 409
+
+
+async def test_catalog_summary_includes_packs_for_simulators(client: httpx2.AsyncClient):
+    data = (await client.get("/admin/catalog")).json()
+    assert [p["id"] for p in data["packs"]] == ["starter", "armory", "tricks"]
+    assert any(c["kind_name"] == "Character" for c in data["all_cards"])

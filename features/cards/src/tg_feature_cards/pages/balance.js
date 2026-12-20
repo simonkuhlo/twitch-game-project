@@ -1,7 +1,8 @@
-// The cards feature's Balancing page in the admin area: build loadouts, simulate every pair
+﻿// The cards feature's Balancing page in the admin area: build loadouts, simulate every pair
 // many times, read the win rates. Loadouts are kept in this browser (localStorage).
 
 import { html, useState, useEffect, api, ActionButton, loadStyles } from "/static/player.js";
+import { ContenderEditor, PlayerImport } from "./contenders.js";
 
 loadStyles("/f/cards/admin-tools.css");
 
@@ -88,71 +89,10 @@ function Balancing({ catalog }) {
     ${result && html`<${Results} result=${result} />`}`;
 }
 
-function ContenderEditor({ contender, catalog, onChange, onCopy, onRemove }) {
-  const cards = Object.fromEntries(catalog.cards.map((c) => [c.id, c]));
-  const character = catalog.characters.find((c) => c.id === contender.character) || catalog.characters[0];
-  const room = character.slots.reduce((sum, s) => sum + s.amount, 0);
-  const used = contender.cards.reduce((sum, id) => sum + (cards[id]?.size || 1), 0);
-  return html`
-    <div class="contender">
-      <div class="row">
-        <input value=${contender.name} onInput=${(e) => onChange({ name: e.target.value })} />
-        <select value=${character.id} onChange=${(e) => onChange({ character: e.target.value })}>
-          ${catalog.characters.map((c) => html`<option value=${c.id}>${c.name}</option>`)}
-        </select>
-      </div>
-      <div class="chips">
-        ${contender.cards.length === 0 && html`<span class="muted">No cards</span>`}
-        ${contender.cards.map((id, i) => html`
-          <span class="chip" style=${{ borderColor: cards[id]?.color || "#888" }}>
-            ${cards[id]?.name || id}
-            <button class="small ghost" onClick=${() => onChange({ cards: contender.cards.filter((_, j) => j !== i) })}>×</button>
-          </span>`)}
-      </div>
-      <div class="row">
-        <select value="" onChange=${(e) => { const id = e.target.value; e.target.value = ""; if (id) onChange({ cards: [...contender.cards, id] }); }}>
-          <option value="">Add card…</option>
-          ${catalog.cards.map((c) => html`<option value=${c.id}>${c.name} (${c.rarity} ${c.kind_name})</option>`)}
-        </select>
-        <span class=${used > room ? "error small" : "muted small"}>${used}/${room} slots</span>
-        <span class="grow"></span>
-        <button class="small ghost" onClick=${onCopy}>Copy</button>
-        ${onRemove && html`<button class="small ghost" onClick=${onRemove}>Remove</button>`}
-      </div>
-    </div>`;
-}
-
-// Adds a player's active character with its current loadout.
-function PlayerImport({ onImport }) {
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState([]);
-  useEffect(() => {
-    if (!query.trim()) { setFound([]); return undefined; }
-    const timer = setTimeout(() => {
-      api("GET", `/api/admin/players?q=${encodeURIComponent(query.trim())}&limit=8`).then(setFound).catch(() => setFound([]));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-  const pick = async (player) => {
-    const data = await api("GET", `${API}/players/${encodeURIComponent(player.id)}`);
-    const character = data.characters.find((c) => c.id === data.active_character);
-    onImport({ name: player.display_name, character: character.id, cards: Object.values(character.loadout).flat() });
-    setQuery("");
-  };
-  return html`
-    <span class="player-import">
-      <input type="search" placeholder="Add a player's loadout…" value=${query} onInput=${(e) => setQuery(e.target.value)} />
-      ${found.length > 0 && html`
-        <span class="found">
-          ${found.map((p) => html`<${ActionButton} class="small ghost" action=${() => pick(p)}>${p.display_name}<//>`)}
-        </span>`}
-    </span>`;
-}
-
 function Results({ result }) {
   const pct = (m) => `${Math.round(m.win_rate * 100)}%`;
   const tone = (m) => (m.win_rate >= 0.6 ? "strong" : m.win_rate <= 0.4 ? "weak" : "even");
-  const detail = (m) => `${m.wins} won · ${m.losses} lost · ${m.draws} drawn · ⌀ ${m.average_duration.toFixed(1)}s`;
+  const detail = (m) => `${m.wins} won · ${m.losses} lost · ${m.draws} drawn · Ø ${m.average_duration.toFixed(1)}s`;
   return html`
     <section class="card">
       <h2>Win rates</h2>
@@ -168,7 +108,7 @@ function Results({ result }) {
               <th>${name}</th>
               ${result.matchups[i].map((m) => m
                 ? html`<td class=${`num ${tone(m)}`} title=${detail(m)}>${pct(m)}${m.draws > 0 && html`<span class="muted small"> (${m.draws} d)</span>`}</td>`
-                : html`<td class="num muted">–</td>`)}
+                : html`<td class="num muted">—</td>`)}
               <td class=${`num ${tone(result.overall[i])}`} title=${detail(result.overall[i])}><b>${pct(result.overall[i])}</b></td>
             </tr>`)}
         </tbody>

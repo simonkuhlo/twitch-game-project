@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Self
+from typing import Protocol, Self
 
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
@@ -102,12 +102,24 @@ class DuelSettings(StrictModel):
 
 @dataclass(frozen=True, kw_only=True)
 class Replay:
-    """A fought duel waiting for its turn in the overlay."""
+    """A fought duel waiting for its turn in the overlay.
+
+    ``starting`` / ``result`` are chat messages around the replay; leave them out for a
+    silent preview (admin simulator) that only plays the overlay cue.
+    """
 
     cue: dict[str, JsonValue]
     duration_ms: int
-    starting: str
-    result: str
+    starting: str | None = None
+    result: str | None = None
+
+
+class ArenaFull(Exception):
+    """The duel replay queue can't take more replays now."""
+
+
+class DuelPreview(Protocol):
+    async def __call__(self, *, cue: dict[str, JsonValue], duration_ms: int) -> None: ...
 
 
 def target_login(user_input: str | None) -> str | None:
@@ -129,8 +141,12 @@ def setup_duels[S: BaseModel](
     auto_equip: bool = True,
     clock: Callable[[], float] = time.monotonic,
     rng: random.Random | None = None,
-) -> None:
-    """Register the duel actions. ``clock`` and ``rng`` can be replaced in tests."""
+) -> DuelPreview:
+    """Register the duel actions. ``clock`` and ``rng`` can be replaced in tests.
+
+    Returns a callable that enqueues a silent duel replay (overlay only, no chat, no DB).
+    It raises :class:`ArenaFull` when the arena is as full as real duels allow.
+    """
     texts = duels.texts
     challenges = Challenges(timeout=duels.challenge_timeout, cooldown=duels.cooldown)
     queue: asyncio.Queue[Replay] = asyncio.Queue()
@@ -152,12 +168,25 @@ def setup_duels[S: BaseModel](
             replay = await queue.get()
             playing = True
             try:
-                await say(replay.starting)
+                if replay.starting is not None:
+                    await say(replay.starting)
                 await ctx.play_cue("duel", duration_ms=replay.duration_ms, **replay.cue)
                 await asyncio.sleep(replay.duration_ms / 1000)
-                await say(replay.result)
+                if replay.result is not None:
+                    await say(replay.result)
             finally:
                 playing = False
+
+    def enqueue(replay: Replay) -> None:
+        nonlocal worker
+        queue.put_nowait(replay)
+        if worker is None or worker.done():
+            worker = ctx.spawn(play_replays(), name="duel_replays")
+
+    async def enqueue_preview(*, cue: dict[str, JsonValue], duration_ms: int) -> None:
+        if waiting() > duels.max_waiting:
+            raise ArenaFull("The arena is full. Try again when the current replay is done.")
+        enqueue(Replay(cue=cue, duration_ms=duration_ms))
 
     def fighter_of(db_view: tuple[dict[str, int], str, Loadout], name: str) -> Combatant:
         _, character_id, loadout = db_view
@@ -269,7 +298,7 @@ def setup_duels[S: BaseModel](
             cards=catalog.card_by_id,
             character_image=images,
         )
-        queue.put_nowait(
+        enqueue(
             Replay(
                 cue=cue,
                 duration_ms=duration_ms,
@@ -277,8 +306,6 @@ def setup_duels[S: BaseModel](
                 result=result_text(result, (a, b)),
             )
         )
-        if worker is None or worker.done():
-            worker = ctx.spawn(play_replays(), name="duel_replays")
 
     def result_text(result: CombatResult, fighters: tuple[Combatant, Combatant]) -> str:
         burned = ""
@@ -342,3 +369,4 @@ def setup_duels[S: BaseModel](
     ctx.action("decline_duel", decline)
     ctx.action("duel_stats", duel_stats)
     ctx.action("duel_leaderboard", leaderboard)
+    return enqueue_preview
