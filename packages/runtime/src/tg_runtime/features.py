@@ -147,11 +147,17 @@ class FeatureContext[S: BaseModel]:
     """Passed to ``FeatureDefinition.setup``. Everything a feature may use."""
 
     def __init__(
-        self, feature: LoadedFeature[S], bus: EventBus, *, data_dir: Path | None = None
+        self,
+        feature: LoadedFeature[S],
+        bus: EventBus,
+        *,
+        data_dir: Path | None = None,
+        page_url: Callable[[], str | None] | None = None,
     ) -> None:
         self._feature = feature
         self._bus = bus
         self._data_dir = data_dir
+        self._page_url = page_url
         self._handlers: dict[str, ActionHandler] = {}
         self._subscriptions: list[Subscription] = []
         self._tasks: set[asyncio.Task[None]] = set()
@@ -166,6 +172,15 @@ class FeatureContext[S: BaseModel]:
     @property
     def settings(self) -> S:
         return self._feature.settings
+
+    def page_url(self) -> str | None:
+        """URL of this feature's player page, or ``None`` when the player page is not served.
+
+        Built from the web server's address (``config/web.toml``), so it follows port and host
+        changes. Features that post a link to their page should use this instead of a hardcoded
+        URL.
+        """
+        return None if self._page_url is None else self._page_url()
 
     @property
     def web_contribution(self) -> WebContribution | None:

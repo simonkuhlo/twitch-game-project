@@ -217,7 +217,7 @@ assets_override_dir = "assets"
 |-----|------|---------|---------|
 | `enabled` | `true`/`false` | `true` | Serve the player page |
 | `host` | text | `"127.0.0.1"` | Network address. `127.0.0.1`: this computer only. `"0.0.0.0"`: also phones and other computers in your network (LAN). The page is plain HTTP, so only open it to a network you trust; see [Player page → Security](player-page.md#security) |
-| `port` | number | `8092` | Port of the player page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
+| `port` | number | `8092` | Port of the player page: `http://<host>:<port>/`. Feature links to their player pages are built from this address. `0` picks any free port (mainly for tests) |
 | `login` | `"device_code"` or `"redirect"` | `"device_code"` | How viewers log in with Twitch; see [Player page → Logging in](player-page.md#logging-in). Both need `client_id` in [`twitch.toml`](#twitchtoml) |
 | `redirect_url` | text | `"http://localhost:8092/login/callback"` | For `login = "redirect"`: where Twitch sends viewers back. Must be registered in your Twitch application exactly like this. Change the port here if you change `port` |
 | `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page |

@@ -337,3 +337,19 @@ async def test_feature_asset_override_wins_over_packaged(tmp_path: Path):
         assert (await client.get("/f/demo/assets/images/missing.svg")).status_code == 404
         assert (await client.get("/f/other/assets/images/weapon.svg")).status_code == 404
     await sessions.close()
+
+
+def test_page_url_is_built_from_web_settings(tmp_path: Path):
+    web = PlayerWeb(WebSettings(port=9999), TwitchApp(None), data_dir=tmp_path)
+    assert web.page_url("cards") == "http://localhost:9999/f/cards/"
+
+
+def test_page_url_uses_bound_port_when_serving(tmp_path: Path):
+    web = PlayerWeb(WebSettings(port=0), TwitchApp(None), data_dir=tmp_path)
+    web.bound_port = 4321
+    assert web.page_url("cards") == "http://localhost:4321/f/cards/"
+
+
+def test_page_url_keeps_non_loopback_host(tmp_path: Path):
+    web = PlayerWeb(WebSettings(host="0.0.0.0", port=8092), TwitchApp(None), data_dir=tmp_path)
+    assert web.page_url("cards") == "http://0.0.0.0:8092/f/cards/"

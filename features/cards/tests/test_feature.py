@@ -78,19 +78,28 @@ def test_broken_placeholder_in_a_chat_text_is_rejected():
 # --- Pack triggers -------------------------------------------------------------------
 
 
-def context(tmp_path: Path, config: str = "") -> Context:
+def context(
+    tmp_path: Path, config: str = "", *, page_url: str | None = "http://localhost:8092/f/cards/"
+) -> Context:
     folder = tmp_path / "config" / "features"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "cards.toml").write_text(config, encoding="utf-8")
     loaded = feature.load(ConfigStore(tmp_path / "config", environ={}))
-    return Context(loaded, InMemoryBus(), data_dir=tmp_path / "data")
+    return Context(loaded, InMemoryBus(), data_dir=tmp_path / "data", page_url=page_url)
 
 
 class Context(FeatureContext[CardsSettings]):
     """Remembers its bus, so tests can listen on it."""
 
-    def __init__(self, loaded: Any, bus: InMemoryBus, *, data_dir: Path) -> None:
-        super().__init__(loaded, bus, data_dir=data_dir)
+    def __init__(
+        self,
+        loaded: Any,
+        bus: InMemoryBus,
+        *,
+        data_dir: Path,
+        page_url: str | None = "http://localhost:8092/f/cards/",
+    ) -> None:
+        super().__init__(loaded, bus, data_dir=data_dir, page_url=lambda: page_url)
         self.bus = bus
 
 
@@ -152,8 +161,14 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
 
 
 class Harness:
-    def __init__(self, tmp_path: Path, config: str = "") -> None:
-        self.ctx = context(tmp_path, config)
+    def __init__(
+        self,
+        tmp_path: Path,
+        config: str = "",
+        *,
+        page_url: str | None = "http://localhost:8092/f/cards/",
+    ) -> None:
+        self.ctx = context(tmp_path, config, page_url=page_url)
         self.bus = self.ctx.bus
         self.db_path = tmp_path / "data" / "cards.sqlite3"
         self.seen: list[Message] = []
@@ -261,6 +276,37 @@ async def test_inventory_command_uses_configured_url_and_text(tmp_path: Path):
     await harness.ctx.close()
 
     assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: https://example.test/cards"]
+
+
+async def test_inventory_command_uses_page_url_from_context(tmp_path: Path):
+    harness = Harness(tmp_path, page_url="http://localhost:9999/f/cards/")
+    await harness.trigger("show_collection", source="chat_command")
+    await harness.ctx.close()
+
+    [message] = harness.of(SendChatMessage)
+    assert message.text == "Alice, manage your cards here: http://localhost:9999/f/cards/"
+
+
+async def test_inventory_command_sends_configured_message_when_url_unavailable(tmp_path: Path):
+    harness = Harness(tmp_path, page_url=None)
+    await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
+    await harness.ctx.close()
+
+    [message] = harness.of(SendChatMessage)
+    assert message.text == "Alice, the player page is not running right now."
+    assert message.reply_to_message_id == "m-1"
+
+
+async def test_inventory_command_unavailable_message_is_configurable(tmp_path: Path):
+    harness = Harness(
+        tmp_path,
+        '[settings.texts]\nplayer_page_unavailable = "{viewer}: no page"\n',
+        page_url=None,
+    )
+    await harness.trigger("show_collection", source="chat_command")
+    await harness.ctx.close()
+
+    assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: no page"]
 
 
 async def test_collection_and_loadout_survive_a_restart(tmp_path: Path):

@@ -7,6 +7,7 @@ feature API (settings, actions, handlers) and the scenario table from config.
 import contextlib
 import logging
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -111,7 +112,8 @@ class GameHost:
         await run_forever()
 
     def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
-        context = FeatureContext(feature, self._bus, data_dir=self._data_dir)
+        page_url = partial(self._web.page_url, feature.key) if self._web is not None else None
+        context = FeatureContext(feature, self._bus, data_dir=self._data_dir, page_url=page_url)
         feature.definition.setup(context)
 
         enabled = feature.enabled_actions.keys()

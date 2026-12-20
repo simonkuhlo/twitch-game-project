@@ -220,3 +220,54 @@ async def test_enabled_action_without_handler_fails_startup(tmp_path: Path):
 
     with pytest.raises(ConfigError, match=r"without a handler: demo\.dance, demo\.wave"):
         await host.run()
+
+
+async def test_host_gives_features_their_page_url(tmp_path: Path):
+    from tg_game.web import PlayerWeb, TwitchApp, WebSettings
+
+    seen: list[str | None] = []
+
+    def setup(ctx: FeatureContext[NoSettings]) -> None:
+        seen.append(ctx.page_url())
+
+        async def wave(event: ActionTriggered) -> None:
+            await ctx.play_cue("waved", viewer=event.viewer.display_name)
+
+        async def sleep(event: ActionTriggered) -> None:
+            raise AssertionError("disabled actions must not run")
+
+        async def dance(event: ActionTriggered) -> None:
+            return None
+
+        ctx.action("wave", wave)
+        ctx.action("sleep", sleep)
+        ctx.action("dance", dance)
+
+    (tmp_path / "defaults.toml").write_text(DEFAULTS, encoding="utf-8")
+    definition = FeatureDefinition(
+        key="demo", root=tmp_path, settings_model=NoSettings, setup=setup
+    )
+    feature = definition.load(ConfigStore(tmp_path / "config", environ={}))
+    web = PlayerWeb(WebSettings(port=0), TwitchApp(None), data_dir=tmp_path)
+    bus = InMemoryBus()
+    host = GameHost(
+        bus,
+        [feature],
+        ScenarioTable(EVERYTHING, feature.enabled_actions),
+        data_dir=tmp_path / "data",
+        web=web,
+    )
+
+    task = asyncio.create_task(host.run())
+    try:
+        for _ in range(200):
+            if web.bound_port:
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    # Setup runs before serving, so the URL comes from the configured port (not the bound one).
+    assert seen == [f"http://localhost:{web.settings.port}/f/demo/"]
