@@ -280,3 +280,56 @@ def test_long_collection_is_shortened_to_one_chat_message(tmp_path: Path):
     assert len(text) <= CHAT_MESSAGE_LIMIT
     assert text.startswith("Alice's cards: Card number 000, ")
     assert text.endswith("more")
+
+
+async def test_new_player_gets_starter_cards_once(tmp_path: Path):
+    config = """
+[settings]
+starter_cards = { pocket_pistol = 2, quick_hand = 1 }
+"""
+    first = Harness(tmp_path, config)
+    await first.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await first.trigger("show_loadout", source="chat_command", chat_message_id="m2")
+    await first.ctx.close()
+
+    collection, loadout = first.of(SendChatMessage)
+    assert "2x Pocket Pistol" in collection.text
+    assert "Quick Hand" in collection.text
+    assert "Pocket Pistol" in loadout.text
+    assert "Quick Hand" in loadout.text
+
+    # Existing player is not granted again (and not duplicated on next sighting).
+    second = Harness(tmp_path, config)
+    await second.trigger("show_collection", source="chat_command", chat_message_id="m3")
+    await second.ctx.close()
+    [collection2] = second.of(SendChatMessage)
+    assert collection2.text == collection.text
+
+
+async def test_existing_player_does_not_get_newly_configured_starters(tmp_path: Path):
+    before = Harness(tmp_path)
+    await before.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await before.ctx.close()
+    [msg] = before.of(SendChatMessage)
+    assert msg.text == "Alice has no cards yet. Open a pack!"
+
+    after = Harness(tmp_path, "[settings]\nstarter_cards = { pocket_pistol = 1 }\n")
+    await after.trigger("show_collection", source="chat_command", chat_message_id="m2")
+    await after.ctx.close()
+    [msg2] = after.of(SendChatMessage)
+    assert msg2.text == "Alice has no cards yet. Open a pack!"
+
+
+async def test_starter_cards_respect_auto_equip(tmp_path: Path):
+    config = """
+[settings]
+auto_equip = false
+starter_cards = { pocket_pistol = 1 }
+"""
+    harness = Harness(tmp_path, config)
+    await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
+    await harness.ctx.close()
+    collection, loadout = harness.of(SendChatMessage)
+    assert "Pocket Pistol" in collection.text
+    assert "Weapons: -" in loadout.text
