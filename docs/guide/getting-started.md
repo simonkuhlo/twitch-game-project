@@ -56,7 +56,7 @@ uv run tgame dev
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
 3. Type `open_pack Alice pack=armory` and press Enter.
 4. An "Alice opened the Armory Pack!" cue appears at the bottom of the page for 6 seconds, revealing two or three random weapon cards, framed in their rarity's color.
-5. Type `show_collection Alice`. The console prints the reply that would go to chat: `[chat] Alice's cards: ...`. `show_loadout Alice` shows that the cards were equipped on Alice's character. Everything is kept in `data/cards.sqlite3` and survives restarts.
+5. Type `show_collection Alice`. The console prints the reply that would go to chat: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows that the cards were equipped on Alice's character. Everything is kept in `data/cards.sqlite3` and survives restarts.
 
 Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.
 

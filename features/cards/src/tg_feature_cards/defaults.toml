@@ -300,7 +300,7 @@ triggers = [
 ]
 
 [actions.show_collection]
-triggers = [{ kind = "chat_command", command = "cards" }]
+triggers = [{ kind = "chat_command", command = "inventory" }]
 
 [actions.show_loadout]
 triggers = [{ kind = "chat_command", command = "loadout" }]

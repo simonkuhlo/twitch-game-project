@@ -63,11 +63,11 @@ More examples:
 > cards.open_pack Bob pack=armory some text the viewer typed
 ```
 
-Chat messages that actions send (e.g. the `!cards` reply) are printed as `[chat] ...`, whether or not Twitch is connected. Characters the terminal can't show (emoji on some Windows code pages, or when the output is piped) are printed as escapes like `\u2694`:
+Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[chat] ...`, whether or not Twitch is connected. Characters the terminal can't show (emoji on some Windows code pages, or when the output is piped) are printed as escapes like `\u2694`:
 
 ```
 > show_collection Alice
-[chat] Alice's cards: Golden Revolver, 2x Rusty Revolver
+[chat] Alice, manage your cards here: http://localhost:8092/f/cards/
 ```
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.
