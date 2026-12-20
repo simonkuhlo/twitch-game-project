@@ -7,7 +7,9 @@
 // (0-based) and {{ $number }} (1-based).
 // {{> path }} includes another template from the feature's assets (path is relative to
 // {{ $assets }}, e.g. {{> cues/card.html }}). Included templates use the same context and
-// can contain placeholders, each blocks and further includes.
+// can contain placeholders, each blocks and further includes. A {field} in the path is
+// replaced by that value, e.g. {{> cues/details/{kind}.html }}: one file per kind. Such a
+// value may only contain letters, digits, _ and -, so it can't leave the asset folder.
 // HTML comments are removed before rendering.
 // All values are HTML-escaped, so viewer names can't inject markup.
 
@@ -29,7 +31,7 @@ function lookup(context, path) {
   return path.split(".").reduce((value, key) => value?.[key], context);
 }
 
-const TAG = /\{\{\s*(#each\s+([$\w.]+)|\/each|>\s*([^\s{}]+)|[$\w.]+)\s*\}\}/g;
+const TAG = /\{\{\s*(#each\s+([$\w.]+)|\/each|>\s*((?:[^\s{}]|\{[$\w.]+\})+)|[$\w.]+)\s*\}\}/g;
 
 // Parses a template into a tree of text, placeholder, each and include nodes.
 function parse(template) {
@@ -79,9 +81,25 @@ async function renderNodes(nodes, context, active) {
   return parts.join("");
 }
 
-async function renderInclude(path, context, active) {
+// Fills the {field} parts of an include path; null if a value isn't a plain name.
+function includePath(path, context) {
+  let valid = true;
+  const filled = path.replace(/\{([$\w.]+)\}/g, (_, field) => {
+    const value = String(lookup(context, field) ?? "");
+    if (!/^[\w-]+$/.test(value)) valid = false;
+    return value;
+  });
+  return valid ? filled : null;
+}
+
+async function renderInclude(template, context, active) {
   const base = context.$assets;
   if (!base) return "";
+  const path = includePath(template, context);
+  if (path === null) {
+    console.error(`Template include ${template}: a {field} is empty or not a plain name`);
+    return "";
+  }
   const url = `${base}/${path.replace(/^\/+/, "")}`;
   if (active.has(url)) {
     console.error(`Template include cycle: ${url}`);

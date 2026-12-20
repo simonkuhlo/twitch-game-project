@@ -1,12 +1,24 @@
 <!--
-  One card face (used by pack_opened.html). Expects the card fields in context:
-  {{ name }}, {{ kind }}, {{ rarity }}, {{ color }}, {{ image }}, {{ description }},
-  plus {{ $assets }} and {{ $index }} (position on the page).
-  To customize, copy this file to assets/cards/cues/card.html and edit the copy.
+  One card face, the "detailed" variant (used by pack_opened.html). Rows from top to bottom:
+  header (name, slot size), image, info bar (kind, rarity), details. The details depend on
+  the kind: cues/card-details/<kind>.html. The look is in cues/card-style.html.
+
+  Expects the card fields in context: {{ name }}, {{ kind }} (weapon, trait, burn_trait,
+  character), {{ kind_name }}, {{ rarity }}, {{ color }}, {{ image }}, {{ description }},
+  {{ size }} (empty for characters), {{ weapon }}, {{ character }}, plus {{ $assets }} and
+  {{ $index }} (position on the page).
+  To customize, copy this file to assets/cards/cues/card.html and edit the copy (the same
+  works for card-style.html and each file in card-details/).
 -->
-      <div class="cards-card" style="--color: {{ color }}; --i: {{ $index }}">
-        <img src="{{ $assets }}/{{ image }}" alt="">
-        <div class="cards-name">{{ name }}</div>
-        <div class="cards-meta">{{ rarity }} · {{ kind }}</div>
-        <div class="cards-text">{{ description }}</div>
+      <div class="cards-card kind-{{ kind }}" style="--color: {{ color }}; --i: {{ $index }}">
+        <div class="cards-header">
+          <span class="cards-name">{{ name }}</span>
+          <span class="cards-size">{{ size }}</span>
+        </div>
+        <div class="cards-image"><img src="{{ $assets }}/{{ image }}" alt=""></div>
+        <div class="cards-info">
+          <span>{{ kind_name }}</span>
+          <span class="cards-rarity">{{ rarity }}</span>
+        </div>
+        <div class="cards-details">{{> cues/card-details/{kind}.html }}</div>
       </div>

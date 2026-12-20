@@ -23,6 +23,7 @@ from tg_feature_cards.domain import (
     Card,
     CardKind,
     Catalog,
+    Character,
     Pack,
     StrictModel,
     WeaponCard,
@@ -126,7 +127,7 @@ def reveal_data(
     shown: list[JsonValue] = [
         {
             "name": card.name,
-            "kind": settings.texts.kinds.of(card.kind),
+            "kind": card.kind,
             "kind_name": settings.texts.kinds.of(card.kind),
             "rarity": settings.rarities[card.rarity].name,
             "color": settings.rarities[card.rarity].color,
@@ -135,12 +136,24 @@ def reveal_data(
             "size": card.size if is_equipable(card) else None,
             "weapon": (
                 {
+                    "weapon_type": card.weapon_type,
+                    "action_type": card.action_type,
                     "damage": card.damage,
                     "accuracy": card.accuracy,
                     "cycle_time": card.cycle_time,
+                    "reload_time": card.reload_time,
                     "max_loaded_ammo": card.max_loaded_ammo,
+                    "crit_multiplier": card.crit_multiplier,
                 }
                 if isinstance(card, WeaponCard)
+                else None
+            ),
+            "character": (
+                {
+                    "stats": card.stats.model_dump(),
+                    "slots": [{"name": g.name, "amount": g.amount} for g in card.slots],
+                }
+                if isinstance(card, Character)
                 else None
             ),
         }

@@ -20,12 +20,21 @@ ul.error { margin: 8px 0; padding-left: 20px; }
 .groups { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
 .group-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
 .empty-slot {
-  flex: 1; min-height: 150px; display: grid; place-items: center;
+  flex: 1; min-height: var(--card-compact-h); display: grid; place-items: center;
   border: 2px dashed var(--border); border-radius: var(--radius); color: var(--muted);
 }
 
 .tabs { display: flex; gap: 6px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 10px; }
+/* Collection: a detailed card per entry, with its count and controls below (the card itself has none). */
+.grid {
+  display: grid; grid-template-columns: repeat(auto-fill, var(--card-detailed-w));
+  justify-content: center; gap: 14px; margin-top: 10px;
+}
+.entry { display: flex; flex-direction: column; gap: 6px; }
+.entry-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.entry-bar .badge { align-self: center; }
+.count { color: var(--gold); font-weight: 700; }
+.entry-bar select { font-size: 13px; padding: 3px 6px; }
 
 .duel-stats { display: flex; gap: 24px; margin-bottom: 10px; }
 .duel-stats div { display: flex; flex-direction: column; align-items: center; }
@@ -38,10 +47,11 @@ table.duels .result.loss { color: var(--error); }
 table.duels .result.draw { color: var(--muted); }
 
 /* Loadout cells and drag and drop (drag.js). */
-.cells { display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px; }
-.cell { display: flex; border-radius: var(--radius); }
+/* A loadout cell is as wide as the card's size in columns; the compact card stretches over it. */
+.cells { display: grid; grid-template-columns: repeat(auto-fill, var(--card-compact-w)); gap: 8px; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: var(--radius); }
 .cell.empty-slot { display: grid; }
-.cell .tile.small { width: auto; flex: 1; }
+.cell .card-face { width: 100%; }
 .group.can-drop .empty-slot { border-color: var(--accent); }
 .drop-ok { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drop-no { outline: 2px solid var(--error); outline-offset: 2px; }
@@ -50,6 +60,6 @@ table.duels .result.draw { color: var(--muted); }
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; }
 .collection.can-drop { outline: 2px dashed var(--border); outline-offset: -2px; }
 .drag-ghost {
-  position: fixed; z-index: 100; pointer-events: none; width: 120px;
+  position: fixed; z-index: 100; pointer-events: none;
   transform: translate(-50%, -50%) rotate(-3deg); opacity: 0.9;
 }

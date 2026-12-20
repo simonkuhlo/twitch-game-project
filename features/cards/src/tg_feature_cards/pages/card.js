@@ -1,22 +1,99 @@
-// The card tile: one card, used by the collection and the loadout.
-// `small` is the compact visual variant (loadout/drag ghost); the full version shows
-// weapon stats and description. `drag` carries drag-and-drop handlers when the card is draggable.
+// The card face: one card, in one of two variants. Used by the collection, the loadout and
+// the drag ghost. It only draws the card; counts, buttons and drag handlers belong to the
+// page around it (app.js).
+//
+//   detailed   header (name, size), image, info bar (kind, rarity), details (by kind)
+//   compact    image, name. Default size from card.css; the page may stretch it, e.g. over
+//              several loadout cells.
+//
+// The details row differs by kind: add or change an entry of DETAILS for a kind's own look.
+// The overlay's card face (assets/cues/card.html) has the same rows and fields.
 
 import { html } from "/static/player.js";
 
-export function CardTile({ card, rarity, count, small, drag = {}, children }) {
-  const color = rarity?.color || "#888";
+export function Card({ card, rarity, variant = "detailed" }) {
+  const style = `--rarity: ${rarity?.color || "#888"}`;
+  const classes = `card-face ${variant} kind-${card.kind}`;
+  if (variant === "compact") {
+    return html`
+      <div class=${classes} style=${style} title=${card.name}>
+        <div class="card-image"><img src=${card.image} alt="" draggable=${false} /></div>
+        <div class="card-name">${card.name}</div>
+      </div>`;
+  }
+  const Details = DETAILS[card.kind] || Description;
   return html`
-    <div class=${`tile ${small ? "small" : ""}`} style=${`--rarity: ${color}`} title=${card.description} ...${drag}>
-      <img src=${card.image} alt="" draggable=${false} />
-      <div class="name">${card.name}${count > 1 ? html` <span class="count">×${count}</span>` : ""}</div>
-      <div class="meta">${rarity?.name || card.rarity} · ${card.kind_name}${card.size > 1 ? ` · size ${card.size}` : ""}</div>
-      ${!small && card.weapon && html`
-        <div class="stats small">
-          ${card.weapon.damage} dmg · ${card.weapon.accuracy}% acc · ${card.weapon.cycle_time}s ·
-          ${card.weapon.max_loaded_ammo} ammo
-        </div>`}
-      ${!small && card.description && html`<div class="desc small">${card.description}</div>`}
-      <div class="actions">${children}</div>
+    <div class=${classes} style=${style}>
+      <div class="card-header">
+        <span class="card-name">${card.name}</span>
+        ${card.size != null && html`<span class="card-size" title="Slot size">${card.size}</span>`}
+      </div>
+      <div class="card-image"><img src=${card.image} alt="" draggable=${false} /></div>
+      <div class="card-info">
+        <span>${card.kind_name}</span>
+        <span class="card-rarity">${rarity?.name || card.rarity}</span>
+      </div>
+      <div class="card-details"><${Details} card=${card} /></div>
     </div>`;
 }
+
+// A card the page doesn't know (e.g. removed from the catalog), in the compact size.
+export function MissingCard({ id }) {
+  return html`
+    <div class="card-face compact missing">
+      <div class="card-name">${id}</div>
+    </div>`;
+}
+
+// --- details by kind ---------------------------------------------------------------
+
+function Description({ card }) {
+  return html`<p class="card-description">${card.description}</p>`;
+}
+
+function WeaponDetails({ card }) {
+  const w = card.weapon;
+  if (!w) return html`<${Description} card=${card} />`;
+  return html`
+    <${StatTable} rows=${[
+      ["Type", w.weapon_type],
+      ["Action", w.action_type],
+      ["Damage", w.damage],
+      ["Accuracy", `${w.accuracy}%`],
+      ["Cycle", `${w.cycle_time}s`],
+      ["Reload", `${w.reload_time}s`],
+      ["Ammo", w.max_loaded_ammo],
+      ["Crit", `×${w.crit_multiplier}`],
+    ]} />`;
+}
+
+function CharacterDetails({ card }) {
+  const c = card.character;
+  if (!c) return html`<${Description} card=${card} />`;
+  return html`
+    <div class="card-columns">
+      <${StatTable} rows=${[
+        ["Health", c.stats.max_health],
+        ["Accuracy", `${c.stats.accuracy}%`],
+        ["Crit", `${c.stats.crit_chance}%`],
+        ["Acts", `${c.stats.action_rate}s`],
+      ]} />
+      <${StatTable} rows=${c.slots.map((s) => [s.name, s.amount])} />
+    </div>`;
+}
+
+function StatTable({ rows }) {
+  return html`
+    <table class="card-stats">
+      <tbody>
+        ${rows.map(([label, value]) => html`<tr><th>${label}</th><td>${value}</td></tr>`)}
+      </tbody>
+    </table>`;
+}
+
+const DETAILS = {
+  weapon: WeaponDetails,
+  trait: Description,
+  burn_trait: Description,
+  character: CharacterDetails,
+};

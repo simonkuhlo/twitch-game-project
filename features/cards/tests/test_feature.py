@@ -4,7 +4,7 @@ import random
 import sqlite3
 from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -19,7 +19,7 @@ from tg_contracts import (
 )
 from tg_feature_cards import CardsSettings, feature
 from tg_feature_cards.chat import ChatTexts, format_player_page
-from tg_feature_cards.domain import WeaponCard, is_equipable, roll_pack
+from tg_feature_cards.domain import CardKind, Character, WeaponCard, roll_pack
 from tg_feature_cards.feature import reveal_data
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, discover_features
 
@@ -52,6 +52,8 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
         "duel_leaderboard",
     }
     assert (loaded.assets_dir / loaded.config.cues["pack_opened"].template).is_file()
+    for kind in get_args(CardKind):  # card.html includes one details file per kind
+        assert (loaded.assets_dir / "cues" / "card-details" / f"{kind}.html").is_file()
     for card in settings.cards:
         assert (loaded.assets_dir / settings.image_of(card)).is_file()
     assert (loaded.assets_dir / settings.images.pack).is_file()
@@ -140,10 +142,11 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
     first_card = cards[0]
     assert isinstance(first_card, WeaponCard)
     last_card = cards[-1]
+    assert isinstance(last_card, Character)
     first: Any = pages[0]
     assert first["cards"][0] == {
         "name": first_card.name,
-        "kind": "Weapon",
+        "kind": "weapon",
         "kind_name": "Weapon",
         "rarity": "Common",
         "color": "#B8B8B8",
@@ -151,23 +154,32 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
         "description": "",
         "size": first_card.size,
         "weapon": {
+            "weapon_type": first_card.weapon_type,
+            "action_type": first_card.action_type,
             "damage": first_card.damage,
             "accuracy": first_card.accuracy,
             "cycle_time": first_card.cycle_time,
+            "reload_time": first_card.reload_time,
             "max_loaded_ammo": first_card.max_loaded_ammo,
+            "crit_multiplier": first_card.crit_multiplier,
         },
+        "character": None,
     }
     last: Any = pages[2]
     assert last["cards"][0] == {
         "name": "Sharpshooter",
-        "kind": "Character",
+        "kind": "character",
         "kind_name": "Character",
         "rarity": "Rare",
         "color": settings.rarities["rare"].color,
         "image": "images/character.svg",
         "description": "",
-        "size": last_card.size if is_equipable(last_card) else None,
+        "size": None,
         "weapon": None,
+        "character": {
+            "stats": last_card.stats.model_dump(),
+            "slots": [{"name": g.name, "amount": g.amount} for g in last_card.slots],
+        },
     }
 
 

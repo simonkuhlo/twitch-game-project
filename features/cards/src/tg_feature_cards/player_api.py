@@ -23,6 +23,7 @@ from tg_feature_cards.domain import (
     BaseStats,
     Card,
     CardKind,
+    Character,
     Loadout,
     WeaponCard,
     clean_loadout,
@@ -52,6 +53,21 @@ class WeaponInfo(BaseModel):
     crit_multiplier: float
 
 
+class SlotInfo(BaseModel):
+    id: str
+    name: str
+    amount: int
+    kinds: list[CardKind]
+    """Empty: any equipable kind."""
+
+
+class CharacterCardInfo(BaseModel):
+    """What a character card shows: its stats and slot groups."""
+
+    stats: BaseStats
+    slots: list[SlotInfo]
+
+
 class CardInfo(BaseModel):
     id: str
     kind: CardKind
@@ -66,14 +82,7 @@ class CardInfo(BaseModel):
     image: str
     """URL of the card's image."""
     weapon: WeaponInfo | None = None
-
-
-class SlotInfo(BaseModel):
-    id: str
-    name: str
-    amount: int
-    kinds: list[CardKind]
-    """Empty: any equipable kind."""
+    character: CharacterCardInfo | None = None
 
 
 class CharacterInfo(BaseModel):
@@ -137,6 +146,9 @@ def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
     weapon = None
     if isinstance(card, WeaponCard):
         weapon = WeaponInfo.model_validate(card, from_attributes=True)
+    character = None
+    if isinstance(card, Character):
+        character = CharacterCardInfo(stats=card.stats, slots=_slot_infos(card))
     return CardInfo(
         id=card.id,
         kind=card.kind,
@@ -148,7 +160,15 @@ def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
         description=card.description,
         image=f"/f/cards/assets/{settings.image_of(card)}",
         weapon=weapon,
+        character=character,
     )
+
+
+def _slot_infos(character: Character) -> list[SlotInfo]:
+    return [
+        SlotInfo(id=g.id, name=g.name, amount=g.amount, kinds=list(g.kinds))
+        for g in character.slots
+    ]
 
 
 def duel_stats_info(db: sqlite3.Connection, player_id: str) -> DuelStatsInfo:
@@ -200,10 +220,7 @@ def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer)
                 id=character.id,
                 name=character.name,
                 stats=character.stats,
-                slots=[
-                    SlotInfo(id=g.id, name=g.name, amount=g.amount, kinds=list(g.kinds))
-                    for g in character.slots
-                ],
+                slots=_slot_infos(character),
             )
             for character in playable
         ],

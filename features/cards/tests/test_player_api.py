@@ -82,6 +82,8 @@ async def test_player_data_lists_owned_cards_rarest_first(
     assert revolver["image"] == "/f/cards/assets/images/weapon.svg"
     assert revolver["kind_name"] == "Weapon"
     assert revolver["weapon"]["damage"] > 0
+    assert revolver["weapon"]["weapon_type"]
+    assert revolver["character"] is None
 
 
 async def test_choosing_a_character_needs_its_card(
@@ -104,6 +106,10 @@ async def test_choosing_a_character_needs_its_card(
     assert card["equipable"] is False
     assert card["size"] is None
     assert card["image"] == "/f/cards/assets/images/character.svg"
+    sharpshooter = settings.character_by_id["sharpshooter"]
+    assert card["character"]["stats"] == sharpshooter.stats.model_dump()
+    assert [s["name"] for s in card["character"]["slots"]] == [g.name for g in sharpshooter.slots]
+    assert card["weapon"] is None
 
     response = await client.put("/api/character", json={"character": "nobody"})
     assert response.status_code == 422

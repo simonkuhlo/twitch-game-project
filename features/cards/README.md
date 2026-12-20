@@ -301,13 +301,32 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) and weapon stats), `owned` (card id → copies), `characters` the player may play (stats and slot groups), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `owned` (card id → copies), `characters` the player may play (stats and slot groups), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
 The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face); `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+
+## Card face
+
+Every card is drawn the same way, on the player page (`pages/card.js`, `pages/card.css`) and in the overlay (`assets/cues/card.html`, `card-style.html`, `card-details/`), in one of two variants. Both have a border in the rarity's color; sizes are the same for every kind.
+
+| Variant | Rows, top to bottom | Used by |
+|---------|---------------------|---------|
+| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection, overlay pack opening |
+| **compact** | Image, name | Player page loadout slots and the card being dragged. A fixed size by default; the page stretches it over every slot a card of size 2+ covers |
+
+The details depend on the kind:
+
+| Kind | Details |
+|------|---------|
+| `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier |
+| `trait`, `burn_trait` | The description |
+| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right |
+
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html`. Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--card-w/-h` in `card-style.html`.
 
 ## Admin panel
 
@@ -563,10 +582,10 @@ Template data:
 | `{{ pack_image }}` | The pack's `image`, or `images.pack`. Use it as `{{ $assets }}/{{ pack_image }}` |
 | `{{ count }}` | Number of cards |
 | `{{ page_ms }}`, `{{ page_count }}` | Page timing; the template uses them for its CSS animation delays |
-| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` / `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` and `{{ weapon }}` (object with `damage`, `accuracy`, `cycle_time`, `max_loaded_ammo`, or null) |
+| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (the key: `weapon`, `trait`, `burn_trait`, `character`), `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` (empty for characters), `{{ weapon }}` (object with `weapon_type`, `action_type`, `damage`, `accuracy`, `cycle_time`, `reload_time`, `max_loaded_ammo`, `crit_multiplier`, or null) and `{{ character }}` (object with `stats`: `max_health`, `accuracy`, `crit_chance`, `action_rate`, and `slots`: list of `name`, `amount`; or null) |
 | `{{ $assets }}` | Asset folder URL |
 
-To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The card face itself lives in [`assets/cues/card.html`](src/tg_feature_cards/assets/cues/card.html) (included by the cue) and can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
+To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card.html`](src/tg_feature_cards/assets/cues/card.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the details per kind in [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
 ### `cards.duel`
 

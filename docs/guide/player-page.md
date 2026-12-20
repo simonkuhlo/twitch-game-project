@@ -19,7 +19,7 @@ For now the page is meant for **this computer and your home network** only ([dec
      - back onto the collection: takes it out.
 
      While dragging, groups that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels. The buttons still work too: *Remove* takes a card out, the collection's *Equip to…* adds one at the end of a group. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
-   - **Collection**: every card the viewer owns, rarest first, with how many copies are still free. Character cards are in it too; they can't be equipped, the active one is marked *Active*.
+   - **Collection**: every card the viewer owns, rarest first, each as a detailed card (name and slot size, image, kind and rarity, details such as weapon stats) with its copies and how many are still free below it. Loadout slots show the cards small (image and name). Character cards are in it too; they can't be equipped, the active one is marked *Active*.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
