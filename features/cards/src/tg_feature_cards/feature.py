@@ -19,7 +19,16 @@ from tg_feature_cards.chat import (
     format_player_page,
     format_player_page_unavailable,
 )
-from tg_feature_cards.domain import Card, CardKind, Catalog, Pack, StrictModel, roll_pack
+from tg_feature_cards.domain import (
+    Card,
+    CardKind,
+    Catalog,
+    Pack,
+    StrictModel,
+    WeaponCard,
+    is_equipable,
+    roll_pack,
+)
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.player_api import player_router
@@ -118,10 +127,22 @@ def reveal_data(
         {
             "name": card.name,
             "kind": settings.texts.kinds.of(card.kind),
+            "kind_name": settings.texts.kinds.of(card.kind),
             "rarity": settings.rarities[card.rarity].name,
             "color": settings.rarities[card.rarity].color,
             "image": settings.image_of(card),
             "description": card.description,
+            "size": card.size if is_equipable(card) else None,
+            "weapon": (
+                {
+                    "damage": card.damage,
+                    "accuracy": card.accuracy,
+                    "cycle_time": card.cycle_time,
+                    "max_loaded_ammo": card.max_loaded_ammo,
+                }
+                if isinstance(card, WeaponCard)
+                else None
+            ),
         }
         for card in cards
     ]

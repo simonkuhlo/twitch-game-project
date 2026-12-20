@@ -1,0 +1,16 @@
+/* The card tile (card.js). Shared page look comes from /static/player.css. */
+
+.tile {
+  display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center;
+  padding: 10px; border-radius: var(--radius); background: var(--panel-2);
+  border: 2px solid var(--rarity); box-shadow: 0 0 10px color-mix(in srgb, var(--rarity) 30%, transparent);
+}
+.tile.small { width: 120px; padding: 8px; }
+.tile img { width: 56px; height: 56px; object-fit: contain; }
+.tile.small img { width: 40px; height: 40px; }
+.tile .name { font-weight: 700; }
+.tile .count { color: var(--gold); }
+.tile .meta { color: var(--rarity); font-size: 12px; }
+.tile .stats, .tile .desc { color: var(--muted); }
+.tile .actions { display: flex; flex-direction: column; gap: 4px; align-items: center; margin-top: auto; }
+.tile select { font-size: 13px; padding: 3px 6px; }
