@@ -1,0 +1,41 @@
+# Opens a "Housekeeping due" issue when enough work was closed since the last session,
+# and closes it again when the session pushes its tag.
+# Explained in docs/housekeeping/README.md#when-it-is-due.
+
+name: Housekeeping due
+
+on:
+  issues:
+    types: [closed]
+  push:
+    tags: ["housekeeping/*"]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays: a safety net if an event was missed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: housekeeping-due
+  cancel-in-progress: false
+
+env:
+  # Closed tasks and instructions since the last housekeeping tag that make a session due.
+  THRESHOLD: 5
+
+jobs:
+  check:
+    name: Check if housekeeping is due
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the housekeeping/* tags and their commits
+      - name: Count work since the last session
+        run: bash .github/scripts/housekeeping-due.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}

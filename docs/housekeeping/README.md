@@ -1,6 +1,12 @@
 # Housekeeping
 
-A housekeeping session keeps the project clean and its state known. It runs at the **end of every goal of 8 points or more**, and otherwise when about **5 pull requests** were merged since the last session ([workflow](../dev/workflow.md#housekeeping)). Run it with the `housekeeping` skill (`.claude/skills/housekeeping/`), which follows this page.
+A housekeeping session keeps the project clean and its state known. Run it with the `housekeeping` skill (`.claude/skills/housekeeping/`), which follows this page.
+
+## When it is due
+
+Housekeeping is **due when 5 or more tasks or instructions were closed as completed** since the last session's tag. The workflow [`housekeeping-due.yml`](../../.github/workflows/housekeeping-due.yml) counts them and opens a *Housekeeping due* issue; it closes that issue again when the session pushes its tag. The session itself is started by hand: run the `housekeeping` skill in Claude Code when the issue appears, or earlier (for example right after a large goal).
+
+The workflow runs when an issue is closed, when a `housekeeping/*` tag is pushed, every Monday as a safety net, and on demand (*Actions → Housekeeping due → Run workflow*). It counts issues closed *as completed* after the commit of the newest `housekeeping/*` tag, leaving out goals (their tasks count), ideas and housekeeping issues; the threshold is `THRESHOLD` in the workflow file. The logic is in [`.github/scripts/housekeeping-due.sh`](../../.github/scripts/housekeeping-due.sh); `DRY_RUN=1 REPO=simonkuhlo/twitch-game-project THRESHOLD=5 bash .github/scripts/housekeeping-due.sh` shows locally what it would do. It counts closed issues, not points, because a workflow's token can't read the fields of a user-owned Project ([decision #89](../decisions.md)).
 
 ## The three phases
 
@@ -36,5 +42,5 @@ Every session ends phase 2 with one question: **which checklist item can become 
    - *Real work*: an issue. Search open issues first; extend an existing one instead of filing a duplicate. Labels as in [filing an issue](../dev/workflow.md#filing-an-issue), `Kind` as fits the work.
 3. **File the report** as an issue labelled `housekeeping` (`Kind = housekeeping`, `Status = Done`), titled `Housekeeping YYYY-MM-DD`, using the [report template](../../.claude/skills/housekeeping/report-template.md). Finding issues are its sub-issues. The report holds a snapshot of the Roadmap view (open issues by Horizon and goal): the Project has no history, so the reports are its history.
 4. **Open a PR** for the small fixes in the repository (branch `chore/housekeeping-YYYY-MM-DD`; not `housekeeping/…`, which is the tag's name), closing the report issue. Without repository changes, close the report issue directly.
-5. **Tag** the commit the session checked (the `main` it started on): `git tag housekeeping/YYYY-MM-DD <commit>` and push the tag. The next session starts there.
+5. **Tag** the commit the session checked (the `main` it started on): `git tag housekeeping/YYYY-MM-DD <commit>` and push the tag. The next session starts there, and the *Housekeeping due* issue closes by itself.
 6. **Improve the process**: if a checklist item was useless or something was missed, change the checklist in the same PR.

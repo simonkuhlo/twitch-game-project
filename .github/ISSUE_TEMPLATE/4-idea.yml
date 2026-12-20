@@ -1,0 +1,28 @@
+name: Idea
+description: A suggestion to discuss before any work starts.
+title: "Idea: "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An idea is discussed in the comments; no work starts from it directly.
+        It is closed **as completed** when it has been turned into goals or tasks (link them),
+        or **as not planned** when it is dropped (say why).
+        On the Project: `Kind`, `Horizon` (usually Later), `Status` stays Backlog; no `Estimate`.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would improve, for whom (streamer, viewers, development).
+  - type: textarea
+    id: questions
+    attributes:
+      label: Open questions
+      description: What needs to be decided before it can become work.

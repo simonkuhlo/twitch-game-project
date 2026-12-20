@@ -1,0 +1,28 @@
+name: Task
+description: One piece of work with a clear result, small enough to estimate (1–8 points).
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title: what should be true afterwards ("Add …", "Fix …").
+        After filing, on the Project: `Kind`, `Horizon`, `Status`, **`Estimate`** (1, 2, 3, 5, 8; split anything bigger).
+        If it belongs to a goal, set *Parent issue* in the side panel. Add an `area:*` or `feature:*` label.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What and why
+      description: What changes, and why it is worth doing.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is in and what is out; hints on how (files, existing code to reuse).
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we can tell it is finished (behaviour, tests, docs).
+    validations:
+      required: true
