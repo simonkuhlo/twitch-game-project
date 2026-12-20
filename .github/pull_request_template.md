@@ -4,7 +4,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run pytest` pass
+- [ ] `uv run ruff check .`, `uv run ruff format .`, `uv run pyright`, `uv run lint-imports`, `uv run pytest` pass (CI checks them too)
 - [ ] Docs updated for every change in behaviour, configuration, commands or features
       (`docs/guide/`, `docs/dev/`, `features/<key>/README.md`, status table in `docs/README.md`)
 - [ ] Decisions recorded in `docs/decisions.md` if any were made

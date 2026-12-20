@@ -1,0 +1,74 @@
+# Continuous integration: every check from CLAUDE.md, on every pull request and on main.
+# Explained in docs/dev/workflow.md#continuous-integration.
+#
+# The job names ("Lint and types", "Tests (ubuntu-latest)", "Tests (windows-latest)") are the
+# required status checks of the "Protect-main" ruleset: renaming a job means updating it there.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+# The workflow only reads the repository; it never pushes or comments.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run for the previous push.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      # --locked: fail if uv.lock doesn't match the pyproject.toml files
+      # (someone changed a dependency and forgot `uv lock`).
+      - name: Install (lockfile must be up to date)
+        id: sync
+        run: uv sync --locked
+
+      # Each check runs even if an earlier one failed, so one run shows every problem.
+      - name: Ruff lint
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff check --output-format=github .
+      - name: Ruff format
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff format --check --diff .
+      - name: Pyright
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run pyright
+      - name: Import rules
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run lint-imports
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false # a Windows failure shouldn't cancel the Ubuntu run, and vice versa
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked
+      # On Linux Chromium also needs system libraries (--with-deps installs them via apt).
+      - name: Install Chromium
+        run: uv run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: Pytest
+        run: uv run pytest

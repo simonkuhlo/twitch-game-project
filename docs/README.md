@@ -29,7 +29,7 @@ Each feature documents itself in its own folder:
 |------|--------------|
 | [Architecture](dev/architecture.md) | Design principles, concepts (features, actions, cues, scenarios), repository layout, packages and the import rules, bus and messages, services and their lifecycle, reconnecting, the web servers and the shared frontend kit (schema form), logging, the manager (typed API, app shell), startup sequence, testing (browser tests) |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
-| [How development is organised](dev/workflow.md) | Milestones, issues and the GitHub Project (fields, views, filing an issue), decisions, when housekeeping runs |
+| [How development is organised](dev/workflow.md) | Milestones, issues and the GitHub Project (fields, views, filing an issue), continuous integration (GitHub Actions), Dependabot, the protected `main` branch, decisions, when housekeeping runs |
 | [Decisions](decisions.md) | Every architecture, game and process decision with its reason, numbered |
 | [Housekeeping](housekeeping/README.md) | The housekeeping session: what it collects, the checklists, the report |
 
@@ -38,6 +38,7 @@ Each feature documents itself in its own folder:
 | Area | What exists |
 |------|-------------|
 | Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev` CLI and the dev console. Import rules are enforced by import-linter. |
+| Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. Every settings model rejects unknown config keys, checked by a test. |
 | Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration and project-level asset overrides. Served by a hardened web server (Host/Origin checks). |
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |

@@ -1,0 +1,24 @@
+# Dependabot opens pull requests for new dependency versions; CI then shows whether they
+# break anything. Explained in docs/dev/workflow.md#dependency-updates.
+
+version: 2
+updates:
+  # Python packages: the workspace's uv.lock (all members share one lockfile).
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+    labels: [area:tooling]
+
+  # The actions used in .github/workflows/ (pinned by commit, version in the comment).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [area:tooling]
