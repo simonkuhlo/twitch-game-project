@@ -161,11 +161,54 @@ class SectionDetails(SectionSummary):
 class SaveRequest(BaseModel):
     value: JsonValue
     version: str
+    replace: bool = False
+    """Write a new file instead of changing the current one (after a *replace* import)."""
 
 
 class SaveResult(SectionDetails):
     changed: list[list[PathPart]]
     """The paths that were written; empty if nothing changed."""
+
+
+type ImportMode = Literal["add", "override", "replace"]
+
+
+class ImportRequest(BaseModel):
+    text: str
+    """The exported file's contents."""
+    mode: ImportMode
+
+
+class ImportResult(_Wire):
+    """An import into one section, not saved yet: the form shows ``value`` as unsaved."""
+
+    value: JsonValue
+    replace: bool
+    """Send it back with the save (``SaveRequest.replace``)."""
+    changed: list[list[PathPart]]
+    warnings: list[str]
+
+
+class ImportAllRequest(ImportRequest):
+    apply: bool = False
+    """False: only report what would change. True: save it."""
+    versions: dict[str, str] = {}
+    """With ``apply``: the section versions from the preview; a section changed since is
+    refused (409)."""
+
+
+class SectionChanges(_Wire):
+    key: str
+    title: str
+    changed: list[list[PathPart]]
+    warnings: list[str]
+    version: str
+
+
+class ImportAllResult(_Wire):
+    sections: list[SectionChanges]
+    warnings: list[str]
+    applied: bool
 
 
 # --- errors --------------------------------------------------------------------------

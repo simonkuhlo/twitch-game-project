@@ -299,6 +299,77 @@ async def test_invalid_settings_come_back_with_field_errors(client: httpx2.Async
     assert response.json()["errors"][0]["path"] == ["port"]
 
 
+async def test_settings_export_and_import_one_section(
+    client: httpx2.AsyncClient, manager: Manager, config: Path
+):
+    exported = await client.get("/api/config/features/cards/export?content=full")
+    assert exported.status_code == 200
+    assert 'filename="features-cards.toml"' in exported.headers["content-disposition"]
+    assert 'section = "features/cards"' in exported.text
+    assert "[[settings.cards]]" in exported.text
+    obs = (await client.get("/api/config/obs/export")).text
+    assert "enabled = false" in obs
+
+    text = obs.replace("enabled = false", "enabled = false\nport = 4999")
+    response = await client.post("/api/config/obs/import", json={"text": text, "mode": "add"})
+    assert response.json()["changed"] == [], "add keeps the current port"
+    response = await client.post("/api/config/obs/import", json={"text": text, "mode": "override"})
+    result = response.json()
+    assert result["changed"] == [["port"]]
+    assert result["value"]["port"] == 4999
+    assert result["replace"] is False
+    assert "4999" not in (config / "obs.toml").read_text(encoding="utf-8"), "only a preview"
+
+    wrong = await client.post("/api/config/web/import", json={"text": obs, "mode": "add"})
+    assert wrong.status_code == 422
+    assert "not 'web'" in wrong.json()["detail"]
+    invalid = await client.post(
+        "/api/config/obs/import", json={"text": "port = 'x'", "mode": "override"}
+    )
+    assert invalid.json()["errors"][0]["path"] == ["port"]
+
+    view = (await client.get("/api/config/obs")).json()
+    response = await client.post(
+        "/api/config/obs/import", json={"text": "port = 4998\n", "mode": "replace"}
+    )
+    saved = await client.put(
+        "/api/config/obs",
+        json={"value": response.json()["value"], "version": view["version"], "replace": True},
+    )
+    assert saved.status_code == 200
+    assert (config / "obs.toml").read_text(encoding="utf-8") == "port = 4998\n"
+
+
+async def test_settings_export_and_import_all_sections(
+    client: httpx2.AsyncClient, manager: Manager, config: Path
+):
+    exported = await client.get("/api/config/export")
+    assert 'filename="tgame-settings.toml"' in exported.headers["content-disposition"]
+    text = exported.text.replace("enabled = false", "enabled = false\nport = 4999")
+
+    request = {"text": text, "mode": "override"}
+    preview = (await client.post("/api/config/import", json=request)).json()
+    assert preview["applied"] is False
+    changes = {s["key"]: s["changed"] for s in preview["sections"]}
+    assert changes["obs"] == [["port"]]
+    assert all(not c for key, c in changes.items() if key != "obs")
+    assert "4999" not in (config / "obs.toml").read_text(encoding="utf-8")
+
+    versions = {s["key"]: s["version"] for s in preview["sections"]}
+    obs_file = config / "obs.toml"
+    obs_file.write_text(obs_file.read_text(encoding="utf-8") + "# edited by hand\n", "utf-8")
+    apply = {**request, "apply": True, "versions": versions}
+    stale = await client.post("/api/config/import", json=apply)
+    assert stale.status_code == 409, "obs.toml changed after the preview"
+
+    preview = (await client.post("/api/config/import", json=request)).json()
+    versions = {s["key"]: s["version"] for s in preview["sections"]}
+    applied = await client.post("/api/config/import", json={**apply, "versions": versions})
+    assert applied.json()["applied"] is True
+    assert "port = 4999" in obs_file.read_text(encoding="utf-8")
+    assert manager.snapshot().system.config_changed is False, "no system was built yet"
+
+
 async def test_errors_have_one_shape(client: httpx2.AsyncClient):
     await client.post("/api/system/start")
     missing = await client.post("/api/services/nope/start")

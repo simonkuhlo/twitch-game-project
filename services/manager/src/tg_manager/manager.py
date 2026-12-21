@@ -54,6 +54,7 @@ from tg_manager.config_editor import (
     SaveRejectedError,
     StaleVersionError,
 )
+from tg_manager.config_transfer import ConfigTransfer
 from tg_manager.system import System, build_system, config_sections
 from tg_runtime import (
     ConfigError,
@@ -137,6 +138,7 @@ class Manager:
         self._environ = os.environ if environ is None else environ
         self._available = discover_features() if available is None else available
         self.editor = ConfigEditor(ConfigStore(config_dir, environ=self._environ), self._environ)
+        self.transfer = ConfigTransfer(self.editor)
         self.sections: dict[str, ConfigSection] = {
             section.key: section
             for section in [*config_sections(self._available), manager_section()]

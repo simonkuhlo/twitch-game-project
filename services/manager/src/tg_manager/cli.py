@@ -3,6 +3,7 @@
 tgame check   validate the configuration and list features and actions
 tgame [run]   start the manager (web UI), which runs the system, until Ctrl+C
 tgame dev     like run, plus a console for triggering actions by hand
+tgame config  export and import settings files (see tg_manager.config_cli)
 """
 
 import argparse
@@ -18,6 +19,7 @@ from typing import TextIO
 
 from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage, Viewer
 from tg_manager import logs
+from tg_manager.config_cli import config_parser, run_config
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.system import System, build_system
 from tg_manager.web import WebServer
@@ -40,12 +42,25 @@ Commands:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tgame", description="Twitch game system")
-    parser.add_argument("command", nargs="?", default="run", choices=["check", "run", "dev"])
+    parser.add_argument(
+        "command", nargs="?", default="run", choices=["check", "run", "dev", "config"]
+    )
     parser.add_argument("--config", type=Path, default=Path("config"), help="config directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
-    args = parser.parse_args()
+    args, rest = parser.parse_known_args()
 
     safe_console(sys.stdout, sys.stderr)
+    if args.command == "config":
+        # Its own parser; --config may come before or after the action. The parent's
+        # default is SUPPRESS so a value given before ``config`` is kept.
+        config_option = argparse.ArgumentParser(add_help=False)
+        config_option.add_argument(
+            "--config", type=Path, default=argparse.SUPPRESS, help="config directory"
+        )
+        config_args = config_parser(config_option).parse_args(rest, namespace=args)
+        sys.exit(run_config(config_args))
+    if rest:
+        parser.error(f"unrecognized arguments: {' '.join(rest)}")
     logs.setup_console(verbose=args.verbose)
     try:
         if args.command == "check":

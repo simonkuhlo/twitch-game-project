@@ -32,6 +32,11 @@
  *   overrides: { path: ConfigPath, source: string }[], secrets: ConfigPath[],
  *   version: string }} SectionDetails
  * @typedef {SectionDetails & { changed: ConfigPath[] }} SaveResult
+ * @typedef {{ value: unknown, replace: boolean, changed: ConfigPath[],
+ *   warnings: string[] }} ImportResult
+ * @typedef {{ key: string, title: string, changed: ConfigPath[], warnings: string[],
+ *   version: string }} SectionChanges
+ * @typedef {{ sections: SectionChanges[], warnings: string[], applied: boolean }} ImportAllResult
  */
 
 /**

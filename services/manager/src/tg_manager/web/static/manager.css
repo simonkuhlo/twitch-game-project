@@ -133,9 +133,11 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 
 /* --- settings ----------------------------------------------------------- */
 .settings { flex-direction: row; overflow: hidden; }
-#sections { list-style: none; margin: 0; padding: 10px; width: 190px; border-right: 1px solid var(--line); overflow: auto; }
-#sections button { width: 100%; text-align: left; border: none; background: none; padding: 5px 8px; }
-#sections button.active { background: var(--raised); }
+#section-list { width: 190px; flex: none; border-right: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; }
+#sections, .all-pages { list-style: none; margin: 0; padding: 10px; }
+.all-pages { border-top: 1px solid var(--line); margin-top: auto; }
+#section-list button { width: 100%; text-align: left; border: none; background: none; padding: 5px 8px; }
+#section-list button.active { background: var(--raised); }
 #section { flex: 1; min-width: 0; overflow: auto; padding: 14px 18px 40px; }
 .section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .section-head h3 { margin: 0; font-size: 16px; }
@@ -144,6 +146,27 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .result.ok { color: var(--ok); }
 .result.bad { color: var(--bad); }
 .error-list { color: var(--bad); margin: 6px 0 12px; padding-left: 18px; }
+.warning-list { color: var(--warn); margin: 6px 0 12px; padding-left: 18px; }
+.notice { color: var(--warn); }
+.grow { flex: 1; }
+.row { display: flex; gap: 8px; align-items: center; }
+
+/* Export menu and import form */
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover { border-color: var(--accent); }
+.menu-items { position: absolute; left: 0; top: calc(100% + 4px); display: flex; flex-direction: column; min-width: 220px; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px; z-index: 2; }
+.menu.end .menu-items { left: auto; right: 0; }
+.menu-items a { color: var(--text); text-decoration: none; padding: 5px 8px; border-radius: 4px; white-space: nowrap; }
+.menu-items a:hover { background: var(--panel); }
+.import-form { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px 12px; margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
+.import-form legend { padding: 0 6px; color: var(--muted); }
+.import-form .modes { display: flex; flex-direction: column; gap: 4px; }
+.import-form .modes label { display: flex; gap: 8px; align-items: baseline; }
+.import-preview { display: flex; flex-direction: column; gap: 8px; }
+#import-changes { margin: 0; padding-left: 18px; }
+#import-changes li { overflow-wrap: anywhere; }
 
 /* The form itself is styled by the kit (/static/common/form/form.css). */
 .small { padding: 1px 7px; font-size: 12px; }

@@ -15,8 +15,16 @@ the whole edited value back. Saving then works like this:
 4. Validate the section with its model, then build the whole system from a temporary copy
    of the config folder, so cross-section mistakes (a scenario naming an unknown fallback,
    an enabled feature that isn't installed) are caught before anything is written.
+
+A save with ``replace=True`` (an imported file in *replace* mode, see
+:mod:`tg_manager.config_transfer`) starts from an empty file instead: the edited value is
+compared with what the section would be without its file, so only values that differ from
+the defaults are written. Secrets already in the file are kept.
+
+:meth:`ConfigEditor.save_many` saves several sections with one system check: all or none.
 """
 
+import dataclasses
 import hashlib
 import os
 import shutil
@@ -51,6 +59,9 @@ class ConfigSection:
     """Shipped defaults below the file layer (a feature's ``defaults.toml``)."""
     applies: str = "system restart"
     """When saved changes take effect, shown in the UI."""
+    versions: Mapping[str, str] = dataclasses.field(default_factory=dict[str, str])
+    """Versions of the packages this section belongs to (a feature's package), by
+    distribution name. Written into exports and compared on import."""
 
 
 @dataclass(frozen=True)
@@ -130,51 +141,105 @@ class ConfigEditor:
     # --- writing -----------------------------------------------------------
 
     def save(
-        self, section: ConfigSection, edited: JsonValue, *, version: str, check: SystemCheck
+        self,
+        section: ConfigSection,
+        edited: JsonValue,
+        *,
+        version: str,
+        check: SystemCheck,
+        replace: bool = False,
     ) -> list[ConfigPath]:
         """Write the user's changes to the section's file. Returns the changed paths."""
-        if version != self._version(section):
+        return self.save_many([SaveItem(section, edited, version, replace=replace)], check)[0]
+
+    def save_many(self, items: Sequence[SaveItem], check: SystemCheck) -> list[list[ConfigPath]]:
+        """Save several sections, checked together: if one fails, nothing is written.
+        Returns the changed paths per item."""
+        prepared = [self._prepare(item) for item in items]
+        written = [p for p in prepared if p.text is not None]
+        if written:
+            with tempfile.TemporaryDirectory(prefix="tgame-check-") as temp:
+                copy = Path(temp) / "config"
+                shutil.copytree(self._store.config_dir, copy)
+                for p in written:
+                    target = copy / p.path.relative_to(self._store.config_dir)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(cast(str, p.text), encoding="utf-8", newline="")
+                try:
+                    check(copy)
+                except ConfigError as error:
+                    message = str(error).replace(str(copy), str(self._store.config_dir))
+                    raise SaveRejectedError(message) from error
+        for p in written:
+            p.path.parent.mkdir(parents=True, exist_ok=True)
+            temp_file = p.path.with_name(f"{p.path.name}.saving")
+            temp_file.write_text(cast(str, p.text), encoding="utf-8", newline="")
+            temp_file.replace(p.path)  # atomic: readers never see a half-written file
+        return [p.changed for p in prepared]
+
+    def _prepare(self, item: SaveItem) -> _Prepared:
+        section = item.section
+        if item.version != self._version(section):
             raise StaleVersionError(f"{self._store.path_of(section.key)} changed meanwhile")
         current = self.view(section)
-        changes = diff(current.value, edited)
-        if not changes:
-            return []
-        self._refuse_unwritable(current, changes)
-
+        changed = [change_path for change_path, _ in diff(current.value, item.edited)]
         path = self._store.path_of(section.key)
-        try:
-            document = tomlkit.parse(path.read_text(encoding="utf-8")) if path.is_file() else None
-        except TOMLKitError as error:
-            raise SaveRejectedError(f"{path} is not valid TOML: {error}") from error
-        document = document if document is not None else tomlkit.document()
+        old = self._parse_file(path)
+        if item.replace:
+            # Compare with the section without its file: what differs goes into a new file.
+            changes = [
+                (change_path, value)
+                for change_path, value in diff(self._without_file(section), item.edited)
+                if not any(_overlaps(change_path, secret) for secret in current.secrets)
+            ]  # secrets are carried over from the old file below
+            document = tomlkit.document()
+        else:
+            changes = diff(current.value, item.edited)
+            if not changes:
+                return _Prepared(path, None, [])
+            document = old
+        self._refuse_unwritable(current, changes)
         for change_path, value in changes:
             apply_change(document, change_path, value)
+        if item.replace:
+            kept = old.unwrap()
+            for secret in current.secrets:
+                value = _lookup(kept, secret, None)
+                if value is not None:
+                    apply_change(document, secret, value)
 
-        validated = self._validate(section, document.unwrap())
+        validated = self.validate_file_layer(section, document.unwrap())
         # Lists replace lower layers as a whole, and a table only shows up as a change when
         # its key is new, so both can be written without values that equal the defaults.
         compact = compact_dump(validated)
         for change_path, value in changes:
             if isinstance(value, list | dict):
                 apply_change(document, change_path, _lookup(compact, change_path, value))
-        text = tomlkit.dumps(document)
-        with tempfile.TemporaryDirectory(prefix="tgame-check-") as temp:
-            copy = Path(temp) / "config"
-            shutil.copytree(self._store.config_dir, copy)
-            target = copy / path.relative_to(self._store.config_dir)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8", newline="")
-            try:
-                check(copy)
-            except ConfigError as error:
-                message = str(error).replace(str(copy), str(self._store.config_dir))
-                raise SaveRejectedError(message) from error
+        return _Prepared(path, tomlkit.dumps(document), changed)
 
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp_file = path.with_name(f"{path.name}.saving")
-        temp_file.write_text(text, encoding="utf-8", newline="")
-        temp_file.replace(path)  # atomic: readers never see a half-written file
-        return [change_path for change_path, _ in changes]
+    def _parse_file(self, path: Path) -> tomlkit.TOMLDocument:
+        if not path.is_file():
+            return tomlkit.document()
+        try:
+            return tomlkit.parse(path.read_text(encoding="utf-8"))
+        except TOMLKitError as error:
+            raise SaveRejectedError(f"{path} is not valid TOML: {error}") from error
+
+    def _without_file(self, section: ConfigSection) -> JsonValue:
+        """The section's effective values if its file were empty."""
+        raw = deep_merge(section.defaults or {}, read_toml(self._store.local_path_of(section.key)))
+        raw = deep_merge(raw, env_overrides(self._store.env_prefix_of(section.key), self._environ))
+        try:
+            return section.model.model_validate(raw).model_dump(mode="json")
+        except ValidationError:
+            return raw
+
+    def file_layer(self, section: ConfigSection) -> RawConfig:
+        """What ``config/<section>.toml`` itself sets."""
+        return read_toml(self._store.path_of(section.key))
+
+    def local_name(self, section: ConfigSection) -> str:
+        return self._store.local_path_of(section.key).name
 
     def _refuse_unwritable(
         self, current: SectionView, changes: list[tuple[ConfigPath, JsonValue]]
@@ -185,14 +250,15 @@ class ConfigEditor:
                 if _overlaps(change_path, override.path):
                     errors.append((change_path, f"set in {override.source}; change it there"))
             if any(_overlaps(change_path, secret) for secret in current.secrets):
-                local = self._store.local_path_of(current.section.key).name
+                local = self.local_name(current.section)
                 errors.append(
                     (change_path, f"secrets are not saved from the UI; put it in {local}")
                 )
         if errors:
             raise SaveRejectedError("Some changes can't be saved to the config file", errors)
 
-    def _validate(self, section: ConfigSection, file_layer: RawConfig) -> BaseModel:
+    def validate_file_layer(self, section: ConfigSection, file_layer: RawConfig) -> BaseModel:
+        """Validate the section as it would be with ``file_layer`` as its file."""
         merged = deep_merge(section.defaults or {}, file_layer)
         merged = deep_merge(merged, read_toml(self._store.local_path_of(section.key)))
         merged = deep_merge(
@@ -203,6 +269,25 @@ class ConfigEditor:
         except ValidationError as invalid:
             errors = [(tuple(e["loc"]), e["msg"]) for e in invalid.errors()]
             raise SaveRejectedError("The new values are invalid", errors) from invalid
+
+
+@dataclass(frozen=True)
+class SaveItem:
+    """One section to save: the edited value and the version it was loaded at."""
+
+    section: ConfigSection
+    edited: JsonValue
+    version: str
+    replace: bool = False
+    """Write a new file instead of changing the current one (see the module docstring)."""
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    path: Path
+    text: str | None
+    """The new file contents; ``None`` if nothing has to be written."""
+    changed: list[ConfigPath]
 
 
 # --- pure helpers (tested directly) ------------------------------------------

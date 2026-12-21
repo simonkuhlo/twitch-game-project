@@ -7,7 +7,7 @@ This folder documents **what the system does today**. Plans and status are on Gi
 | Page | What's in it |
 |------|--------------|
 | [Getting started](guide/getting-started.md) | Install, first run, adding the overlay to OBS |
-| [Manager UI](guide/manager.md) | The web page for starting and stopping services, the live event log and the settings editor |
+| [Manager UI](guide/manager.md) | The web page for starting and stopping services, the live event log and the settings editor (with export and import) |
 | [Command line](guide/cli.md) | `tgame check`, `run`, `dev`, the dev console and feature commands |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, the shared theme, assets |
@@ -37,12 +37,12 @@ Each feature documents itself in its own folder:
 
 | Area | What exists |
 |------|-------------|
-| Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev` CLI and the dev console. Import rules are enforced by import-linter. |
+| Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev / config` CLI and the dev console. Import rules are enforced by import-linter. |
 | Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. Every settings model rejects unknown config keys, checked by a test. |
 | Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration, project-level asset overrides and a shared theme (`--tg-*` tokens, shared with the player page) that a streamer stylesheet can override. Served by a hardened web server (Host/Origin checks). |
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
-| Manager | Web UI to start/stop services, watch the live event log, edit settings and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
+| Manager | Web UI to start/stop services, watch the live event log, edit settings (with export and import of settings files, per page or all pages) and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
 | Player page & admin | Viewer login (Twitch device code or redirect, plus a dev login), sessions, and feature-contributed pages and API routes. An admin area (`/admin`, for the broadcaster and configured admins) with player search and feature-contributed panels and tool pages. |
 | Cards | Collectible card game (weapons, traits, burn traits, characters as cards) from configurable packs with rarity rolls, starter cards and per-pack channel-point rewards. Players keep an inventory, choose a character and build loadouts (auto-equip, drag-and-drop editor). `!duel` runs a deterministic combat simulation and replays it on the overlay; results, stats and a leaderboard are tracked. Admin tools cover player cards/loadouts/duels, a card catalog editor, a balancing simulator and overlay simulators (pack opening and duel replay previews). |
 

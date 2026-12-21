@@ -2,6 +2,7 @@
 
 ```
 uv run tgame [check|run|dev] [--config DIR] [-v]
+uv run tgame config export|import ... [--config DIR]
 ```
 
 Without a command, `tgame` means `tgame run`.
@@ -15,7 +16,7 @@ Without a command, `tgame` means `tgame run`.
 |-----------|---------|
 | `0` | Finished normally (Ctrl+C or `quit` included) |
 | `1` | The manager UI couldn't start, usually because its port is taken (another `tgame` running?) |
-| `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev` |
+| `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev`. For `config`: the export or import was refused |
 
 ## `tgame check`
 
@@ -72,6 +73,34 @@ Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[c
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.
 
+## `tgame config`
+
+Exports settings to a file and imports such a file, like *Export* and *Import* on the manager's [Settings page](manager.md#export-and-import) (same file format, same modes, same checks). It works on the config files only and needs nothing else running; a running system applies an import after a restart.
+
+```
+uv run tgame config export SECTION [--full] [-o FILE]
+uv run tgame config export --all [--full] [-o FILE]
+uv run tgame config import FILE --mode add|override|replace [--section SECTION] [--dry-run]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `SECTION` | A settings page: `app`, `scenarios`, `overlay`, `web`, `obs`, `twitch`, `features/<key>`, `manager` |
+| `--all` | Every page in one file |
+| `--full` | All effective values, not only those that differ from the defaults |
+| `-o FILE` | Write the export to `FILE` instead of printing it |
+| `--mode` | `add`, `override` or `replace`; see [the modes](manager.md#export-and-import) |
+| `--section SECTION` | Page to import into. Without it, the page the file was exported from (or all pages, for an `--all` export). Needed for a file without `tgame_export` line |
+| `--dry-run` | Print what would change, write nothing |
+
+An import prints the changed keys per page (`obs: port`) and warnings, then saves; the whole system is checked first, as for a save in the UI, and if that fails nothing is written. Exit code `2` with the reason (and the invalid keys) when the file is refused.
+
+```
+> uv run tgame config export features/cards -o cards.toml
+> uv run tgame config import cards.toml --mode add --dry-run
+features/cards: settings.cards
+```
+
 ## Feature commands
 
 Features can bring their own commands, run with `uv run <command>`. They work on the configuration only and need nothing else running:
@@ -105,6 +134,7 @@ Useful messages:
 | `Manager UI at http://...` | The manager UI's address |
 | `Configuration is invalid, nothing started` | The error follows; fix it, then press **Start** in the manager UI |
 | `Saved <section>: <keys>` | Settings were saved from the manager UI; they apply after a restart |
+| `Imported settings into <sections>` | A file of all pages was imported in the manager UI; applies after a restart |
 | `Service <name>: running` (or `stopping`, `stopped`, `failed`) | Service lifecycle |
 | `Service <name> failed` | A service crashed; the traceback follows. The other services keep running |
 | `Game host ready with actions: ...` | Features are set up; these actions can be triggered |
