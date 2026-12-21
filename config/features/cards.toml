@@ -34,11 +34,6 @@ name = "Burn traits"
 amount = 3
 kinds = ["burn_trait"]
 
-[[settings.cards.slots]]
-id = "universal"
-name = "Universal"
-amount = 1
-
 [settings.cards.stats]
 max_health = 150.0
 accuracy = 80.0
@@ -69,11 +64,6 @@ id = "burn_traits"
 name = "Burn traits"
 amount = 2
 kinds = ["burn_trait"]
-
-[[settings.cards.slots]]
-id = "universal"
-name = "Universal"
-amount = 1
 
 [settings.cards.stats]
 max_health = 150.0
