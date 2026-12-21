@@ -117,7 +117,7 @@ multiply = 1.15
 id = "trait_fanning"
 name = "Fanning"
 rarity = "rare"
-description = "Double action revolvers fire much faster, but less accurately."
+description = "Single action revolvers fire much faster, but less accurately."
 kind = "trait"
 
 [[settings.cards.rules]]
@@ -125,21 +125,21 @@ on = "combat_start"
 
 [[settings.cards.rules.effects]]
 weapon_types = ["revolver"]
-action_types = ["double"]
+action_types = ["single"]
 type = "modify"
 stat = "action_rate"
 multiply = 0.5
 
 [[settings.cards.rules.effects]]
 weapon_types = ["revolver"]
-action_types = ["double"]
+action_types = ["single"]
 type = "modify"
 stat = "cycle_time"
 multiply = 0.5
 
 [[settings.cards.rules.effects]]
 weapon_types = ["revolver"]
-action_types = ["double"]
+action_types = ["single"]
 type = "modify"
 stat = "weapon_accuracy"
 multiply = 0.7
