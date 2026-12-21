@@ -218,11 +218,11 @@ size = 2
 kind = "weapon"
 weapon_type = "rifle"
 action_type = "lever"
-damage = 10.0
+damage = 60.0
 accuracy = 70.0
 cycle_time = 1.0
-reload_time = 2.0
-max_loaded_ammo = 6
+reload_time = 4.0
+max_loaded_ammo = 7
 crit_multiplier = 2.0
 
 [[settings.cards]]
@@ -233,12 +233,12 @@ image = "images/weapon_pax.webp"
 kind = "weapon"
 weapon_type = "revolver"
 action_type = "single"
-damage = 10.0
+damage = 50.0
 accuracy = 70.0
 cycle_time = 1.0
-reload_time = 2.0
+reload_time = 5.0
 max_loaded_ammo = 6
-crit_multiplier = 2.0
+crit_multiplier = 3.0
 
 [[settings.cards]]
 id = "weapon_sparks"
@@ -249,12 +249,12 @@ size = 2
 kind = "weapon"
 weapon_type = "rifle"
 action_type = "single"
-damage = 10.0
-accuracy = 70.0
+damage = 140.0
+accuracy = 80.0
 cycle_time = 1.0
-reload_time = 2.0
-max_loaded_ammo = 6
-crit_multiplier = 2.0
+reload_time = 5.0
+max_loaded_ammo = 1
+crit_multiplier = 4.0
 
 [[settings.cards]]
 id = "weapon_mosin_nagant"
@@ -265,13 +265,12 @@ size = 3
 kind = "weapon"
 weapon_type = "rifle"
 action_type = "bolt"
-damage = 10.0
+damage = 100.0
 accuracy = 70.0
 cycle_time = 1.0
-reload_time = 2.0
-max_loaded_ammo = 6
-crit_multiplier = 2.0
-
+reload_time = 3.0
+max_loaded_ammo = 5
+crit_multiplier = 4.0
 [settings.images]
 trait = "images/120px-World_Item_Regular_Trait_Spur.webp"
 burn_trait = "images/120px-World_Item_Burn_Trait_Spur.webp"
