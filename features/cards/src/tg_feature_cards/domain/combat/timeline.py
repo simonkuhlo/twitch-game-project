@@ -89,8 +89,10 @@ class Attack(_Event):
     """In percent."""
     hit: bool
     crit: bool
+    blocked: bool = False
+    """It would have hit (critically, with ``crit``), but a trait of the target blocked it."""
     damage: float
-    """0 on a miss."""
+    """0 on a miss or when blocked."""
     target_health: float
     """The target's health after the damage, at least 0 (traits may still save them)."""
     ammo: int | None

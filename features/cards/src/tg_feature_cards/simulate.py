@@ -91,6 +91,8 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
         case Attack():
             if not event.hit:
                 outcome = "miss"
+            elif event.blocked:
+                outcome = "blocked"
             else:
                 crit = " CRIT" if event.crit else ""
                 outcome = (

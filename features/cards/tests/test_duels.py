@@ -260,6 +260,28 @@ def test_replay_shows_traits_and_draws(tmp_path: Path):
     assert [(p["text"], p["kind"]) for p in fighters[1]["popups"]] == [("Smoke Bomb", "debuff")]
 
 
+def test_replay_shows_a_blocked_hit_without_a_health_change():
+    armor = TraitCard.model_validate(
+        {
+            "id": "armor",
+            "name": "Armor",
+            "kind": "burn_trait",
+            "rarity": "common",
+            "rules": [{"on": "incoming_hit", "effects": [{"type": "block"}]}],
+        }
+    )
+    a = Combatant(name="Alice", character=character(), weapons=(GUN,))
+    b = Combatant(name="Bob", character=character(), traits=(armor,))
+    result = simulate([[a], [b]], CombatRules(time_limit=2), random.Random(1))
+    data, _ = replay_data(
+        result, (a, b), replay=ReplaySettings(), cards={"armor": armor}, character_image={}
+    )
+    fighters: Any = data["fighters"]
+    popups = [(p["text"], p["kind"]) for p in fighters[1]["popups"]]
+    assert popups == [("Armor", "burn"), ("BLOCKED", "saved"), ("-40", "hit")]
+    assert [state["value"] for state in fighters[1]["health"]] == [60]
+
+
 # --- Chat flow, with a real database -----------------------------------------------------
 
 FAST = """

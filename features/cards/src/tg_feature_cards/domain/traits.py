@@ -41,6 +41,8 @@ type Trigger = Literal[
     "hit",
     "miss",
     "crit",
+    "incoming_hit",
+    "incoming_crit",
     "damage_taken",
     "lethal_damage",
 ]
@@ -50,6 +52,8 @@ type Trigger = Literal[
 - ``before_attack`` / ``after_attack``: around each of the owner's own attacks.
 - ``hit`` / ``miss`` / ``crit``: the owner's attack hit, missed, or hit critically (``hit``
   fires for critical hits too).
+- ``incoming_hit`` / ``incoming_crit``: the owner is about to be hit, normally or critically
+  (never both), before any damage. Effects can stop it (``block``).
 - ``damage_taken``: the owner was hit and survived.
 - ``lethal_damage``: a hit would kill the owner. Effects can still save them (``set_health``).
 """
@@ -126,21 +130,40 @@ class SetHealthEffect(StrictModel):
     """At most the owner's max health."""
 
 
-type Effect = Annotated[ModifyEffect | ResetEffect | SetHealthEffect, Field(discriminator="type")]
+class BlockEffect(StrictModel):
+    """Stops the hit that fired an ``incoming_hit`` / ``incoming_crit`` rule: no damage, and
+    no further rules of either fighter react to it as a hit."""
+
+    type: Literal["block"] = "block"
+
+
+type Effect = Annotated[
+    ModifyEffect | ResetEffect | SetHealthEffect | BlockEffect, Field(discriminator="type")
+]
 
 
 class TraitRule(WeaponFilter):
     """One "when → do" of a trait. A burn trait is used up the first time any rule fires.
 
     ``weapon_types`` / ``action_types`` limit the rule to attacks with such weapons: the
-    owner's own weapon, or for ``damage_taken`` / ``lethal_damage`` the attacker's.
+    owner's own weapon, or for the triggers about being attacked (``incoming_hit``,
+    ``incoming_crit``, ``damage_taken``, ``lethal_damage``) the attacker's.
     """
 
     on: Trigger
+    health_below: float | None = Field(default=None, gt=0, le=100)
+    """Only with ``damage_taken``: fires only while the owner's health is below this percentage
+    of their max health."""
     effects: tuple[Effect, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _filter_fits_trigger(self) -> Self:
         if self.on == "combat_start" and self.filters_weapons:
             raise ValueError("`combat_start` involves no weapon, so it can't filter weapons")
+        if self.health_below is not None and self.on != "damage_taken":
+            raise ValueError("`health_below` only works with `damage_taken`")
+        if self.on not in ("incoming_hit", "incoming_crit") and any(
+            isinstance(effect, BlockEffect) for effect in self.effects
+        ):
+            raise ValueError("`block` only works with `incoming_hit` or `incoming_crit`")
         return self

@@ -51,6 +51,7 @@ from tg_feature_cards.domain.combat.timeline import (
     TraitFired,
 )
 from tg_feature_cards.domain.traits import (
+    BlockEffect,
     Effect,
     ModifyEffect,
     ResetEffect,
@@ -145,6 +146,8 @@ class _Fighter:
     """Position in the initiative order."""
     health: float = 0
     alive: bool = True
+    blocking: bool = False
+    """A ``block`` effect stops the hit being resolved right now."""
     modifiers: list[Modifier] = field(default_factory=list[Modifier])
     burned: list[str] = field(default_factory=list[str])
 
@@ -293,6 +296,12 @@ class _Combat:
             crit = self.rng.random() * 100 < self.stat(fighter, "crit_chance", weapon)
             if crit:
                 damage *= self.stat(fighter, "crit_multiplier", weapon)
+            # The target's traits may block the hit.
+            target.blocking = False
+            self.fire(target, "incoming_crit" if crit else "incoming_hit", card)
+        blocked = hit and target.blocking
+        if blocked:
+            damage = 0.0
         self.emit(
             Attack(
                 t=self.now,
@@ -303,12 +312,15 @@ class _Combat:
                 hit_chance=hit_chance,
                 hit=hit,
                 crit=crit,
+                blocked=blocked,
                 damage=damage,
                 target_health=max(target.health - damage, 0),
                 ammo=weapon.ammo,
             )
         )
-        if hit:
+        if blocked:
+            pass  # neither a hit nor a miss for anybody's traits
+        elif hit:
             # 6. Apply damage.
             self.damage(target, damage, weapon=card)
             if self.ended:
@@ -387,8 +399,14 @@ class _Combat:
                 continue
             if trigger == "lethal_damage" and owner.health > 0:
                 break  # already saved by an earlier trait: don't use up more
+            if trigger in ("incoming_hit", "incoming_crit") and owner.blocking:
+                break  # already blocked by an earlier trait
             for rule in trait.card.rules:
                 if rule.on != trigger or not rule.matches(weapon_type, action_type):
+                    continue
+                if rule.health_below is not None and (
+                    owner.health >= self.stat(owner, "max_health") * rule.health_below / 100
+                ):
                     continue
                 self.emit(
                     TraitFired(t=self.now, fighter=owner.name, card=trait.card.id, trigger=trigger)
@@ -430,6 +448,8 @@ class _Combat:
                                 count=len(removed),
                             )
                         )
+            case BlockEffect():
+                owner.blocking = True
             case SetHealthEffect():
                 owner.health = min(effect.health, self.stat(owner, "max_health"))
                 self.emit(

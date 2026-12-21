@@ -33,6 +33,8 @@ class ReplayTexts(StrictModel):
     miss: str = "MISS"
     hit: str = "-{damage}"
     crit: str = "CRIT -{damage}"
+    blocked: str = "BLOCKED"
+    """A trait stopped a hit (e.g. a helmet)."""
     reloading: str = "Reloading"
     knocked_out: str = "K.O."
     saved: str = "{health} HP!"
@@ -47,7 +49,7 @@ class ReplayTexts(StrictModel):
             self.crit.format(damage=1)
             self.saved.format(health=1)
             self.win.format(winner="w")
-            for text in (self.miss, self.reloading, self.knocked_out, self.draw):
+            for text in (self.miss, self.blocked, self.reloading, self.knocked_out, self.draw):
                 text.format()
         except (KeyError, IndexError, ValueError) as error:
             raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
@@ -113,6 +115,8 @@ def replay_data(
         match event:
             case Attack(hit=False):
                 popups[event.target].append((at(event.t), texts.miss, "miss"))
+            case Attack(blocked=True):
+                popups[event.target].append((at(event.t), texts.blocked, "saved"))
             case Attack():
                 damage = f"{event.damage:.0f}"
                 text = (texts.crit if event.crit else texts.hit).format(damage=damage)

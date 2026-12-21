@@ -158,7 +158,7 @@ The steps, in order:
 2. **Ammo**: one ammo is used, unless `max_loaded_ammo = 0` (infinite).
 3. **Hit roll**: hit chance = character `accuracy` × weapon `accuracy` (both in percent, with modifiers), e.g. 80 % × 75 % = 60 %. A miss goes to step 7.
 4. **Base damage**: the weapon's `damage`, with modifiers.
-5. **Crit roll**: chance = the character's `crit_chance` (with modifiers, including ones filtered to this weapon). A critical hit multiplies the damage by the weapon's `crit_multiplier`.
+5. **Crit roll**: chance = the character's `crit_chance` (with modifiers, including ones filtered to this weapon). A critical hit multiplies the damage by the weapon's `crit_multiplier`. Then the target's `incoming_hit` or `incoming_crit` traits fire; if one **blocks** the hit, it deals no damage and counts neither as a hit nor as a miss for any trait (go to step 7).
 6. **Apply damage** to the target.
 7. **End action**: with ammo left (or infinite), the weapon is **cycling** for its `cycle_time`; without, it is **reloading** for its `reload_time`, is then loaded again and cycles once more.
 
@@ -198,8 +198,9 @@ A rule, an entry of `rules`:
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `on` | trigger, see below | required | When the rule fires |
-| `weapon_types` | list of `weapon_types` | `[]` | Only for attacks with such weapons: the owner's own weapon, or for `damage_taken` / `lethal_damage` the attacker's. Not allowed with `combat_start` |
+| `weapon_types` | list of `weapon_types` | `[]` | Only for attacks with such weapons: the owner's own weapon, or for `incoming_hit` / `incoming_crit` / `damage_taken` / `lethal_damage` the attacker's. Not allowed with `combat_start` |
 | `action_types` | list of `action_types` | `[]` | Same, by action type |
+| `health_below` | percent (above 0, up to 100) | not set | Only with `damage_taken`: fires only while the owner's health is below this percentage of their max health |
 | `effects` | list of effects, at least 1 | required | What happens, in order |
 
 Triggers (`on`):
@@ -212,6 +213,8 @@ Triggers (`on`):
 | `hit` | The owner's attack hit (also on critical hits) |
 | `crit` | The owner's attack hit critically (after `hit`) |
 | `miss` | The owner's attack missed |
+| `incoming_hit` | The owner is about to be hit by a **non-critical** hit, before any damage. Once a trait blocks it, further `incoming_hit` traits don't fire |
+| `incoming_crit` | Same for a **critical** hit (`incoming_hit` doesn't fire for it) |
 | `damage_taken` | The owner was hit and survived |
 | `lethal_damage` | A hit would kill the owner. If an effect sets their health above 0, they survive; further `lethal_damage` traits then don't fire |
 
@@ -222,6 +225,7 @@ Effects, told apart by `type`:
 | `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `enemies` and `all` mean the living fighters at that moment |
 | `"reset"` | `stack`, `target` (default `"self"`) | Removes all stacks with that name |
 | `"set_health"` | `health` (> 0) | Sets the owner's health, at most their max health. On `lethal_damage` it saves them |
+| `"block"` | | Only with `incoming_hit` / `incoming_crit`: stops that hit, so it deals no damage |
 
 **Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels), one copy each is then removed from the inventory). Each equipped copy fires on its own.
 
@@ -248,7 +252,7 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 | `trait_fired` | `fighter`, `card`, `trigger` | A rule fired; its effects follow |
 | `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `until` (or `null`), `stacks` | A `modify` effect |
 | `modifier_ended` | `fighter`, `card`, `stat`, `reason` (`expired` or `reset`), `count` | A modifier ran out or was reset |
-| `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
+| `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `blocked` (a trait stopped the hit; `damage` is then 0), `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
 | `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
 | `health_set` | `fighter`, `card`, `health` | A `set_health` effect |
 | `card_burned` | `fighter`, `card` | A burn trait was used up |
@@ -522,7 +526,7 @@ A pack, `[[settings.packs]]`:
 | `outro_ms` | `4000` | Shown after the fight (the winner) |
 | `texts` | see below | Texts in the overlay |
 
-`[settings.duels.replay.texts]`: `miss` (`"MISS"`), `hit` (`"-{damage}"`), `crit` (`"CRIT -{damage}"`), `reloading` (`"Reloading"`), `knocked_out` (`"K.O."`), `saved` (`"{health} HP!"`, when a trait sets health), `win` (`"{winner} wins!"`), `draw` (`"Draw!"`).
+`[settings.duels.replay.texts]`: `miss` (`"MISS"`), `hit` (`"-{damage}"`), `crit` (`"CRIT -{damage}"`), `blocked` (`"BLOCKED"`, when a trait stops a hit), `reloading` (`"Reloading"`), `knocked_out` (`"K.O."`), `saved` (`"{health} HP!"`, when a trait sets health), `win` (`"{winner} wins!"`), `draw` (`"Draw!"`).
 
 `[settings.duels.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
 
