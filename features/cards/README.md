@@ -311,7 +311,7 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pa
 
 ## Card face
 
-Every card is drawn the same way, on the player page (`pages/card.js`, `pages/card.css`) and in the overlay (`assets/cues/card-detailed.html` with `card-details/`, `card-compact.html` with `card-compact/`, the look of both in `card-style.html`), in one of two variants. Both have a border in the rarity's color; sizes are the same for every kind.
+Every card is drawn the same way, on the player page (`pages/card.js`, `pages/card.css`) and in the overlay (`assets/cues/card-detailed.html` with `card-details/`, `card-compact.html` with `card-compact/`, the look of both in `card-style.html`), in one of two variants. Both have a border in the rarity's color; sizes are the same for every kind. Everything else (panel, text, fonts) comes from the shared theme (`--tg-*` variables, see [Overlay → Theme](../../docs/guide/overlay.md#theme)), on the player page through `player.css`, so both places look alike.
 
 | Variant | Rows, top to bottom | Used by |
 |---------|---------------------|---------|
@@ -326,7 +326,7 @@ The details depend on the kind:
 | `trait`, `burn_trait` | The description |
 | `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right |
 
-The overlay's compact card has one line under the name, in the rarity's color, also by kind:
+The overlay's compact card has one line under the name, in the theme's accent colour, also by kind:
 
 | Kind | Line |
 |------|------|
@@ -595,7 +595,7 @@ Template data:
 | `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (the key: `weapon`, `trait`, `burn_trait`, `character`), `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` (empty for characters), `{{ weapon }}` (object with `weapon_type`, `action_type`, `damage`, `accuracy`, `cycle_time`, `reload_time`, `max_loaded_ammo`, `crit_multiplier`, or null) and `{{ character }}` (object with `stats`: `max_health`, `accuracy`, `crit_chance`, `action_rate`, and `slots`: list of `name`, `amount`; or null) |
 | `{{ $assets }}` | Asset folder URL |
 
-To customize it, copy [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) to `assets/cards/cues/pack_opened.html` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card-compact.html`](src/tg_feature_cards/assets/cues/card-compact.html) and [`card-detailed.html`](src/tg_feature_cards/assets/cues/card-detailed.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the parts per kind in [`card-compact/`](src/tg_feature_cards/assets/cues/card-compact/) and [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
+The cue is markup in [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) and look and animation in [`pack_opened-style.html`](src/tg_feature_cards/assets/cues/pack_opened-style.html) (included by it; no placeholders, the timing arrives as CSS variables on the root element). To customize either, copy it to `assets/cards/cues/` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card-compact.html`](src/tg_feature_cards/assets/cues/card-compact.html) and [`card-detailed.html`](src/tg_feature_cards/assets/cues/card-detailed.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the parts per kind in [`card-compact/`](src/tg_feature_cards/assets/cues/card-compact/) and [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
 ### `cards.duel`
 
@@ -615,7 +615,7 @@ Template data:
 | `{{#each fighters}}` | Side 0 first. Per fighter: `{{ name }}`, `{{ side }}`, `{{ character }}` (its name), `{{ image }}`, `{{ max_health }}`, `{{ won }}` (`true`/`false`), `{{#each weapons}}` and `{{#each traits}}` (card names as `{{ $item }}`), `{{#each health}}` (`{{ at_ms }}`, `{{ pct }}`, `{{ value }}`: the health after each change) and `{{#each popups}}` (`{{ at_ms }}`, `{{ text }}`, `{{ kind }}`: `miss`, `hit`, `crit`, `trait`, `burn`, `debuff`, `reload`, `ko` or `saved`; `{{ lane }}`: 0, or more for popups at the same moment) |
 | `{{ $assets }}` | Asset folder URL |
 
-Customize it like the other cue: copy [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html) to `assets/cards/cues/duel.html`; character images go to `assets/cards/images/`.
+Like the pack cue, it is markup in [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html) and look and animation in [`duel-style.html`](src/tg_feature_cards/assets/cues/duel-style.html), including the popup colours per kind. Customize either by copying it to `assets/cards/cues/`; character images go to `assets/cards/images/`.
 
 ## Code layout
 

@@ -1,0 +1,72 @@
+<!--
+  The look and animation of the "cards.pack_opened" cue (pack_opened.html). Plain CSS, no
+  placeholders: what depends on the cue's data arrives as custom properties on
+  .cards-opened (--page-ms, --pages, --grid-card-w). Colours come from the shared theme
+  (--tg-* variables), the banner is a shared .tg-panel; the card faces have their own
+  look in card-style.html.
+-->
+<style>
+  .cards-opened {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    color: var(--tg-text);
+    font: 700 22px/1.25 var(--tg-font);
+  }
+
+  .cards-opened .cards-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 22px 8px 12px;
+    animation:
+      tg-pop-in 400ms var(--tg-ease-pop) both,
+      tg-fade-out 400ms ease-in forwards;
+    animation-delay: 0ms, calc(var(--pages) * var(--page-ms) - 400ms);
+  }
+
+  .cards-opened .cards-head img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cards-opened .cards-head b {
+    color: var(--tg-gold);
+  }
+
+  /* All pages share a grid cell; each is visible only during its turn. */
+  .cards-opened .cards-pages {
+    display: grid;
+  }
+
+  .cards-opened .cards-page {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: flex-start;
+    gap: 14px;
+    max-width: calc(3 * var(--grid-card-w) + 2 * 14px); /* three cards per row */
+    opacity: 0;
+    animation:
+      tg-show 300ms ease-out forwards,
+      tg-fade-out 300ms ease-in forwards;
+    animation-delay:
+      calc(var(--page) * var(--page-ms)),
+      calc((var(--page) + 1) * var(--page-ms) - 300ms);
+  }
+
+  /* Card appearance is in card-style.html; this handles the entrance only. */
+  .cards-opened .cards-card {
+    animation: cards-flip 600ms cubic-bezier(.2, 1.2, .4, 1) both;
+    animation-delay: calc(var(--page) * var(--page-ms) + 250ms + var(--i) * 180ms);
+  }
+
+  @keyframes cards-flip {
+    from {
+      transform: perspective(600px) rotateY(90deg) scale(.7);
+      opacity: 0;
+    }
+  }
+</style>
