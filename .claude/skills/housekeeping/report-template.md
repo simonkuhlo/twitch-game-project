@@ -17,6 +17,14 @@ Range: `housekeeping/<previous>`..`<commit checked>` (<date> – <date>)
 
 **Next to automate:** <checklist item> → #n (or: none this time, why)
 
+## Open bugs
+
+<!-- Every open issue labelled `bug`, oldest first, with its age in days; or "none". -->
+
+| Bug | Open for | State |
+|-----|----------|-------|
+| #n <title> | <days> days | reproduced, estimated / needs info / … |
+
 ## Roadmap snapshot
 
 <!-- Open issues from the Project, by Horizon then goal, with Estimate. -->

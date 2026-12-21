@@ -12,12 +12,23 @@ Everything is an issue, so everything lives on the Project and can be created an
 | **Goal** | An issue labelled `goal`; its sub-issues are its tasks, its body says what it is for and when it is done (`Done when: …`) | One branch (`goal/<number>-<slug>`) and one pull request that closes the goal and all its tasks; the PR body holds the walkthrough |
 | **Instruction** | An issue labelled `instruction`: something that should be done, but whose size and shape are not clear yet. The assignee works them out and may ask back in the comments | Carried out directly (its own branch and PR, or no code at all) and closed with a summary; or turned into tasks or a goal and closed with links to them |
 | **Idea** | An issue labelled `idea`: a suggestion to discuss. No work starts from it | Nothing by itself. Closed *as completed* once it has been turned into goals or tasks (linked in a comment), or *as not planned* when it is dropped (with the reason) |
+| **Bug** | An issue labelled `bug`: something that does not work as it should, with the steps to reproduce it. See [bugs](#bugs) | Like a task once it is reproduced and estimated: its own branch (`fix/<number>-<slug>`) and PR that closes it, or a task of a goal. Closed *as not planned* if it can't be reproduced |
 
 A goal can be small (two tasks) or large. A theme too big for one pull request (e.g. a co-op boss fight) is a goal whose sub-issues are smaller goals, each delivered as above. Milestones are no longer used ([decision #87](../decisions.md)); M0–M15 stay as closed milestones for history.
 
 There are no sprints. Work happens in bursts, so the goal is the rhythm: it ends with something that runs.
 
-Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/); blank issues are switched off. The form sets the shape's label (a task has none). The shape is a label and not a Project field because forms can set labels but not Project fields. `Kind` stays what the work is about (feature, fix, chore, housekeeping) and applies to every shape ([decision #88](../decisions.md)).
+Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_TEMPLATE/); blank issues are switched off. The form sets the shape's label (a task has none; a bug gets `bug`). The shape is a label and not a Project field because forms can set labels but not Project fields. `Kind` stays what the work is about (feature, fix, chore, housekeeping) and applies to every shape ([decision #88](../decisions.md)).
+
+### Bugs
+
+Anyone who finds a bug files it with the **Bug** form. It asks for what happened and what should have, the steps to reproduce, how the game was running (`tgame run`, `tgame dev`, tests or CI), the version (commit), the operating system, the feature or area, and log output and configuration with secrets removed.
+
+1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; [housekeeping](../housekeeping/tracker.md) catches the ones that were missed.
+2. **Triage**: reproduce it, add the `area:*`/`feature:*` label, ask in the comments if something is missing. Once it is reproduced it gets an `Estimate` and is *Ready* like a task; a fix bigger than 8 points becomes a goal.
+3. A bug that can't be reproduced any more is closed *as not planned* with a comment.
+
+Every housekeeping report lists the open bugs and how long they have been open. A fixed bug is a closed issue like a task, so it counts towards [housekeeping being due](#housekeeping).
 
 ### Estimates
 
@@ -63,8 +74,8 @@ Under the Project's *Workflows*: **Auto-add to project** for `is:issue,pr is:ope
 
 ### Filing an issue
 
-1. *New issue* in the repository (or *Add item* → *Create new issue* in the Project) and pick the form for its [shape](#units-of-work): **Idea** if it still needs discussion, **Instruction** if it should be done but needs shaping, **Task** if you can say what "done" is and estimate it, **Goal** for several tasks.
-2. Title: tasks and instructions say what should be true afterwards ("Add …", "Fix …"), goals name the outcome, ideas start with `Idea:`.
+1. *New issue* in the repository (or *Add item* → *Create new issue* in the Project) and pick the form for its [shape](#units-of-work): **Bug** if something doesn't work as it should, **Idea** if it still needs discussion, **Instruction** if it should be done but needs shaping, **Task** if you can say what "done" is and estimate it, **Goal** for several tasks.
+2. Title: tasks and instructions say what should be true afterwards ("Add …", "Fix …"), goals name the outcome, ideas start with `Idea:`, bugs say what goes wrong.
 3. Labels: one or more `area:*` or `feature:*`, plus `bug`/`documentation`/`question` where they fit.
 4. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now); `Estimate` for tasks and goals.
 5. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).

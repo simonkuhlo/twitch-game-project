@@ -1,0 +1,80 @@
+name: Bug
+description: Something that does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title: what goes wrong, in a few words ("Duel overlay stays on screen after a draw").
+        **Remove secrets** (tokens, client secrets, passwords) from logs and config before pasting them.
+        After filing, on the Project: `Kind = fix`, `Horizon`, `Status` stays Backlog until the bug is reproduced;
+        `Estimate` once it is clear what the fix takes. Add an `area:*` or `feature:*` label.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: What you saw, including error messages.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From starting the game to the bug, as exact as you can. Say if it happens every time or only sometimes.
+      placeholder: |
+        1. `uv run tgame dev`
+        2. In the console: …
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How the game was running
+      options:
+        - tgame run
+        - tgame dev
+        - Tests or CI
+        - Other (say in Steps to reproduce)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit or branch (`git rev-parse --short HEAD`), or the date you last pulled.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Feature or area
+      description: Where it happens, e.g. cards feature, overlay, Twitch gateway, manager, OBS.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: The relevant lines from the console or log, with secrets removed. Pasted as code automatically.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Settings that matter for the bug (from `config/*.toml`, or an export without secrets), if any.
+      render: toml
