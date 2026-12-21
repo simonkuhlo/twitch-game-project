@@ -7,3 +7,341 @@
 
 [settings]
 auto_equip = true
+action_types = ["single", "double", "lever", "pump", "bolt", "full auto"]
+default_character = "character_gunslinger"
+[[settings.cards]]
+id = "character_gunslinger"
+name = "Gunslinger"
+rarity = "common"
+image = "images/cowboy-3.jpg"
+kind = "character"
+
+[[settings.cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 3
+kinds = ["weapon"]
+
+[[settings.cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 3
+kinds = ["trait"]
+
+[[settings.cards.slots]]
+id = "burn_traits"
+name = "Burn traits"
+amount = 3
+kinds = ["burn_trait"]
+
+[[settings.cards.slots]]
+id = "universal"
+name = "Universal"
+amount = 1
+
+[settings.cards.stats]
+max_health = 150.0
+accuracy = 80.0
+crit_chance = 10.0
+action_rate = 1.0
+
+[[settings.cards]]
+id = "character_sharpshooter"
+name = "Sharpshooter"
+rarity = "rare"
+image = "images/cowboy-2.jpg"
+kind = "character"
+
+[[settings.cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 2
+kinds = ["weapon"]
+
+[[settings.cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 4
+kinds = ["trait"]
+
+[[settings.cards.slots]]
+id = "burn_traits"
+name = "Burn traits"
+amount = 2
+kinds = ["burn_trait"]
+
+[[settings.cards.slots]]
+id = "universal"
+name = "Universal"
+amount = 1
+
+[settings.cards.stats]
+max_health = 150.0
+accuracy = 90.0
+crit_chance = 20.0
+action_rate = 1.4
+
+[[settings.cards]]
+id = "trait_quick_hand"
+name = "Quick Hand"
+rarity = "uncommon"
+description = "Makes your action rate faster."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 0.8
+
+[[settings.cards]]
+id = "trait_scoped_weapon"
+name = "Scoped Weapon"
+rarity = "uncommon"
+description = "Increases rifle accuracy and crit chance, but slows your action rate."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["rifle"]
+type = "modify"
+stat = "accuracy"
+add = 10.0
+
+[[settings.cards.rules.effects]]
+weapon_types = ["rifle"]
+type = "modify"
+stat = "crit_chance"
+add = 15.0
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 1.15
+
+[[settings.cards]]
+id = "trait_fanning"
+name = "Fanning"
+rarity = "rare"
+description = "Double action revolvers fire much faster, but less accurately."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["double"]
+type = "modify"
+stat = "action_rate"
+multiply = 0.5
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["double"]
+type = "modify"
+stat = "cycle_time"
+multiply = 0.5
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["double"]
+type = "modify"
+stat = "weapon_accuracy"
+multiply = 0.7
+
+[[settings.cards]]
+id = "trait_crack_shot"
+name = "Crack shot"
+rarity = "rare"
+description = "Every hit raises your crit chance; a miss resets it."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "hit"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "crit_chance"
+add = 4.0
+stack = "unnamed"
+max_stacks = 10
+
+[[settings.cards.rules]]
+on = "miss"
+
+[[settings.cards.rules.effects]]
+type = "reset"
+stack = "unnamed"
+
+[[settings.cards]]
+id = "btrait_smoke_bomb"
+name = "Smoke Bomb"
+rarity = "uncommon"
+description = "At the start of combat, your enemies' accuracy drops for 3 seconds. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "accuracy"
+multiply = 0.6
+duration = 3.0
+target = "enemies"
+
+[[settings.cards]]
+id = "btrait_resilience"
+name = "Resilience"
+rarity = "epic"
+description = "An attack that would kill you leaves you at 1 health instead. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "lethal_damage"
+
+[[settings.cards.rules.effects]]
+type = "set_health"
+health = 1.0
+
+[[settings.cards]]
+id = "weapon_frontier_73c"
+name = "Frontier 73C"
+rarity = "common"
+image = "images/weapon_frontier_73c.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "lever"
+damage = 10.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_pax"
+name = "Pax"
+rarity = "uncommon"
+image = "images/weapon_pax.webp"
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 10.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_sparks"
+name = "Sparks LLR"
+rarity = "rare"
+image = "images/weapon_sparks.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "single"
+damage = 10.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_mosin_nagant"
+name = "Mosin Nagant"
+rarity = "epic"
+image = "images/weapon_mosin-nagant.webp"
+size = 3
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "bolt"
+damage = 10.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[settings.images]
+trait = "images/120px-World_Item_Regular_Trait_Spur.webp"
+burn_trait = "images/120px-World_Item_Burn_Trait_Spur.webp"
+[[settings.packs]]
+id = "pack_starter"
+name = "Starter Pack"
+
+[settings.packs.amounts]
+1 = 69.0
+2 = 29.0
+3 = 2.0
+
+[settings.packs.rarities]
+common = 70.0
+uncommon = 22.0
+rare = 6.0
+epic = 2.0
+
+[[settings.packs]]
+id = "pack_weapons"
+name = "Weapons Pack"
+kinds = ["weapon"]
+
+[settings.packs.amounts]
+2 = 80.0
+3 = 20.0
+
+[settings.packs.rarities]
+common = 60.0
+uncommon = 28.0
+rare = 9.0
+epic = 3.0
+
+[[settings.packs]]
+id = "pack_traits"
+name = "Traits pack"
+kinds = ["trait", "burn_trait"]
+
+[settings.packs.amounts]
+1 = 70.0
+2 = 30.0
+
+[settings.packs.rarities]
+uncommon = 70.0
+rare = 25.0
+epic = 5.0
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Starter Pack"
+cost = 300
+prompt = "Open a pack of 1-3 random cards!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_starter"
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Armory Pack"
+cost = 1000
+prompt = "Open a pack of 2-3 weapons!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_weapons"
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Traits pack"
+cost = 800
+prompt = "Open a pack of traits!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_traits"
