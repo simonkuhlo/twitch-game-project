@@ -143,13 +143,13 @@ function SaveResult({ result, other }) {
 }
 
 function CardForm({ card, loaded, update, problems, setJsonError }) {
-  const num = (key) => (e) => update({ [key]: e.target.value === "" ? null : Number(e.target.value) });
+  const num = (key) => (value) => update({ [key]: value });
   const str = (key) => (e) => update({ [key]: e.target.value });
   const weapon = card.kind === "weapon";
   const trait = card.kind === "trait" || card.kind === "burn_trait";
   const character = card.kind === "character";
   const dps = weapon ? damagePerSecond(card) : null;
-  const stat = (key) => (e) => update({ stats: { ...card.stats, [key]: e.target.value === "" ? null : Number(e.target.value) } });
+  const stat = (key) => (value) => update({ stats: { ...card.stats, [key]: value } });
   return html`
     ${problems.length > 0 && html`
       <ul class="error">${problems.map((p) => html`<li>${p.path.slice(2).filter((x) => typeof x === "string" && !KINDS.includes(x)).join(".") || "card"}: ${p.message}</li>`)}</ul>`}
@@ -171,9 +171,9 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       </select>
       ${!character && html`
         <label>Size</label>
-        <input type="number" min="1" value=${card.size} onInput=${num("size")} />`}
+        <${NumberField} min="1" step="1" value=${card.size} onChange=${num("size")} />`}
       <label>Weight</label>
-      <input type="number" min="0" step="0.1" value=${card.weight} onInput=${num("weight")} />
+      <${NumberField} min="0" value=${card.weight} onChange=${num("weight")} />
       <span class="hint">Relative chance among cards of the same rarity in a pack</span>
       <label>Description</label>
       <textarea rows="2" value=${card.description} onInput=${str("description")}></textarea>
@@ -191,7 +191,7 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
         <${Choice} value=${card.action_type} options=${loaded.action_types} onChange=${str("action_type")} />
         ${WEAPON_FIELDS.map(([key, label, hint]) => html`
           <label title=${hint}>${label}</label>
-          <input type="number" step="any" value=${card[key]} onInput=${num(key)} title=${hint} />`)}
+          <${NumberField} value=${card[key]} onChange=${num(key)} title=${hint} />`)}
         <label>≈ Damage/second</label>
         <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits and traits)</span>`}
       ${trait && html`
@@ -200,11 +200,24 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       ${character && html`
         ${STAT_FIELDS.map(([key, label, hint]) => html`
           <label title=${hint}>${label}</label>
-          <input type="number" step="any" value=${card.stats?.[key]} onInput=${stat(key)} title=${hint} />`)}
+          <${NumberField} value=${card.stats?.[key]} onChange=${stat(key)} title=${hint} />`)}
         <label>Slot groups (JSON)</label>
         <${JsonListEditor} value=${card.slots || []} onChange=${(slots) => update({ slots })} setError=${setJsonError} />
         <span class="hint">Each { "id", "name", "amount", "kinds" }; kinds empty: any weapon or trait</span>`}
     </div>`;
+}
+
+// A number box that keeps the text as typed: writing the parsed number back on every keystroke
+// would drop a trailing "." (typing 1.5 gave 15). Shows the card's value again when it changes
+// from outside, e.g. after Discard.
+function NumberField({ value, onChange, step = "any", ...rest }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const shown = parseNumber(text) === (value ?? null) ? text : value == null ? "" : String(value);
+  const input = (e) => {
+    setText(e.target.value);
+    onChange(parseNumber(e.target.value));
+  };
+  return html`<input type="number" step=${step} value=${shown} onInput=${input} ...${rest} />`;
 }
 
 function Choice({ value, options, onChange }) {
@@ -240,6 +253,7 @@ function JsonListEditor({ value, onChange, setError }) {
 // --- helpers -------------------------------------------------------------------
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const parseNumber = (text) => (text === "" ? null : Number(text));
 
 function withError(errors, index, message) {
   const next = { ...errors };
