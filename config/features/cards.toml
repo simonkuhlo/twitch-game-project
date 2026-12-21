@@ -7,3 +7,825 @@
 
 [settings]
 auto_equip = true
+action_types = ["single", "double", "lever", "pump", "bolt", "break", "semi auto", "full auto"]
+default_character = "character_gunslinger"
+
+[settings.rarities.legendary]
+name = "Legendary"
+color = "#FFB02E"
+
+[[settings.cards]]
+id = "character_gunslinger"
+name = "Gunslinger"
+rarity = "common"
+image = "images/cowboy-3.jpg"
+kind = "character"
+
+[[settings.cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 4
+kinds = ["weapon"]
+
+[[settings.cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 3
+kinds = ["trait"]
+
+[[settings.cards.slots]]
+id = "burn_traits"
+name = "Burn traits"
+amount = 2
+kinds = ["burn_trait"]
+
+[[settings.cards.slots]]
+id = "universal"
+name = "Universal"
+amount = 1
+
+[settings.cards.stats]
+max_health = 150.0
+accuracy = 70.0
+crit_chance = 10.0
+action_rate = 0.5
+
+[[settings.cards]]
+id = "character_sharpshooter"
+name = "Sharpshooter"
+rarity = "rare"
+image = "images/cowboy-2.jpg"
+kind = "character"
+
+[[settings.cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 3
+kinds = ["weapon"]
+
+[[settings.cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 3
+kinds = ["trait"]
+
+[[settings.cards.slots]]
+id = "burn_traits"
+name = "Burn traits"
+amount = 2
+kinds = ["burn_trait"]
+
+[settings.cards.stats]
+max_health = 150.0
+accuracy = 80.0
+crit_chance = 20.0
+action_rate = 1.0
+
+[[settings.cards]]
+id = "character_trickster"
+name = "Trickster"
+rarity = "epic"
+image = "images/cowboy-1.jpg"
+kind = "character"
+
+[[settings.cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 1
+kinds = ["weapon"]
+
+[[settings.cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 1
+kinds = ["trait"]
+
+[[settings.cards.slots]]
+id = "burn_traits"
+name = "Burn traits"
+amount = 1
+kinds = ["burn_trait"]
+
+[[settings.cards.slots]]
+id = "universal"
+name = "Universal"
+amount = 4
+
+[settings.cards.stats]
+max_health = 150.0
+accuracy = 70.0
+crit_chance = 10.0
+action_rate = 0.5
+
+[[settings.cards]]
+id = "trait_quick_hand"
+name = "Quick Hand"
+rarity = "common"
+description = "Makes your action rate faster."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 0.8
+
+[[settings.cards]]
+id = "trait_scoped_weapon"
+name = "Scoped Weapon"
+rarity = "rare"
+description = "Increases rifle accuracy and crit chance, but slows your action rate."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["rifle"]
+type = "modify"
+stat = "accuracy"
+add = 10.0
+
+[[settings.cards.rules.effects]]
+weapon_types = ["rifle"]
+type = "modify"
+stat = "crit_chance"
+add = 15.0
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 1.15
+
+[[settings.cards]]
+id = "trait_fanning"
+name = "Fanning"
+rarity = "epic"
+description = "Single action revolvers fire much faster, but less accurately."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["single"]
+type = "modify"
+stat = "action_rate"
+multiply = 0.5
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["single"]
+type = "modify"
+stat = "cycle_time"
+multiply = 0.5
+
+[[settings.cards.rules.effects]]
+weapon_types = ["revolver"]
+action_types = ["single"]
+type = "modify"
+stat = "weapon_accuracy"
+multiply = 0.7
+
+[[settings.cards]]
+id = "trait_crack_shot"
+name = "Crack shot"
+rarity = "epic"
+description = "Every hit raises your crit chance; a miss resets it."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "hit"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "crit_chance"
+add = 4.0
+stack = "unnamed"
+max_stacks = 10
+
+[[settings.cards.rules]]
+on = "miss"
+
+[[settings.cards.rules.effects]]
+type = "reset"
+stack = "unnamed"
+
+[[settings.cards]]
+id = "trait_looking_glass"
+name = "Looking Glass"
+rarity = "common"
+description = "Increases your accuracy, but slows your action rate."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "accuracy"
+add = 20.0
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 1.05
+
+[[settings.cards]]
+id = "trait_sharpeye"
+name = "Sharpeye"
+rarity = "common"
+description = "Slightly increases your crit chance."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "crit_chance"
+add = 5.0
+
+[[settings.cards]]
+id = "trait_iron_eye"
+name = "Iron Eye"
+rarity = "common"
+description = "Bolt action weapons are ready for the next shot sooner."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+action_types = ["bolt"]
+type = "modify"
+stat = "cycle_time"
+multiply = 0.5
+
+[[settings.cards]]
+id = "trait_excited"
+name = "Excited"
+rarity = "common"
+description = "If the last loaded shot of a weapon hits, that weapon reloads faster."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "hit"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "reload_time"
+multiply = 0.6
+stack = "excited"
+
+[[settings.cards.rules]]
+on = "miss"
+
+[[settings.cards.rules.effects]]
+type = "reset"
+stack = "excited"
+
+[[settings.cards]]
+id = "trait_tough"
+name = "Tough"
+rarity = "rare"
+description = "Melee attacks deal less damage to you."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["melee"]
+type = "modify"
+stat = "damage"
+multiply = 0.5
+target = "enemies"
+
+[[settings.cards]]
+id = "trait_bolt_thrower"
+name = "Bolt Thrower"
+rarity = "rare"
+description = "Arrow weapons deal more damage, hit more often and reload faster."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["arrow"]
+type = "modify"
+stat = "damage"
+multiply = 1.25
+
+[[settings.cards.rules.effects]]
+weapon_types = ["arrow"]
+type = "modify"
+stat = "reload_time"
+multiply = 0.7
+
+[[settings.cards.rules.effects]]
+weapon_types = ["arrow"]
+type = "modify"
+stat = "weapon_accuracy"
+add = 10.0
+
+[[settings.cards]]
+id = "trait_berserker"
+name = "Berserker"
+rarity = "epic"
+description = "Melee attacks deal much more damage and follow each other faster."
+kind = "trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+weapon_types = ["melee"]
+type = "modify"
+stat = "damage"
+multiply = 1.5
+
+[[settings.cards.rules.effects]]
+weapon_types = ["melee"]
+type = "modify"
+stat = "action_rate"
+multiply = 0.7
+
+[[settings.cards.rules.effects]]
+weapon_types = ["melee"]
+type = "modify"
+stat = "cycle_time"
+multiply = 0.7
+
+[[settings.cards]]
+id = "btrait_smoke_bomb"
+name = "Smoke Bomb"
+rarity = "rare"
+description = "At the start of combat, everyone's accuracy drops for 3 seconds. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "combat_start"
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "accuracy"
+multiply = 0.6
+duration = 3.0
+target = "all"
+
+[[settings.cards]]
+id = "btrait_resilience"
+name = "Resilience"
+rarity = "rare"
+description = "An attack that would kill you leaves you at 1 health instead. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "lethal_damage"
+
+[[settings.cards.rules.effects]]
+type = "set_health"
+health = 1.0
+
+[[settings.cards]]
+id = "btrait_helmet"
+name = "Helmet"
+rarity = "epic"
+description = "The first critical hit against you deals no damage. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "incoming_crit"
+
+[[settings.cards.rules.effects]]
+type = "block"
+
+[[settings.cards]]
+id = "btrait_chestplate"
+name = "Chestplate"
+rarity = "epic"
+description = "The first non-critical hit against you deals no damage. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "incoming_hit"
+
+[[settings.cards.rules.effects]]
+type = "block"
+
+[[settings.cards]]
+id = "btrait_adrenaline"
+name = "Adrenaline"
+rarity = "legendary"
+description = "When your health gets critically low, you act and fire massively faster for 5 seconds. Used up."
+kind = "burn_trait"
+
+[[settings.cards.rules]]
+on = "damage_taken"
+health_below = 35.0
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "action_rate"
+multiply = 0.3
+duration = 5.0
+
+[[settings.cards.rules.effects]]
+type = "modify"
+stat = "cycle_time"
+multiply = 0.3
+duration = 5.0
+
+[[settings.cards]]
+id = "weapon_frontier_73c"
+name = "Frontier 73C"
+rarity = "common"
+image = "images/Weapon_Frontier_73C.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "lever"
+damage = 60.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 4.0
+max_loaded_ammo = 7
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_pax"
+name = "Pax"
+rarity = "common"
+image = "images/Weapon_Pax.webp"
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 50.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 5.0
+max_loaded_ammo = 6
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_sparks"
+name = "Sparks LLR"
+rarity = "rare"
+image = "images/Weapon_Sparks.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "single"
+damage = 140.0
+accuracy = 80.0
+cycle_time = 1.0
+reload_time = 5.0
+max_loaded_ammo = 1
+crit_multiplier = 4.0
+
+[[settings.cards]]
+id = "weapon_mosin_nagant"
+name = "Mosin Nagant"
+rarity = "epic"
+image = "images/Weapon_Mosin-Nagant.webp"
+size = 3
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "bolt"
+damage = 100.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 3.0
+max_loaded_ammo = 5
+crit_multiplier = 4.0
+
+[[settings.cards]]
+id = "weapon_springfield_1866"
+name = "Springfield 1866"
+rarity = "common"
+image = "images/Weapon_Springfield_1866.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "single"
+damage = 100.0
+accuracy = 80.0
+cycle_time = 1.0
+reload_time = 3.0
+max_loaded_ammo = 1
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_conversion"
+name = "Conversion"
+rarity = "common"
+image = "images/Weapon_Conversion.webp"
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 40.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 5.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_vetterli_71"
+name = "Vetterli 71"
+rarity = "common"
+image = "images/Weapon_Vetterli_71.webp"
+size = 3
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "bolt"
+damage = 50.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 2.0
+max_loaded_ammo = 6
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_machete"
+name = "Machete"
+rarity = "common"
+image = "images/Weapon_Machete.webp"
+kind = "weapon"
+weapon_type = "melee"
+action_type = "single"
+damage = 45.0
+accuracy = 85.0
+cycle_time = 1.0
+reload_time = 0.0
+max_loaded_ammo = 0
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_springfield_1866_shorty"
+name = "Springfield 1866 Shorty"
+rarity = "common"
+image = "images/Weapon_Springfield_1866_Shorty.webp"
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "single"
+damage = 85.0
+accuracy = 65.0
+cycle_time = 1.0
+reload_time = 3.0
+max_loaded_ammo = 1
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_spear"
+name = "Spear"
+rarity = "common"
+image = "images/Weapon_Throwing_Spear.webp"
+size = 2
+kind = "weapon"
+weapon_type = "melee"
+action_type = "single"
+damage = 85.0
+accuracy = 75.0
+cycle_time = 1.8
+reload_time = 0.0
+max_loaded_ammo = 0
+crit_multiplier = 2.0
+
+[[settings.cards]]
+id = "weapon_frontier_73"
+name = "Frontier 73"
+rarity = "rare"
+image = "images/Weapon_Ranger_73.webp"
+size = 2
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "lever"
+damage = 70.0
+accuracy = 75.0
+cycle_time = 0.8
+reload_time = 4.0
+max_loaded_ammo = 10
+crit_multiplier = 2.5
+
+[[settings.cards]]
+id = "weapon_pax_trueshot"
+name = "Pax Trueshot"
+rarity = "rare"
+image = "images/Weapon_Pax_Trueshot.webp"
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 55.0
+accuracy = 85.0
+cycle_time = 1.0
+reload_time = 5.0
+max_loaded_ammo = 6
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_rival"
+name = "Rival"
+rarity = "rare"
+image = "images/Weapon_Rival_78.webp"
+size = 2
+kind = "weapon"
+weapon_type = "shotgun"
+action_type = "break"
+damage = 130.0
+accuracy = 60.0
+cycle_time = 0.5
+reload_time = 2.5
+max_loaded_ammo = 2
+crit_multiplier = 1.5
+
+[[settings.cards]]
+id = "weapon_scottfield_precision"
+name = "Scottfield Precision"
+rarity = "rare"
+image = "images/Weapon_Scottfield_Precision.webp"
+size = 2
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 70.0
+accuracy = 85.0
+cycle_time = 0.9
+reload_time = 4.0
+max_loaded_ammo = 6
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_hunting_bow"
+name = "Hunting Bow"
+rarity = "rare"
+image = "images/Weapon_Hunting_Bow.webp"
+size = 2
+kind = "weapon"
+weapon_type = "arrow"
+action_type = "single"
+damage = 100.0
+accuracy = 75.0
+cycle_time = 0.5
+reload_time = 1.5
+max_loaded_ammo = 1
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_crossbow"
+name = "Crossbow"
+rarity = "rare"
+image = "images/Weapon_Crossbow.webp"
+size = 2
+kind = "weapon"
+weapon_type = "arrow"
+action_type = "single"
+damage = 115.0
+accuracy = 90.0
+cycle_time = 0.5
+reload_time = 2.5
+max_loaded_ammo = 1
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_uppercut"
+name = "Uppercut"
+rarity = "epic"
+image = "images/Weapon_Uppercut.webp"
+kind = "weapon"
+weapon_type = "revolver"
+action_type = "single"
+damage = 85.0
+accuracy = 70.0
+cycle_time = 1.0
+reload_time = 5.0
+max_loaded_ammo = 6
+crit_multiplier = 3.0
+
+[[settings.cards]]
+id = "weapon_slate"
+name = "Slate"
+rarity = "epic"
+image = "images/Weapon_Slate.webp"
+size = 3
+kind = "weapon"
+weapon_type = "shotgun"
+action_type = "pump"
+damage = 130.0
+accuracy = 65.0
+cycle_time = 1.0
+reload_time = 4.0
+max_loaded_ammo = 6
+crit_multiplier = 1.5
+
+[[settings.cards]]
+id = "weapon_cyclone"
+name = "Cyclone"
+rarity = "legendary"
+image = "images/Weapon_Vetterli_71_Cyclone.webp"
+size = 3
+kind = "weapon"
+weapon_type = "rifle"
+action_type = "semi auto"
+damage = 110.0
+accuracy = 60.0
+cycle_time = 0.5
+reload_time = 3.5
+max_loaded_ammo = 10
+crit_multiplier = 3.5
+
+[[settings.cards]]
+id = "weapon_bornheim_match_drum"
+name = "Bornheim Match Drum"
+rarity = "legendary"
+image = "images/Weapon_Bornheim_No._3_Match.webp"
+size = 2
+kind = "weapon"
+weapon_type = "pistol"
+action_type = "semi auto"
+damage = 75.0
+accuracy = 60.0
+cycle_time = 0.3
+reload_time = 3.0
+max_loaded_ammo = 16
+crit_multiplier = 3.0
+
+[settings.images]
+trait = "images/120px-World_Item_Regular_Trait_Spur.webp"
+burn_trait = "images/120px-World_Item_Burn_Trait_Spur.webp"
+[[settings.packs]]
+id = "pack_starter"
+name = "Starter Pack"
+
+[settings.packs.amounts]
+1 = 69.0
+2 = 29.0
+3 = 2.0
+
+[settings.packs.rarities]
+common = 78.0
+rare = 17.0
+epic = 4.5
+legendary = 0.5
+
+[[settings.packs]]
+id = "pack_weapons"
+name = "Weapons Pack"
+kinds = ["weapon"]
+
+[settings.packs.amounts]
+2 = 80.0
+3 = 20.0
+
+[settings.packs.rarities]
+common = 70.0
+rare = 22.0
+epic = 7.0
+legendary = 1.0
+
+[[settings.packs]]
+id = "pack_traits"
+name = "Traits pack"
+kinds = ["trait", "burn_trait"]
+
+[settings.packs.amounts]
+1 = 70.0
+2 = 30.0
+
+[settings.packs.rarities]
+common = 55.0
+rare = 32.0
+epic = 11.0
+legendary = 2.0
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Starter Pack"
+cost = 300
+prompt = "Open a pack of 1-3 random cards!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_starter"
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Armory Pack"
+cost = 1000
+prompt = "Open a pack of 2-3 weapons!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_weapons"
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Traits pack"
+cost = 800
+prompt = "Open a pack of traits!"
+
+[actions.open_pack.triggers.args]
+pack = "pack_traits"

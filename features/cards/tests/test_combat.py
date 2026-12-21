@@ -335,7 +335,88 @@ def test_damage_taken_fires_for_the_target():
     assert [event.fighter for event in of_type(result, TraitFired)] == ["Dummy"] * 4
 
 
+BLOCK = {"type": "block"}
+
+
+@pytest.mark.parametrize(("trigger", "crit_chance"), [("incoming_hit", 0), ("incoming_crit", 100)])
+def test_a_block_stops_one_hit_of_its_kind(trigger: str, crit_chance: float):
+    armor = trait("armor", {"on": trigger, "effects": [BLOCK]}, kind="burn_trait")
+    on_hit = trait("eager", {"on": "hit", "effects": [{"type": "set_health", "health": 1}]})
+    on_miss = trait("sorry", {"on": "miss", "effects": [{"type": "set_health", "health": 1}]})
+    hero = fighter("Hero", (weapon(),), (on_hit, on_miss), crit_chance=crit_chance)
+    # Two copies: only one is used up per hit.
+    result = duel(hero, fighter("Dummy", traits=(armor, armor), max_health=1000))
+    shots = attacks(result)
+    assert [shot.blocked for shot in shots[:3]] == [True, True, False]
+    assert [shot.damage > 0 for shot in shots[:3]] == [False, False, True]
+    assert shots[1].target_health == 1000
+    assert [event.t for event in of_type(result, CardBurned)] == [shots[0].t, shots[1].t]
+    # A blocked hit is neither a hit nor a miss for the attacker's traits.
+    assert min(e.t for e in of_type(result, TraitFired) if e.fighter == "Hero") == shots[2].t
+
+
+@pytest.mark.parametrize(("trigger", "crit_chance"), [("incoming_hit", 100), ("incoming_crit", 0)])
+def test_a_block_ignores_the_other_kind_of_hit(trigger: str, crit_chance: float):
+    armor = trait("armor", {"on": trigger, "effects": [BLOCK]}, kind="burn_trait")
+    hero = fighter("Hero", (weapon(),), crit_chance=crit_chance)
+    result = duel(hero, fighter("Dummy", traits=(armor,), max_health=50))
+    assert not of_type(result, TraitFired)
+    assert not any(shot.blocked for shot in attacks(result))
+
+
+def test_a_block_does_not_use_up_lethal_damage_traits():
+    armor = trait("armor", {"on": "incoming_hit", "effects": [BLOCK]}, kind="burn_trait")
+    saved = trait(
+        "saved",
+        {"on": "lethal_damage", "effects": [{"type": "set_health", "health": 1}]},
+        kind="burn_trait",
+    )
+    hero = fighter("Hero", (weapon(damage=500),))
+    result = duel(hero, fighter("Dummy", traits=(armor, saved)))
+    burned = [(event.card, event.t) for event in of_type(result, CardBurned)]
+    assert burned == [("armor", 1.0), ("saved", 2.0)]
+
+
+def test_health_below_waits_until_health_is_low():
+    rush = trait(
+        "rush",
+        {
+            "on": "damage_taken",
+            "health_below": 30,
+            "effects": [{"type": "modify", "stat": "action_rate", "multiply": 0.5}],
+        },
+        kind="burn_trait",
+    )
+    result = duel(fighter("Hero", (weapon(damage=35),)), fighter("Dummy", traits=(rush,)))
+    # 100 -> 65 -> 30 (not below 30 %) -> dead: never fires.
+    assert not of_type(result, TraitFired)
+    result = duel(fighter("Hero", (weapon(damage=36),)), fighter("Dummy", traits=(rush,)))
+    assert [event.t for event in of_type(result, TraitFired)] == [attacks(result)[1].t]
+
+
+def test_a_stack_set_on_hit_and_reset_on_miss_only_speeds_up_reloads_after_a_hit():
+    """The pattern of the Excited card."""
+    excited = trait(
+        "excited",
+        {
+            "on": "hit",
+            "effects": [{"type": "modify", "stat": "reload_time", "multiply": 0.5, "stack": "e"}],
+        },
+        {"on": "miss", "effects": [{"type": "reset", "stack": "e"}]},
+    )
+    result = duel(fighter("Hero", (weapon(accuracy=50),), (excited,)), target())
+    last_hit = {shot.t: shot.hit for shot in attacks(result) if shot.ammo == 0}
+    times = {event.t: event.until - event.t for event in of_type(result, Reloading)}
+    assert set(last_hit.values()) == {True, False}
+    for t, hit in last_hit.items():
+        assert times[t] == pytest.approx(1.0 if hit else 2.0)
+
+
 def test_rules_are_validated():
+    with pytest.raises(ValidationError, match="`block` only works"):
+        TraitRule.model_validate({"on": "hit", "effects": [BLOCK]})
+    with pytest.raises(ValidationError, match="`health_below` only works"):
+        TraitRule.model_validate({"on": "incoming_hit", "health_below": 30, "effects": [BLOCK]})
     with pytest.raises(ValidationError, match="combat_start"):
         TraitRule.model_validate(
             {
