@@ -92,6 +92,34 @@ The open section is part of the address (`/settings#obs`), so a reload or a book
 - If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident. To see the file's new values without any changes of yours, click the section in the list again.
 - Overlay templates and images are not settings; they are read live, see [Overlay](overlay.md).
 
+### Export and import
+
+Settings can be saved to a file and loaded again, one page at a time or all pages at once, e.g. to try out a cards setup someone shared or to move a setup to another computer. The same works from the command line: [`tgame config`](cli.md#tgame-config).
+
+**Export** (on a page, top right; for every page under **All pages: export / import** at the bottom of the list) downloads a TOML file (`obs.toml`, `features-cards.toml`, `tgame-settings.toml`). Choose what goes into it:
+
+| Choice | Contents |
+|--------|----------|
+| **Only my changes** | What `config/<section>.toml` sets: your values that differ from the defaults |
+| **All values (with defaults)** | Every effective value. Importing such a file writes the defaults into your file too, so later default changes in an update don't reach those values |
+
+**Secrets** and values from a **`.local.toml` file or environment variable** are never exported: they belong to one computer. The file starts with a `tgame_export` line that names the page and the versions of tgame and of the page's feature; the import reads it, it never ends up in a config file.
+
+**Import…** on a page: choose the file and a mode, then **Load into form**.
+
+| Mode | Result |
+|------|--------|
+| **Add** | Your values stay; only what you don't have yet comes from the file (new cards, new rarities, values you haven't set) |
+| **Override** | Like *Add*, but where both set something, the file wins |
+| **Replace** | The file becomes the page's config file; everything it doesn't set goes back to the defaults |
+
+- **Entries with an `id`** (cards, packs) are matched by their `id`: *Add* keeps your card and adds cards with new ids, *Override* replaces a card with the same id as a whole and adds the new ones. Other lists (e.g. a scenario's `scenes`) count as one value.
+- **Nothing is saved yet.** The result is in the form as unsaved changes: look at them, then **Save** (or **Revert**). Saving checks them like any edit. After a *Replace*, *Save* writes a new file: its comments are lost, a secret that was in it is kept.
+- Values the file sets for **secrets**, or for keys a local file or variable sets, are skipped with a warning.
+- **Refused**: a file exported from another page, a file of all pages (use *All pages*), invalid TOML, unknown keys or invalid values (listed with their paths). **Warnings** above the form: the file was exported with another version of tgame or of the feature (check the result: settings may have changed), or it has no `tgame_export` line (written by hand), so this couldn't be checked.
+
+**All pages: export / import** imports a file of all pages with the same modes. **Show changes** lists, per page, the keys the import would change, plus warnings (e.g. a page of a feature that isn't installed here is skipped). **Save N pages** then saves them together: the whole system is checked once with all of them, and if that fails, no page is written. Pages not in the file are not touched, also with *Replace*.
+
 ## Security
 
 The manager can stop the system and write config files, so by default it only listens on `127.0.0.1` (this computer). It also refuses requests that other web pages in your browser might send to it. If you set `host = "0.0.0.0"` in `manager.toml` to open it from another computer, anyone on your network can operate it: only do that on a network you trust.

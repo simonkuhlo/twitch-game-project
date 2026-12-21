@@ -214,6 +214,67 @@ def test_every_settings_section_renders(live: LiveSystem, page: Page):
     assert errors == []
 
 
+def import_file(page: Page, text: str, mode: str, button: str) -> None:
+    form = page.locator(".import-form")
+    form.get_by_label("Settings file").set_input_files(
+        files=[{"name": "export.toml", "mimeType": "text/plain", "buffer": text.encode()}]
+    )
+    form.locator(f"input[value='{mode}']").check()
+    form.get_by_role("button", name=button).click()
+
+
+def test_settings_export_and_import_into_the_form(live: LiveSystem, page: Page):
+    page.goto(f"{live.manager_url}/settings#obs")
+    expect(port_field(page)).to_have_value("4455")
+    page.get_by_text("Export", exact=True).click()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Only my changes").click()
+    assert download.value.suggested_filename == "obs.toml"
+    exported = Path(download.value.path()).read_text(encoding="utf-8")
+    assert 'section = "obs"' in exported
+    assert "port = 4455" in exported
+
+    page.get_by_role("button", name="Import…").click()
+    import_file(page, exported.replace("4455", "4460"), "add", "Load into form")
+    expect(page.get_by_text("The file changes nothing here.")).to_be_visible()
+
+    page.get_by_role("button", name="Import…").click()
+    import_file(page, exported.replace("4455", "4460"), "override", "Load into form")
+    expect(port_field(page)).to_have_value("4460")
+    expect(page.get_by_text("Loaded 1 change into the form")).to_be_visible()
+    assert "4460" not in (live.config / "obs.toml").read_text(encoding="utf-8")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved 1 change.")).to_be_visible()
+    assert "port = 4460" in (live.config / "obs.toml").read_text(encoding="utf-8")
+
+    page.get_by_role("button", name="Import…").click()
+    import_file(page, 'tgame_export = { section = "web" }\n', "add", "Load into form")
+    expect(page.locator(".import-form .result.bad")).to_contain_text("not 'obs'")
+
+    import_file(page, "port = 4470\n", "replace", "Load into form")
+    expect(page.get_by_text("Saving writes a new")).to_be_visible()
+    expect(page.locator(".warning-list")).to_contain_text("no tgame_export table")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved 2 changes.")).to_be_visible()  # port, and enabled back
+    assert (live.config / "obs.toml").read_text(encoding="utf-8") == "port = 4470\n"
+
+
+def test_settings_export_and_import_all_pages(live: LiveSystem, page: Page):
+    page.goto(f"{live.manager_url}/settings")
+    page.get_by_role("button", name="All pages: export / import").click()
+    page.get_by_text("Export", exact=True).click()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Only my changes").click()
+    exported = Path(download.value.path()).read_text(encoding="utf-8")
+    assert "[obs]" in exported
+
+    import_file(page, exported.replace("port = 4455", "port = 4480"), "override", "Show changes")
+    expect(page.locator("#import-changes li")).to_have_text(["OBS: port"])
+    page.get_by_role("button", name="Save 1 page").click()
+    expect(page.get_by_text("Saved changes to 1 page.")).to_be_visible()
+    assert "port = 4480" in (live.config / "obs.toml").read_text(encoding="utf-8")
+
+
 # --- player page ---------------------------------------------------------------------------
 
 

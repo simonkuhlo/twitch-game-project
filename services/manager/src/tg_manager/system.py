@@ -7,6 +7,7 @@ knows nothing about specific features; those are discovered and enabled through 
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from tg_runtime import (
     discover_features,
     load_features,
 )
+from tg_runtime.features import ENTRY_POINT_GROUP
 from tg_runtime.settings import read_toml
 from tg_twitch_gateway import TwitchGateway, TwitchSettings
 
@@ -63,6 +65,7 @@ class AppSettings(BaseModel):
 
 def config_sections(available: Mapping[str, FeatureDefinition[Any]]) -> list[ConfigSection]:
     """Every configuration file :func:`build_system` reads, for the settings UI."""
+    versions = feature_versions()
     return [
         ConfigSection(key="app", title="App", model=AppSettings),
         ConfigSection(key="scenarios", title="Scenarios", model=ScenariosSettings),
@@ -76,10 +79,20 @@ def config_sections(available: Mapping[str, FeatureDefinition[Any]]) -> list[Con
                 title=f"Feature: {key}",
                 model=feature.config_model(),
                 defaults=read_toml(feature.defaults_path),
+                versions=versions.get(key, {}),
             )
             for key, feature in sorted(available.items())
         ),
     ]
+
+
+def feature_versions() -> dict[str, dict[str, str]]:
+    """The package name and version of every installed feature, by feature key."""
+    found: dict[str, dict[str, str]] = {}
+    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+        if entry_point.dist is not None:
+            found[entry_point.name] = {entry_point.dist.name: entry_point.dist.version}
+    return found
 
 
 @dataclass(frozen=True)
