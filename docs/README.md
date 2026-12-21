@@ -29,7 +29,7 @@ Each feature documents itself in its own folder:
 |------|--------------|
 | [Architecture](dev/architecture.md) | Design principles, concepts (features, actions, cues, scenarios), repository layout, packages and the import rules, bus and messages, services and their lifecycle, reconnecting, the web servers and the shared frontend kit (schema form), logging, the manager (typed API, app shell), startup sequence, testing (browser tests) |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
-| [How development is organised](dev/workflow.md) | Goals, tasks, instructions and ideas (issue forms), estimates, the GitHub Project (fields, views, creating a goal, filing an issue), continuous integration (GitHub Actions), Dependabot, the protected `main` branch, decisions, when housekeeping runs |
+| [How development is organised](dev/workflow.md) | Goals, tasks, instructions, ideas and bugs (issue forms, bug triage), estimates, the GitHub Project (fields, views, creating a goal, filing an issue), continuous integration (GitHub Actions), Dependabot, the protected `main` branch, decisions, when housekeeping runs |
 | [Decisions](decisions.md) | Every architecture, game and process decision with its reason, numbered |
 | [Housekeeping](housekeeping/README.md) | The housekeeping session: what it collects, the checklists, the report |
 
