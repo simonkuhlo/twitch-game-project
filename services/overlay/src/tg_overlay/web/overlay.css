@@ -1,4 +1,8 @@
-/* Only layout of the stage lives here. Every cue styles itself in its own template. */
+/*
+  The stage, plus a few building blocks every cue may use. Colours and fonts come from the
+  shared theme (/static/common/theme.css, --tg-* variables). Everything that belongs to one
+  cue (layout, its own animations) stays in that cue's template.
+*/
 html, body {
   margin: 0;
   width: 100%;
@@ -32,4 +36,37 @@ body.debug {
   background: #b00020;
   padding: 4px 8px;
   border-radius: 4px;
+}
+
+/* --- shared cue building blocks ---------------------------------------------------- */
+
+/* A boxed panel in the theme's look: a cue's banner, a duel box, ... */
+.tg-panel {
+  box-sizing: border-box;
+  border: 2px solid var(--tg-border);
+  border-radius: var(--tg-radius);
+  background: var(--tg-panel);
+  box-shadow: var(--tg-shadow);
+  color: var(--tg-text);
+  font-family: var(--tg-font);
+}
+
+/* Entrance with a little overshoot, e.g. animation: tg-pop-in 400ms var(--tg-ease-pop) both */
+@keyframes tg-pop-in {
+  from { opacity: 0; transform: translateY(40px) scale(0.8); }
+}
+
+/* Fade in from nothing (use with both/forwards) */
+@keyframes tg-show {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Fade out at the end of a cue (use with forwards) */
+@keyframes tg-fade-out {
+  to { opacity: 0; }
+}
+
+:root {
+  --tg-ease-pop: cubic-bezier(.2, 1.4, .4, 1);
 }

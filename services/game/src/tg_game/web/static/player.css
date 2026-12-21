@@ -1,15 +1,18 @@
+/* The colours live in the shared theme (also used by the overlay); short names for this file. */
+@import url("/static/common/theme.css");
+
 :root {
-  --bg: #ded2bb;
-  --panel: #eee4cf;
-  --panel-2: #e3d6bd;
-  --border: #aa9674;
-  --text: #302719;
-  --muted: #71634d;
-  --accent: #78442f;
-  --accent-text: #f8efdf;
-  --error: #963e32;
-  --gold: #80601f;
-  --radius: 2px;
+  --bg: var(--tg-bg);
+  --panel: var(--tg-panel);
+  --panel-2: var(--tg-panel-2);
+  --border: var(--tg-border);
+  --text: var(--tg-text);
+  --muted: var(--tg-muted);
+  --accent: var(--tg-accent);
+  --accent-text: var(--tg-accent-text);
+  --error: var(--tg-error);
+  --gold: var(--tg-gold);
+  --radius: var(--tg-radius);
   color-scheme: light;
 }
 
@@ -19,7 +22,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.55 Georgia, "Times New Roman", serif;
+  font: 16px/1.55 var(--tg-font);
 }
 
 a { color: var(--accent); }

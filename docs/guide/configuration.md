@@ -192,6 +192,7 @@ client_id = "your app's client ID"
 host = "127.0.0.1"
 port = 8090
 assets_override_dir = "assets"
+# theme_css = "assets/theme.css"
 ```
 
 | Key | Type | Default | Meaning |
@@ -199,6 +200,7 @@ assets_override_dir = "assets"
 | `host` | text | `"127.0.0.1"` | Network address the overlay server listens on. `127.0.0.1` means only this computer can reach it, which is what OBS on the same machine needs. Use `"0.0.0.0"` only if OBS runs on another computer |
 | `port` | number | `8090` | Port of the overlay page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
+| `theme_css` | path or omit | omitted | A stylesheet the overlay page loads after the shared theme, to change the look of every cue at once (usually by setting `--tg-*` colours); see [Overlay → Theme](overlay.md#theme). Relative to the current directory like `assets_override_dir`. Read on every page load, so edits show after reloading the Browser Source |
 
 ## `web.toml`
 

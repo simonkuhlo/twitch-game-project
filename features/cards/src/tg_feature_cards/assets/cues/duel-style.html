@@ -1,0 +1,182 @@
+<!--
+  The look and animation of the "cards.duel" cue (duel.html). Plain CSS, no placeholders:
+  the fight's timing arrives as custom properties, --end and --total on .duel and --at
+  (and --pct, --lane) on each state and popup. Colours come from the shared theme (--tg-*
+  variables), the box is a shared .tg-panel. Only the popup colours per kind are this
+  cue's own.
+-->
+<style>
+  .duel {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: start;
+    gap: 18px;
+    width: 760px;
+    padding: 18px 22px 22px;
+    font: 600 20px/1.25 var(--tg-font);
+    animation:
+      duel-in 400ms var(--tg-ease-pop) both,
+      duel-out 400ms ease-in forwards;
+    animation-delay: 0ms, calc(var(--total) - 400ms);
+  }
+
+  .duel-fighter {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .duel-fighter[data-side="0"] { grid-area: 1 / 1; }
+  .duel-fighter[data-side="1"] { grid-area: 1 / 3; }
+
+  .duel-name {
+    color: var(--tg-accent);
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  .duel-character {
+    color: var(--tg-muted);
+    font-size: 15px;
+  }
+
+  .duel-portrait {
+    position: relative;
+    width: 120px;
+    height: 120px;
+  }
+
+  .duel-portrait img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .duel-fighter[data-side="1"] .duel-portrait img {
+    transform: scaleX(-1);
+  }
+
+  .duel-fighter[data-won="true"] .duel-portrait img {
+    animation: duel-glow 900ms ease-out var(--end) both;
+  }
+
+  .duel-vs {
+    grid-area: 1 / 2;
+    align-self: center;
+    color: var(--tg-gold);
+    font-size: 40px;
+    font-weight: 900;
+    text-shadow: 0 1px 0 var(--tg-panel);
+  }
+
+  /* Health: all states sit on top of each other; each appears at its moment. */
+  .duel-bar,
+  .duel-hp {
+    display: grid;
+    width: 220px;
+  }
+
+  .duel-bar > *,
+  .duel-hp > * {
+    grid-area: 1 / 1;
+  }
+
+  .duel-bar {
+    height: 18px;
+    overflow: hidden;
+    border: 2px solid var(--tg-border);
+    border-radius: var(--tg-radius);
+    background: var(--tg-panel-2);
+  }
+
+  .duel-state {
+    --pct: 100%;
+    background: linear-gradient(90deg, var(--tg-success) var(--pct), var(--tg-track) var(--pct));
+    animation: tg-show 150ms ease-out var(--at, 0ms) both;
+  }
+
+  .duel-hp {
+    justify-items: center;
+    color: var(--tg-text);
+    font-size: 15px;
+  }
+
+  .duel-hp span {
+    padding: 0 8px;
+    background: var(--tg-panel);
+    animation: tg-show 1ms linear var(--at, 0ms) both;
+  }
+
+  .duel-cards {
+    color: var(--tg-muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .duel-cards b {
+    color: var(--tg-accent);
+    font-weight: 700;
+  }
+
+  /* Popups float over the portrait. Dark lettering with a pale outline stays legible over
+     both light and dark parts of the image. */
+  .duel-popup {
+    position: absolute;
+    left: 50%;
+    top: calc(50px - var(--lane, 0) * 28px);
+    white-space: nowrap;
+    color: var(--tg-text);
+    font-size: 22px;
+    font-weight: 900;
+    -webkit-text-stroke: 2px var(--tg-panel);
+    paint-order: stroke fill;
+    text-shadow:
+      0 1px 2px var(--tg-panel),
+      0 2px 4px color-mix(in srgb, var(--tg-text) 75%, transparent);
+    opacity: 0;
+    animation: duel-pop 1200ms ease-out var(--at) both;
+  }
+
+  .duel-popup[data-kind="miss"] { color: #51483a; }
+  .duel-popup[data-kind="hit"] { color: var(--tg-error); }
+  .duel-popup[data-kind="crit"] { color: var(--tg-gold); font-size: 28px; }
+  .duel-popup[data-kind="trait"] { color: #65445e; font-size: 17px; }
+  .duel-popup[data-kind="burn"] { color: #934816; font-size: 17px; }
+  .duel-popup[data-kind="debuff"] { color: #365b68; font-size: 17px; }
+  .duel-popup[data-kind="reload"] { color: #51483a; font-size: 15px; }
+  .duel-popup[data-kind="saved"] { color: var(--tg-success); }
+  .duel-popup[data-kind="ko"] {
+    color: var(--tg-error);
+    font-size: 34px;
+    animation-duration: 2400ms;
+  }
+
+  .duel-result {
+    grid-area: 2 / 1 / 3 / 4;
+    justify-self: center;
+    color: var(--tg-gold);
+    font-size: 32px;
+    font-weight: 900;
+    animation: duel-in 500ms var(--tg-ease-pop) var(--end) both;
+  }
+
+  @keyframes duel-in {
+    from { opacity: 0; transform: scale(0.6); }
+  }
+
+  @keyframes duel-out {
+    to { opacity: 0; transform: scale(0.9); }
+  }
+
+  @keyframes duel-glow {
+    to { filter: drop-shadow(0 0 14px var(--tg-gold)); }
+  }
+
+  @keyframes duel-pop {
+    0% { opacity: 0; transform: translate(-50%, 10px) scale(0.6); }
+    12% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+    70% { opacity: 1; transform: translate(-50%, -22px) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -40px) scale(1); }
+  }
+</style>

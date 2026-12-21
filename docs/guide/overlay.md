@@ -62,7 +62,47 @@ Rules:
 - HTML comments (`<!-- ... -->`) are removed before rendering, so a template can document its placeholders in a comment.
 - `<script>` tags in templates do **not** run. Use CSS animations.
 - Class names apply to the whole page, so prefix them per cue (`.cards-opened …`) to avoid clashes between cues.
+- Take colours and fonts from the [theme](#theme) (`var(--tg-panel)`, …) instead of writing your own, so every cue looks alike and a theme changes them all.
+- A larger cue can keep its markup and its look apart: the markup file includes a style file, e.g. `duel.html` starts with `{{> cues/duel-style.html }}`. Keep placeholders out of the style file; pass data it needs as CSS variables on the cue's root element (`<div class="duel" style="--end: {{ end_ms }}ms">`). Each file can then be overridden on its own.
 - Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
+
+## Theme
+
+All cues share one look, set by CSS variables in the shared theme `/static/common/theme.css` (in `tg_runtime/kit/`). The [player page](player-page.md) uses the same file, so the overlay and the page match.
+
+| Variable | Used for |
+|----------|----------|
+| `--tg-bg` | Page background (player page) |
+| `--tg-panel`, `--tg-panel-2` | Boxes and cards; headers and insets inside them |
+| `--tg-border` | Borders |
+| `--tg-text`, `--tg-muted` | Text; secondary text |
+| `--tg-accent`, `--tg-accent-text` | Names and highlights; text on the accent colour |
+| `--tg-gold` | Rewards, wins, emphasis |
+| `--tg-error`, `--tg-success` | Damage and errors; health and success |
+| `--tg-track` | The empty part of a bar |
+| `--tg-radius`, `--tg-shadow`, `--tg-font` | Corner radius, box shadow, font family |
+
+The overlay page also has a few shared building blocks (in `tg_overlay/web/overlay.css`) any template can use:
+
+| Name | What |
+|------|------|
+| `.tg-panel` | A box in the theme's look: panel background, border, radius, shadow, text colour and font |
+| `tg-pop-in` | Keyframes: rise and grow in, e.g. `animation: tg-pop-in 400ms var(--tg-ease-pop) both` (`--tg-ease-pop` overshoots a little) |
+| `tg-show`, `tg-fade-out` | Keyframes: fade in; fade out (use with `forwards` at the end of a cue) |
+
+To give the stream a different look, write a stylesheet that sets the variables and point `theme_css` in [`overlay.toml`](configuration.md#overlaytoml) at it:
+
+```css
+/* assets/theme.css */
+:root {
+  --tg-panel: #1f1a2e;
+  --tg-panel-2: #2a2340;
+  --tg-text: #f6f0ff;
+  --tg-border: #6c5a9c;
+}
+```
+
+It loads after the shared theme and the building blocks, so it can override any of them. After editing it, reload the Browser Source (the overlay page reads it when it loads; templates are read on every cue).
 
 ## Assets
 

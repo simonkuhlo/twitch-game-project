@@ -10,7 +10,7 @@ This folder documents **what the system does today**. Plans and status are on Gi
 | [Manager UI](guide/manager.md) | The web page for starting and stopping services, the live event log and the settings editor |
 | [Command line](guide/cli.md) | `tgame check`, `run`, `dev`, the dev console and feature commands |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
-| [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, assets |
+| [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, the shared theme, assets |
 | [Player page](guide/player-page.md) | The page where viewers log in with Twitch and manage their cards; login methods, security |
 | [OBS](guide/obs.md) | Connecting to OBS, mapping scenes to scenarios, troubleshooting |
 | [Twitch](guide/twitch.md) | Twitch app setup, login, how rewards are managed, testing with the Twitch CLI |
@@ -39,7 +39,7 @@ Each feature documents itself in its own folder:
 |------|-------------|
 | Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev` CLI and the dev console. Import rules are enforced by import-linter. |
 | Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. Every settings model rejects unknown config keys, checked by a test. |
-| Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration and project-level asset overrides. Served by a hardened web server (Host/Origin checks). |
+| Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration, project-level asset overrides and a shared theme (`--tg-*` tokens, shared with the player page) that a streamer stylesheet can override. Served by a hardened web server (Host/Origin checks). |
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
 | Manager | Web UI to start/stop services, watch the live event log, edit settings and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |

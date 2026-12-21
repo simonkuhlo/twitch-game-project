@@ -82,6 +82,30 @@ def test_http_routes(feature: LoadedFeature[Any]):
     assert client.get("/assets/nope/cues/hello.html").status_code == 404
 
 
+def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
+    feature: LoadedFeature[Any], tmp_path: Path
+):
+    assets = AssetResolver({feature.key: feature.assets_dir}, None)
+    client = TestClient(create_app(assets, Broadcaster()), base_url=LOCAL)
+
+    page = client.get("/").text
+    assert page.index("/static/common/theme.css") < page.index('/theme.css"')
+    assert "--tg-panel" in client.get("/static/common/theme.css").text
+    css = client.get("/theme.css")
+    assert (css.status_code, css.text) == (200, ""), "no theme_css: an empty stylesheet"
+    assert css.headers["content-type"].startswith("text/css")
+
+    theme = tmp_path / "theme.css"
+    theme.write_text(":root { --tg-panel: red; }", encoding="utf-8")
+    themed = TestClient(create_app(assets, Broadcaster(), theme_css=theme), base_url=LOCAL)
+    assert themed.get("/theme.css").text == ":root { --tg-panel: red; }"
+    assert themed.get("/theme.css").headers["cache-control"] == "no-store", "edits show at once"
+    missing = TestClient(
+        create_app(assets, Broadcaster(), theme_css=tmp_path / "nope.css"), base_url=LOCAL
+    )
+    assert missing.get("/theme.css").text == ""
+
+
 def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
     broadcaster = Broadcaster()
     client = TestClient(

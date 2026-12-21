@@ -114,7 +114,7 @@ The file format is described in [Configuration → Feature files](../guide/confi
 
 ## 4. Write the templates
 
-Put templates in `assets/cues/` and media next to them. Template syntax and rules are in [Overlay → Templates](../guide/overlay.md#templates). Prefix CSS classes with the feature key.
+Put templates in `assets/cues/` and media next to them. Template syntax and rules are in [Overlay → Templates](../guide/overlay.md#templates). Prefix CSS classes with the feature key. Take colours and fonts from the shared [theme](../guide/overlay.md#theme) (`--tg-*` variables, `.tg-panel`) instead of defining a palette of your own, and keep a larger cue's style in its own include (`cues/<cue>-style.html`, no placeholders) next to its markup.
 
 ## 5. What the context offers
 

@@ -1,0 +1,23 @@
+/*
+  The shared look: design tokens for the player page and the overlay (served at
+  /static/common/theme.css by both). Pages and overlay cues use these variables instead of
+  colours of their own, so the whole system changes look here. The overlay can override
+  them per stream with `theme_css` in config/overlay.toml.
+*/
+:root {
+  --tg-bg: #ded2bb;          /* page background */
+  --tg-panel: #eee4cf;       /* boxes, cards */
+  --tg-panel-2: #e3d6bd;     /* headers and insets inside a panel */
+  --tg-border: #aa9674;
+  --tg-text: #302719;
+  --tg-muted: #71634d;       /* secondary text */
+  --tg-accent: #78442f;      /* links, names, highlights */
+  --tg-accent-text: #f8efdf; /* text on --tg-accent */
+  --tg-gold: #80601f;        /* rewards, wins, emphasis */
+  --tg-error: #963e32;       /* errors, damage */
+  --tg-success: #526c35;     /* health, success */
+  --tg-track: #c9b99c;       /* empty part of a bar */
+  --tg-radius: 2px;
+  --tg-font: Georgia, "Times New Roman", serif;
+  --tg-shadow: 2px 2px 0 rgb(48 39 25 / 10%);
+}

@@ -1,6 +1,7 @@
 """The feature as the game host runs it: config, actions, database, cues and chat."""
 
 import random
+import re
 import sqlite3
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -57,6 +58,9 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
     for kind in get_args(CardKind):  # each card face includes one file per kind
         assert (loaded.assets_dir / "cues" / "card-details" / f"{kind}.html").is_file()
         assert (loaded.assets_dir / "cues" / "card-compact" / f"{kind}.html").is_file()
+    for template in (loaded.assets_dir / "cues").rglob("*.html"):  # fixed {{> includes }}
+        for include in re.findall(r"\{\{>\s*([^\s{}]+)\s*\}\}", template.read_text("utf-8")):
+            assert (loaded.assets_dir / include).is_file(), f"{template.name}: {include}"
     for card in settings.cards:
         assert (loaded.assets_dir / settings.image_of(card)).is_file()
     assert (loaded.assets_dir / settings.images.pack).is_file()

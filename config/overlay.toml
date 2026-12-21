@@ -5,3 +5,7 @@ port = 8090
 # Files here replace feature assets with the same path, e.g.
 # assets/cards/cues/pack_opened.html replaces the cards feature's pack_opened template.
 assets_override_dir = "assets"
+
+# A stylesheet loaded after the shared theme, e.g. to change the --tg-* colours of every
+# cue (see docs/guide/overlay.md#theme). Read when the overlay page loads.
+# theme_css = "assets/theme.css"

@@ -10,69 +10,17 @@
   the card's fields (see cues/card-detailed.html) and {{ $index }} (position on the page,
   from 0).
 
-  To customize without touching the feature, copy this file to
-  assets/cards/cues/pack_opened.html in the project root and edit the copy.
-  The card face itself is in cues/card-<variant>.html (compact or detailed), its look in
-  cues/card-style.html and the parts per kind in cues/card-compact/ and cues/card-details/
-  (all included below); each can be overridden the same way (e.g.
-  assets/cards/cues/card-compact.html).
+  This file is the markup; the look and animation are in cues/pack_opened-style.html. To
+  customize without touching the feature, copy either file to assets/cards/cues/ in the
+  project root and edit the copy. The card face itself is in cues/card-<variant>.html
+  (compact or detailed), its look in cues/card-style.html and the parts per kind in
+  cues/card-compact/ and cues/card-details/ (all included below); each can be overridden
+  the same way (e.g. assets/cards/cues/card-compact.html).
 -->
-<style>
-  .cards-opened {
-    --page-ms: {{ page_ms }}ms;
-    --pages: {{ page_count }};
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-    color: #f6f0ff;
-    font: 600 22px/1.25 system-ui, sans-serif;
-  }
-  .cards-opened .cards-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 22px 8px 12px;
-    border-radius: 14px;
-    background: rgb(22 16 36 / 0.9);
-    border: 2px solid #d9a441;
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
-    animation: cards-pop 400ms cubic-bezier(.2, 1.4, .4, 1) both,
-               cards-fade 400ms ease-in forwards;
-    animation-delay: 0ms, calc(var(--pages) * var(--page-ms) - 400ms);
-  }
-  .cards-opened .cards-head img { width: 44px; height: 44px; }
-  .cards-opened .cards-head b { color: #ffd36b; }
-  /* All pages sit in the same grid cell; each is visible only during its turn. */
-  .cards-opened .cards-pages { display: grid; }
-  .cards-opened .cards-page {
-    grid-area: 1 / 1;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-content: flex-start;
-    gap: 14px;
-    max-width: calc(3 * var(--cards-{{ variant }}-w) + 2 * 14px); /* three cards per row */
-    opacity: 0;
-    animation: cards-show 300ms ease-out forwards, cards-fade 300ms ease-in forwards;
-    animation-delay: calc(var(--page) * var(--page-ms)),
-                     calc((var(--page) + 1) * var(--page-ms) - 300ms);
-  }
-  /* The card's look is in cues/card-style.html; here only its entrance. */
-  .cards-opened .cards-card {
-    animation: cards-flip 600ms cubic-bezier(.2, 1.2, .4, 1) both;
-    animation-delay: calc(var(--page) * var(--page-ms) + 250ms + var(--i) * 180ms);
-  }
-  @keyframes cards-pop { from { transform: translateY(40px) scale(.8); opacity: 0; } }
-  @keyframes cards-show { to { opacity: 1; } }
-  @keyframes cards-fade { to { opacity: 0; } }
-  @keyframes cards-flip {
-    from { transform: perspective(600px) rotateY(90deg) scale(.7); opacity: 0; }
-  }
-</style>
+{{> cues/pack_opened-style.html }}
 {{> cues/card-style.html }}
-<div class="cards-opened">
-  <div class="cards-head">
+<div class="cards-opened" style="--page-ms: {{ page_ms }}ms; --pages: {{ page_count }}; --grid-card-w: var(--cards-{{ variant }}-w)">
+  <div class="cards-head tg-panel">
     <img src="{{ $assets }}/{{ pack_image }}" alt="">
     <div>{{ viewer }} opened the <b>{{ pack }}</b>!</div>
   </div>
