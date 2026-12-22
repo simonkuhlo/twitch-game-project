@@ -135,6 +135,17 @@ def test_a_feature_can_validate_its_loaded_config(tmp_path: Path, config_dir: Pa
     assert loaded.triggers("wave")[0].args == {"size": "big"}
 
 
+def test_a_features_own_files_live_below_the_data_folder(tmp_path: Path, config_dir: Path):
+    definition = replace(make_feature(tmp_path), served_folders=("pictures",))
+    store = ConfigStore(config_dir, environ={})
+
+    loaded = definition.load(store, data_dir=tmp_path / "data")
+    assert loaded.files_dir == tmp_path / "data" / "demo"
+    assert loaded.served_folders == {"pictures": tmp_path / "data" / "demo" / "pictures"}
+    assert not (tmp_path / "data").exists(), "loading creates nothing"
+    assert definition.load(store).served_folders == {}
+
+
 def test_enabling_an_unknown_feature_lists_installed_ones(tmp_path: Path, config_dir: Path):
     available = {"demo": make_feature(tmp_path)}
 

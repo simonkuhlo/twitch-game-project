@@ -128,7 +128,8 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
-| `ctx.open_storage(migrations)` | The feature's own SQLite database; see below. Call once, in `setup` |
+| `ctx.open_storage(migrations, prepare=None)` | The feature's own SQLite database; see below. Call once, in `setup` |
+| `ctx.feature` | The `LoadedFeature`: `settings`, `config`, `triggers(name)` and `files_dir` (see [Files](#files)) |
 | `ctx.page_url()` | URL of this feature's player page (`/f/<key>/`), built from `config/web.toml`; `None` when the player page is not served. Use it for links instead of a hardcoded URL |
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
 | `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
@@ -156,7 +157,7 @@ def validate(feature: LoadedFeature[DuelSettings]) -> None:
             raise ConfigError(f"actions.challenge.triggers.{number}.args.arena is missing")
 ```
 
-It runs every time the configuration is loaded, so `tgame check` and a save in the manager refuse the config too, not only the start of the game. Raise `ConfigError` and name the key; don't open files or change anything. `feature.settings`, `feature.config` and `feature.triggers(name)` give the loaded values. That every configured action exists in `defaults.toml` is checked for you.
+It runs every time the configuration is loaded, so `tgame check` and a save in the manager refuse the config too, not only the start of the game. Raise `ConfigError` and name the key; log a warning for something the feature can start without. Read the feature's own [files](#files) if needed, but don't change anything. `feature.settings`, `feature.config` and `feature.triggers(name)` give the loaded values. That every configured action exists in `defaults.toml` is checked for you.
 
 ### Storage
 
@@ -184,8 +185,21 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 
 - **`await storage.run(fn)`** calls `fn(connection)` with a standard `sqlite3.Connection` and returns its result. It runs on the database's own worker thread, so the event loop never blocks. Each call is **one transaction**: committed when `fn` returns, rolled back when it raises. Calls never overlap.
 - **Migrations** are SQL scripts. The database remembers how many it has applied (`PRAGMA user_version`) and applies the missing ones, in order, when it is first used. Each migration and its version bump form one transaction. **Never change a released migration**; append a new one. A database written by a newer version (more migrations than the code knows) is refused.
+- **`prepare`** is an optional function `prepare(connection)` that runs each time the database is opened, after the migrations, in one transaction. Use it for changes that depend on the config, which a migration can't see; it must cope with running again. If it raises, nothing is changed and the database isn't opened.
 - The database is opened on first use and closed when the game host stops.
 - In tests, pass `data_dir=tmp_path` to `FeatureContext(...)` and close it with `await ctx.close()`.
+
+### Files
+
+Files that belong to the streamer rather than to the package (uploads, collections, anything the feature writes itself) go into the feature's own folder, `<storage.data_dir>/<key>/`: `feature.files_dir` in `validate`, `ctx.feature.files_dir` in `setup`. It is `None` when the feature is loaded without a data folder, and nothing creates it for you.
+
+To show some of them in the overlay and on the player page, name the subfolders in the definition:
+
+```python
+feature = FeatureDefinition(..., served_folders=("pictures",))
+```
+
+`<data_dir>/duel/pictures/a.png` is then the asset `pictures/a.png`, exactly as if it were in `assets/`: same URLs, same override folder. Everything else in the folder stays private. The cards feature serves its collections' images this way.
 
 ### Player page
 

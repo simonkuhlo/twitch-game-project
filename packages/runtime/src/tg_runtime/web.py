@@ -26,8 +26,8 @@ tool pages that aren't about one player (e.g. balancing, editing the catalog).
 Admin routes may still take :data:`CurrentAdmin` to know who made the change.
 """
 
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -50,6 +50,8 @@ class WebContribution:
     """Served under ``/f/<feature>/``; its ``index.html`` is the feature's page."""
     assets_dir: Path | None = None
     """The feature's assets, served under ``/f/<feature>/assets/`` (with ``pages_dir``)."""
+    served_folders: Mapping[str, Path] = field(default_factory=dict[str, Path])
+    """Folders of the feature's own files served with the assets, by name."""
 
 
 type PlayerFinder = Callable[[str, int], Awaitable[list[Viewer]]]

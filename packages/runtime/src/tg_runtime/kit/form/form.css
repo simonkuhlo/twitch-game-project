@@ -39,6 +39,9 @@
   background: color-mix(in srgb, var(--form-raised) 40%, transparent);
 }
 .schema-form .item > summary { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+/* `display: flex` removes the browser's own arrow. */
+.schema-form .item > summary::before { content: "▸"; }
+.schema-form .item[open] > summary::before { content: "▾"; }
 .schema-form .item > summary .grow { flex: 1; }
 .schema-form .item > .body { padding: 0 12px 8px; }
 .schema-form .adder { display: flex; gap: 6px; margin-top: 6px; }

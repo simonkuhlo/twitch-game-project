@@ -41,7 +41,7 @@ services/        infrastructure, no feature knowledge: game, overlay, obs_gatewa
 features/        one self-contained package per feature (currently cards)
 config/          the streamer-editable configuration (TOML; *.local.toml is git-ignored)
 assets/          optional, git-ignored overrides for feature assets
-data/            git-ignored: databases, tokens, logs
+data/            git-ignored: databases, tokens, logs, and `<feature>/` for files a feature keeps itself
 docs/            what the system does today, plus decisions and the housekeeping process
 ```
 
@@ -60,7 +60,7 @@ services/manager ───────────┘  (+ imports the services a
 | Package | Import name | Role |
 |---------|-------------|------|
 | `packages/contracts` | `tg_contracts` | Message types. No logic |
-| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files, the override folder first). Depends on FastAPI, uvicorn and `websockets` (uvicorn's WebSocket support) |
+| `packages/runtime` | `tg_runtime` | Bus, service lifecycle, settings loading, feature API (including what features contribute to the player page, `tg_runtime.web`), feature storage, structured logging, reconnect backoff, and what every web server shares: hardening and the embedded uvicorn server (`tg_runtime.webserver`), the frontend kit (`tg_runtime/kit/`) and `AssetResolver` (`tg_runtime.assets`: feature asset files: the override folder first, then the package, then folders the feature serves from its files folder). Depends on FastAPI, uvicorn and `websockets` (uvicorn's WebSocket support) |
 | `services/game` | `tg_game` | Game host: sets up features, tracks the active scenario, routes actions, serves the player page (`tg_game.web`) |
 | `services/obs_gateway` | `tg_obs_gateway` | Reads scene changes from OBS |
 | `services/twitch_gateway` | `tg_twitch_gateway` | Channel point rewards, redemptions and chat via the Twitch API and EventSub |
@@ -347,10 +347,11 @@ A shape is `{ name, matches(schema, defs), component, wide?(schema, defs) }`; th
 
 Feature configuration (`tg_runtime.features`):
 
-1. `FeatureDefinition.load(store)` reads the feature's `defaults.toml` and layers `config/features/<key>.toml` and `TGAME_FEATURES__<KEY>__*` on top.
+1. `FeatureDefinition.load(store, data_dir=...)` reads the feature's `defaults.toml` and layers `config/features/<key>.toml` and `TGAME_FEATURES__<KEY>__*` on top.
 2. The result is validated as a generic `FeatureConfig` (`settings` dict, `actions: dict[str, ActionConfig]`, `cues: dict[str, CueConfig]`).
 3. `settings` is then validated with the feature's own `settings_model`.
-4. The result is a `LoadedFeature`.
+4. The result is a `LoadedFeature`, which also knows the feature's files folder (`files_dir`, `<data_dir>/<key>/`).
+5. The feature's own `validate` checks it, if it has one (see [Checking the configuration](writing-features.md#checking-the-configuration)). It may read the files folder, so a broken file there fails here too.
 
 `FeatureDefinition.config_model()` builds (with Pydantic's `create_model`) a subclass of `FeatureConfig` whose `settings` field has the feature's settings model as its type. It describes a whole feature file in one model; the manager uses it for the settings form's JSON schema and for validating edits.
 

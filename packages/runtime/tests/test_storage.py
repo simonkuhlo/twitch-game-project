@@ -71,3 +71,37 @@ async def test_work_runs_off_the_event_loop_thread(tmp_path: Path):
     worker = await storage.run(lambda _: threading.current_thread())
     assert worker is not threading.current_thread()
     await storage.close()
+
+
+async def test_prepare_runs_after_the_migrations_whenever_it_is_opened(tmp_path: Path):
+    path = tmp_path / "demo.sqlite3"
+
+    def prepare(db: sqlite3.Connection) -> None:
+        db.execute("INSERT INTO opened DEFAULT VALUES")
+
+    for times in (1, 2):
+        storage = FeatureStorage(
+            path, ["CREATE TABLE opened (id INTEGER PRIMARY KEY)"], prepare=prepare
+        )
+        count = await storage.run(
+            lambda db: db.execute("SELECT COUNT(*) FROM opened").fetchone()[0]
+        )
+        assert count == times
+        await storage.close()
+
+
+async def test_a_failing_prepare_changes_nothing(tmp_path: Path):
+    path = tmp_path / "demo.sqlite3"
+
+    def prepare(db: sqlite3.Connection) -> None:
+        db.execute("INSERT INTO opened DEFAULT VALUES")
+        raise ValueError("broken")
+
+    migrations = ["CREATE TABLE opened (id INTEGER PRIMARY KEY)"]
+    broken = FeatureStorage(path, migrations, prepare=prepare)
+    with pytest.raises(ValueError, match="broken"):
+        await broken.run(lambda db: None)
+    await broken.close()
+    storage = FeatureStorage(path, migrations)
+    assert await storage.run(lambda db: db.execute("SELECT * FROM opened").fetchall()) == []
+    await storage.close()

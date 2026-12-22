@@ -146,7 +146,11 @@ class OverlayService:
         """The actual port while running (useful when configured as 0 = any free port)."""
         self.listening = asyncio.Event()
         self.app = create_app(
-            AssetResolver({f.key: f.assets_dir for f in features}, settings.assets_override_dir),
+            AssetResolver(
+                {f.key: f.assets_dir for f in features},
+                settings.assets_override_dir,
+                {f.key: f.served_folders for f in features},
+            ),
             self._broadcaster,
             host=settings.host,
             theme_css=settings.theme_css,
