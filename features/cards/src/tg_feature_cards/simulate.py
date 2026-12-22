@@ -3,8 +3,8 @@
 Uses the real card catalog (``config/features/cards.toml`` on top of the shipped defaults)
 and the combat engine, without the rest of the system::
 
-    uv run tgame-duel gunslinger:rusty_revolver,fanning sharpshooter:hunting_rifle --seed 7
-    uv run tgame-duel gunslinger:golden_revolver sharpshooter:marksman_rifle --runs 1000
+    uv run tgame-duel character_gunslinger:weapon_uppercut character_sharpshooter:weapon_slate
+    uv run tgame-duel <fighter> <fighter> --runs 1000 --seed 1
 
 A fighter is ``<character>:<card>,<card>,...``; the cards go into the character's slot
 groups like auto-equip does (first group with room that accepts the kind).
@@ -41,7 +41,7 @@ from tg_runtime import ConfigError, ConfigStore
 
 
 def parse_fighter(spec: str, name: str, catalog: Catalog) -> Combatant:
-    """``gunslinger:rusty_revolver,fanning`` → a fighter. Raises ``ValueError`` if it can't."""
+    """``character_gunslinger:weapon_uppercut`` → a fighter. Raises ``ValueError`` if it can't."""
     character_id, _, card_list = spec.partition(":")
     card_ids = [card_id for card_id in card_list.split(",") if card_id]
     return build_fighter(catalog, character_id, card_ids, name)

@@ -45,14 +45,14 @@ Triggering an action:
 
 - `<action>` is the full action key (`cards.open_pack`) or any unique suffix of it (`open_pack`).
 - `[viewer]` is the viewer's name. It is used as their display name; the login is the lowercase version. If omitted, `dev_viewer` is used.
-- `key=value` words right after the viewer name become the trigger's [args](configuration.md#trigger-args), e.g. `pack=armory`. Without any, the args of the action's first configured trigger are used.
+- `key=value` words right after the viewer name become the trigger's [args](configuration.md#trigger-args), e.g. `pack=pack_weapons`. Without any, the args of the action's first configured trigger are used.
 - Everything after that is passed to the action as the viewer's text input (for actions that take input, like a channel point reward with *requires input*).
 
 Actions only run if the active scenario offers them; see [scenarios](configuration.md#scenariostoml). Without OBS, use `scene` first:
 
 ```
 > scene Lobby
-Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout
+Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout, ...
 > open_pack Alice
 ```
 
@@ -60,8 +60,8 @@ More examples:
 
 ```
 > open_pack
-> open_pack Alice pack=tricks
-> cards.open_pack Bob pack=armory some text the viewer typed
+> open_pack Alice pack=pack_traits
+> cards.open_pack Bob pack=pack_weapons some text the viewer typed
 ```
 
 Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[chat] ...`, whether or not Twitch is connected. Characters the terminal can't show (emoji on some Windows code pages, or when the output is piped) are printed as escapes like `\u2694`:

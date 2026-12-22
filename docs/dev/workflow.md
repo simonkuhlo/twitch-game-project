@@ -104,6 +104,13 @@ GitHub Actions runs every check on every pull request, on every push to `main`, 
 
 [Dependabot](https://docs.github.com/code-security/dependabot) ([`.github/dependabot.yml`](../../.github/dependabot.yml)) checks once a month for newer versions and opens **one grouped pull request per ecosystem**: Python packages (`uv.lock`) and the actions used by the workflows. CI runs on these pull requests like on any other; merge them when green, or fix what broke on their branch. Housekeeping checks that none are left lying around.
 
+## Security alerts
+
+Turned on in *Settings → Advanced Security*; like the ruleset, these settings live only on GitHub, so this section is their documentation. Alerts show on the repository's *Security* tab.
+
+- **Dependabot alerts** report dependencies with a known vulnerability, and **Dependabot security updates** open a pull request with the fixed version right away, without waiting for the monthly check above.
+- **Secret scanning** searches the repository and its history for tokens of known providers. **Push protection** refuses a push that contains one: take the secret out of the commit (it belongs in a `*.local.toml` file, see [Configuration](../guide/configuration.md)) and push again. A secret that did get out must be revoked, deleting it isn't enough.
+
 ## Protected `main`
 
 The repository ruleset **Protect-main** (*Settings → Rules → Rulesets*) applies to the default branch:

@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from tg_contracts import PlayCue
 from tg_overlay.cues import CueMessage, CueResolver
@@ -43,10 +43,10 @@ WEB_DIR = Path(__file__).parent / "web"
 class OverlaySettings(BaseModel):
     """``config/overlay.toml``."""
 
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     host: str = "127.0.0.1"
-    port: int = 8090
+    port: int = Field(default=8090, ge=0, le=65535)
     """The OBS Browser Source opens http://<host>:<port>/."""
     assets_override_dir: Path | None = Path("assets")
     """Files here replace feature assets with the same path."""

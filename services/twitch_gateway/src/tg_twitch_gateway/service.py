@@ -342,11 +342,19 @@ class TwitchGateway:
 
     async def _on_scenario_changed(self, event: ScenarioChanged) -> None:
         self._bindings = event.bindings
-        self._chat_commands = {
-            binding.trigger.command: RewardTarget(binding.action, binding.trigger.args)
-            for binding in event.bindings
-            if isinstance(binding.trigger, ChatCommandTrigger)
-        }
+        commands: dict[str, RewardTarget] = {}
+        for binding in event.bindings:
+            if not isinstance(binding.trigger, ChatCommandTrigger):
+                continue
+            if binding.trigger.command in commands:
+                logger.error(
+                    "Two actions use the chat command %r; %s doesn't get it",
+                    binding.trigger.command,
+                    binding.action,
+                )
+                continue
+            commands[binding.trigger.command] = RewardTarget(binding.action, binding.trigger.args)
+        self._chat_commands = commands
         await self._sync_rewards()
 
     async def _sync_rewards(self) -> None:

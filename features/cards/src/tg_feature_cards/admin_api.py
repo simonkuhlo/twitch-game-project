@@ -63,8 +63,6 @@ if TYPE_CHECKING:  # feature.py imports this module
 
 logger = logging.getLogger(__name__)
 
-DUELS_SHOWN = 50
-
 
 class AdminCard(BaseModel):
     id: str
@@ -72,7 +70,8 @@ class AdminCard(BaseModel):
     kind_name: str
     rarity: str
     """Rarity name."""
-    color: str
+    color: str | None
+    """The rarity's color; ``None`` for a card no longer in the catalog."""
     owned: int
     known: bool
     """False: the player owns it, but it is no longer in the catalog (shown by id)."""
@@ -113,7 +112,8 @@ class AdminPlayerData(BaseModel):
     stats: DuelStatsInfo
     duels: list[DuelInfo]
     """The latest duels, at most ``duels_shown``."""
-    duels_shown: int = DUELS_SHOWN
+    duels_shown: int
+    """``duels.admin_history``."""
 
 
 class CardCount(BaseModel):
@@ -311,7 +311,7 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
         for card in settings.by_rarity(settings.cards)
     ]
     cards += [
-        AdminCard(id=i, name=i, kind_name="?", rarity="?", color="#888", owned=n, known=False)
+        AdminCard(id=i, name=i, kind_name="?", rarity="?", color=None, owned=n, known=False)
         for i, n in owned.items()
         if i not in settings.card_by_id
     ]
@@ -336,7 +336,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) 
         chosen_character=chosen,
         packs=[AdminPack(id=pack.id, name=pack.name) for pack in settings.packs],
         stats=duel_stats_info(db, player.id),
-        duels=duel_infos(db, settings, player.id, DUELS_SHOWN),
+        duels=duel_infos(db, settings, player.id, settings.duels.admin_history),
+        duels_shown=settings.duels.admin_history,
     )
 
 

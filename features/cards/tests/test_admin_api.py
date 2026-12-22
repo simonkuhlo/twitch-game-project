@@ -177,7 +177,7 @@ async def test_cards_no_longer_in_the_catalog_can_be_removed(
         "name": "retired_card",
         "kind_name": "?",
         "rarity": "?",
-        "color": "#888",
+        "color": None,
         "owned": 1,
         "known": False,
     }

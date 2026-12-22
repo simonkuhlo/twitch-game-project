@@ -329,8 +329,8 @@ Every trigger can carry `args`, a table of texts that the action receives along 
 ```toml
 [actions.open_pack]
 triggers = [
-  { kind = "channel_points", title = "Open Starter Pack", cost = 300, args = { pack = "starter" } },
-  { kind = "channel_points", title = "Open Armory Pack", cost = 1000, args = { pack = "armory" } },
+  { kind = "channel_points", title = "Open Starter Pack", cost = 300, args = { pack = "pack_starter" } },
+  { kind = "channel_points", title = "Open Armory Pack", cost = 1000, args = { pack = "pack_weapons" } },
 ]
 ```
 

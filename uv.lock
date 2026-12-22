@@ -581,6 +581,7 @@ version = "0.1.0"
 source = { editable = "services/manager" }
 dependencies = [
     { name = "fastapi" },
+    { name = "starlette" },
     { name = "tg-contracts" },
     { name = "tg-game" },
     { name = "tg-obs-gateway" },
@@ -593,6 +594,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "starlette", specifier = ">=0.40" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-game", editable = "services/game" },
     { name = "tg-obs-gateway", editable = "services/obs_gateway" },
@@ -642,6 +644,7 @@ version = "0.1.0"
 source = { editable = "packages/runtime" }
 dependencies = [
     { name = "fastapi" },
+    { name = "starlette" },
     { name = "tg-contracts" },
     { name = "uvicorn" },
     { name = "websockets" },
@@ -650,6 +653,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "starlette", specifier = ">=0.40" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "uvicorn", specifier = ">=0.38" },
     { name = "websockets", specifier = ">=15" },

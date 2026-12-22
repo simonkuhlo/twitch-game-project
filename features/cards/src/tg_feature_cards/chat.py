@@ -10,6 +10,11 @@ CHAT_MESSAGE_LIMIT = 500
 """Twitch rejects longer chat messages."""
 
 
+def fit_chat_message(text: str) -> str:
+    """Cut a text that is too long for Twitch, marking the cut with ``…``."""
+    return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
+
+
 class KindNames(StrictModel):
     """How card kinds are called in texts and the overlay."""
 
@@ -64,13 +69,13 @@ class ChatTexts(StrictModel):
 def format_player_page(texts: ChatTexts, viewer: str, url: str) -> str:
     """The player page link reply."""
     text = texts.player_page.format(viewer=viewer, url=url)
-    return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
+    return fit_chat_message(text)
 
 
 def format_player_page_unavailable(texts: ChatTexts, viewer: str) -> str:
     """Reply when the player page link can't be built."""
     text = texts.player_page_unavailable.format(viewer=viewer)
-    return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
+    return fit_chat_message(text)
 
 
 def format_loadout(
@@ -87,4 +92,4 @@ def format_loadout(
         for group in character.slots
     )
     text = texts.loadout.format(viewer=viewer, character=character.name, slots=slots)
-    return text if len(text) <= CHAT_MESSAGE_LIMIT else text[: CHAT_MESSAGE_LIMIT - 1] + "…"
+    return fit_chat_message(text)
