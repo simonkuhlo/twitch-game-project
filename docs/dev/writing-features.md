@@ -125,7 +125,6 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.key` | The feature key |
 | `ctx.settings` | The validated settings model instance (type `S`) |
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
-| `ctx.triggers(name)` | The configured triggers of `[actions.<name>]`, e.g. to check in `setup` that their `args` make sense (raise `ConfigError` if not) |
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
@@ -144,7 +143,20 @@ If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; pu
 
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
 
-`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in `setup` with `ctx.triggers(name)`, so a typo fails at startup.
+`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
+
+### Checking the configuration
+
+The settings model checks the settings. What it can't see, like the `args` of triggers, is checked by an optional function passed as `FeatureDefinition(..., validate=validate)`:
+
+```python
+def validate(feature: LoadedFeature[DuelSettings]) -> None:
+    for number, trigger in enumerate(feature.triggers("challenge")):
+        if "arena" not in trigger.args:
+            raise ConfigError(f"actions.challenge.triggers.{number}.args.arena is missing")
+```
+
+It runs every time the configuration is loaded, so `tgame check` and a save in the manager refuse the config too, not only the start of the game. Raise `ConfigError` and name the key; don't open files or change anything. `feature.settings`, `feature.config` and `feature.triggers(name)` give the loaded values. That every configured action exists in `defaults.toml` is checked for you.
 
 ### Storage
 

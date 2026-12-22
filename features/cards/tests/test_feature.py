@@ -117,13 +117,12 @@ class Context(FeatureContext[CardsSettings]):
     ["{}", '{ pack = "nope" }'],
 )
 def test_open_pack_triggers_must_name_a_known_pack(tmp_path: Path, args: str):
-    ctx = context(
-        tmp_path,
-        "[actions.open_pack]\n"
-        f'triggers = [{{ kind = "chat_command", command = "open", args = {args} }}]\n',
-    )
-    with pytest.raises(ConfigError, match=r"args\.pack"):
-        feature.setup(ctx)
+    with pytest.raises(ConfigError, match=r"actions\.open_pack\.triggers\.0\.args\.pack"):
+        context(
+            tmp_path,
+            "[actions.open_pack]\n"
+            f'triggers = [{{ kind = "chat_command", command = "open", args = {args} }}]\n',
+        )
 
 
 # --- Reveal --------------------------------------------------------------------------

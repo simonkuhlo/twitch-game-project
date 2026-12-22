@@ -85,6 +85,10 @@ class FeatureDefinition[S: BaseModel]:
     settings_model: type[S]
     setup: Callable[[FeatureContext[S]], None]
     """Called once when the game host starts: register action handlers here."""
+    validate: Callable[[LoadedFeature[S]], None] | None = None
+    """Checks what the settings model can't see, e.g. the ``args`` of triggers. Called whenever
+    the configuration is loaded, so ``tgame check`` and saving in the manager refuse it too.
+    Raise :class:`~tg_runtime.settings.ConfigError` naming the key; change nothing."""
 
     @property
     def defaults_path(self) -> Path:
@@ -106,10 +110,19 @@ class FeatureDefinition[S: BaseModel]:
         """Merge defaults and config, then validate the generic part and the settings."""
         section = f"features/{self.key}"
         source = store.describe(section)
-        raw = store.raw(section, defaults=read_toml(self.defaults_path))
+        defaults = read_toml(self.defaults_path)
+        raw = store.raw(section, defaults=defaults)
         config = validate(FeatureConfig, raw, source=source)
         settings = validate(self.settings_model, config.settings, source=f"[settings] of {source}")
-        return LoadedFeature(definition=self, settings=settings, config=config)
+        if unknown := config.actions.keys() - defaults.get("actions", {}).keys():
+            raise ConfigError(
+                f"Invalid configuration in {source}: feature {self.key!r} has no action "
+                f"{', '.join(f'actions.{name}' for name in sorted(unknown))}"
+            )
+        loaded = LoadedFeature(definition=self, settings=settings, config=config)
+        if self.validate is not None:
+            self.validate(loaded)
+        return loaded
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -125,6 +138,14 @@ class LoadedFeature[S: BaseModel]:
     @property
     def assets_dir(self) -> Path:
         return self.definition.root / "assets"
+
+    def triggers(self, name: str) -> tuple[TriggerSpec, ...]:
+        """The configured triggers of action ``name``, e.g. to check their ``args`` in
+        :attr:`FeatureDefinition.validate`."""
+        action = self.config.actions.get(name)
+        if action is None:
+            raise ConfigError(f"Feature {self.key!r} has no action {name!r} configured")
+        return action.triggers
 
     def qualify(self, name: str) -> str:
         """``open_pack`` → ``cards.open_pack``."""
@@ -205,13 +226,6 @@ class FeatureContext[S: BaseModel]:
                 f"[actions.{name}] entry in its defaults.toml or config"
             )
         self._handlers[self._feature.qualify(name)] = handler
-
-    def triggers(self, name: str) -> tuple[TriggerSpec, ...]:
-        """The configured triggers of action ``name``, e.g. to check their ``args`` in setup."""
-        action = self._feature.config.actions.get(name)
-        if action is None:
-            raise ConfigError(f"Feature {self.key!r} has no action {name!r} configured")
-        return action.triggers
 
     def open_storage(self, migrations: Sequence[str]) -> FeatureStorage:
         """This feature's own SQLite database, created and migrated on first use.

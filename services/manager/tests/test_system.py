@@ -80,6 +80,19 @@ def test_unknown_feature_is_a_config_error(tmp_path: Path):
         build_system(write_config(tmp_path / "config", '"nope"'), environ={})
 
 
+def test_a_trigger_the_game_could_not_start_with_is_a_config_error(tmp_path: Path):
+    """What ``tgame check`` runs: a feature's own ``validate`` is part of it."""
+    config = write_config(tmp_path / "config", '"cards"')
+    (config / "features").mkdir()
+    (config / "features" / "cards.toml").write_text(
+        '[actions.open_pack]\ntriggers = [{ kind = "chat_command", command = "open", '
+        'args = { pack = "nope" } }]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match=r"triggers\.0\.args\.pack"):
+        build_system(config, environ={})
+
+
 async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
     system = build_system(write_config(tmp_path / "config", '"cards"'), environ={})
     cues: list[PlayCue] = []

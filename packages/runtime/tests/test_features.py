@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from tg_runtime import (
     FeatureContext,
     FeatureDefinition,
     InMemoryBus,
+    LoadedFeature,
     NoReplyError,
     load_features,
 )
@@ -103,6 +105,34 @@ def test_unknown_trigger_kind_is_rejected(tmp_path: Path, config_dir: Path):
 
     with pytest.raises(ConfigError, match=r"actions\.wave\.triggers"):
         make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+
+
+def test_an_action_the_feature_does_not_have_is_rejected(tmp_path: Path, config_dir: Path):
+    (config_dir / "features" / "demo.toml").write_text(
+        "[actions.wav]\nenabled = true\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ConfigError, match=r"no action actions\.wav$"):
+        make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+
+
+def test_a_feature_can_validate_its_loaded_config(tmp_path: Path, config_dir: Path):
+    def check(feature: LoadedFeature[DemoSettings]) -> None:
+        for number, trigger in enumerate(feature.triggers("wave")):
+            if "size" not in trigger.args:
+                raise ConfigError(f"actions.wave.triggers.{number}.args.size is missing")
+
+    definition = replace(make_feature(tmp_path), validate=check)
+    with pytest.raises(ConfigError, match=r"triggers\.0\.args\.size"):
+        load_features(ConfigStore(config_dir, environ={}), ["demo"], {"demo": definition})
+
+    (config_dir / "features" / "demo.toml").write_text(
+        '[actions.wave]\ntriggers = [{ kind = "chat_command", command = "w", '
+        'args = { size = "big" } }]\n',
+        encoding="utf-8",
+    )
+    loaded = definition.load(ConfigStore(config_dir, environ={}))
+    assert loaded.triggers("wave")[0].args == {"size": "big"}
 
 
 def test_enabling_an_unknown_feature_lists_installed_ones(tmp_path: Path, config_dir: Path):

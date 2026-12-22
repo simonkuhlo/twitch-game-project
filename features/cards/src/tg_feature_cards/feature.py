@@ -34,7 +34,7 @@ from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import character_images, replay_data
-from tg_runtime import ConfigError, FeatureContext, log_fields
+from tg_runtime import ConfigError, FeatureContext, LoadedFeature, log_fields
 
 logger = logging.getLogger(__name__)
 
@@ -110,15 +110,15 @@ class CardsSettings(Catalog):
         return card.image or self.images.of(card.kind)
 
 
-def _pack_triggers_are_valid(ctx: FeatureContext[CardsSettings]) -> None:
+def validate(feature: LoadedFeature[CardsSettings]) -> None:
     """Every ``open_pack`` trigger must say which pack it opens, e.g. ``args = { pack = "x" }``."""
-    packs = ctx.settings.pack_by_id
-    for trigger in ctx.triggers("open_pack"):
+    packs = feature.settings.pack_by_id
+    for number, trigger in enumerate(feature.triggers("open_pack")):
         pack = trigger.args.get("pack")
         if pack not in packs:
             raise ConfigError(
-                f"Feature {ctx.key!r}: a trigger of [actions.open_pack] has "
-                f"args.pack = {pack!r}, which is none of the packs: "
+                f"Feature {feature.key!r}: actions.open_pack.triggers.{number}.args.pack "
+                f"is {pack!r}, which is none of the packs: "
                 f"{', '.join(packs) or 'no packs configured'}"
             )
 
@@ -185,7 +185,6 @@ def reveal_data(
 
 def setup(ctx: FeatureContext[CardsSettings]) -> None:
     settings = ctx.settings
-    _pack_triggers_are_valid(ctx)
     storage = ctx.open_storage(store.MIGRATIONS)
     ctx.web(title=settings.page_title, router=player_router(settings, storage), pages="pages")
     rng = random.Random()

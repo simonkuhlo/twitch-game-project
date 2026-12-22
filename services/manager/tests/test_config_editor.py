@@ -325,6 +325,26 @@ def test_feature_settings_can_be_saved(tmp_path: Path):
     assert written.unwrap() == {"settings": {"texts": {"player_page": "Manage cards: {url}"}}}
 
 
+def test_a_save_the_game_could_not_start_with_is_refused(tmp_path: Path):
+    """A feature's own ``validate`` is part of the system check."""
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    available = discover_features()
+    section = next(s for s in config_sections(available) if s.key == "features/cards")
+    ed = editor(config)
+    view = ed.view(section)
+    value = values(view)
+    value["actions"]["open_pack"]["triggers"][0]["args"]["pack"] = "nope"
+
+    def check(copy: Path) -> None:
+        build_system(copy, environ={}, available=available)
+
+    with pytest.raises(SaveRejectedError, match=r"triggers\.0\.args\.pack"):
+        ed.save(section, value, version=view.version, check=check)
+    assert not (config / "features" / "cards.toml").exists()
+
+
 def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
     """Regression: a weapon card's ``kind = "weapon"`` is its default, but the tag must be
     written, or the card list can't be read back."""

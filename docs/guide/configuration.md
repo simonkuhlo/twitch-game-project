@@ -72,7 +72,8 @@ The line names the key path (`actions.open_pack.triggers.0.cost`, where `0` is t
 | `invalid TOML` | Syntax error in the file; the message gives line and column |
 | `Feature 'x' is enabled but not installed` | Typo in `app.toml`, or the feature package isn't installed (`uv sync`) |
 | `registers action 'x', but it has no [actions.x] entry` | A feature bug: its `defaults.toml` lacks the action |
-| `configures actions without a handler` | An `[actions.*]` entry has no code behind it (typo in the action name?) |
+| `feature 'x' has no action actions.y` | An `[actions.*]` entry in your config names an action the feature doesn't have (typo in the action name?) |
+| `configures actions without a handler` | A feature bug: an action of its `defaults.toml` has no code behind it |
 | `Scene 'x' belongs to two scenarios` | Each scene may be listed in only one scenario |
 | `Fallback scenario 'x' is not defined` | `fallback` must name a table under `[scenarios]` |
 

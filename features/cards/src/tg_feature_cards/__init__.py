@@ -7,7 +7,7 @@ database (``store.py``), the action handlers and settings (``feature.py``), chat
 
 from pathlib import Path
 
-from tg_feature_cards.feature import CardsSettings, setup
+from tg_feature_cards.feature import CardsSettings, setup, validate
 from tg_runtime import FeatureDefinition
 
 feature = FeatureDefinition(
@@ -15,6 +15,7 @@ feature = FeatureDefinition(
     root=Path(__file__).parent,
     settings_model=CardsSettings,
     setup=setup,
+    validate=validate,
 )
 
 __all__ = ["CardsSettings", "feature"]
