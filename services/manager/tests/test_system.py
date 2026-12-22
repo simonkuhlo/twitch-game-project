@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,9 @@ import pytest
 from tg_contracts import ActionTriggered, Command, PlayCue, Viewer
 from tg_manager import build_system
 from tg_runtime import ConfigError
+
+DEMO_CARDS = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
+"""The cards feature ships no cards; the end-to-end test plays with its tests' collection."""
 
 
 def write_config(path: Path, enabled: str) -> Path:
@@ -94,7 +98,13 @@ def test_a_trigger_the_game_could_not_start_with_is_a_config_error(tmp_path: Pat
 
 
 async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
-    system = build_system(write_config(tmp_path / "config", '"cards"'), environ={})
+    config = write_config(tmp_path / "config", '"cards"')
+    shutil.copytree(DEMO_CARDS, tmp_path / "data" / "cards" / "collections" / "demo")
+    environ = {
+        "TGAME_APP__STORAGE__DATA_DIR": (tmp_path / "data").as_posix(),
+        "TGAME_FEATURES__CARDS__SETTINGS__COLLECTIONS": '["demo"]',
+    }
+    system = build_system(config, environ=environ)
     cues: list[PlayCue] = []
 
     async def record(command: Command) -> None:
@@ -113,7 +123,7 @@ async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
                 action="cards.open_pack",
                 viewer=Viewer(id="1", login="alice", display_name="Alice"),
                 source="dev",
-                args={"pack": "starter"},
+                args={"pack": "demo/starter"},
             )
         )
     finally:

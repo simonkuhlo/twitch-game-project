@@ -1,16 +1,18 @@
-// The cards feature's Card catalog page in the admin area: edit the cards of
-// config/features/cards.toml. The manager saves them (keeping comments and checking them like
-// its settings page does); they apply when the system restarts.
+// The cards feature's Card catalog page in the admin area: create collections and edit what is
+// in them. The API (collections_api.py) reads and writes the collection's folder; changes
+// apply when the system restarts.
 //
-// Common fields, weapon stats and character stats have their own inputs, and so do the name and
-// description of a passive; rules (triggers and effects) of traits and passives and a character's slot groups are edited as JSON. The manager's
-// settings page offers a form for those too.
+// Cards have an editor of their own: common fields, weapon stats and character stats have
+// inputs, and so do the name and description of a passive; rules (triggers and effects) of
+// traits and passives and a character's slot groups are edited as JSON. Everything else
+// (credits, packs, rarities, types) is the kit's schema form.
 
 import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
+import { SchemaForm, firstUnreadable } from "/static/common/form/form.js";
 
 loadStyles("/f/cards/admin-tools.css");
 
-const API = "/f/cards/api/admin/catalog/edit";
+const API = "/f/cards/api/admin/collections";
 const WEAPON_FIELDS = [
   ["damage", "Damage", "Base damage of a hit"],
   ["accuracy", "Accuracy %", "Part of the hit chance (0–100)"],
@@ -29,30 +31,183 @@ const STAT_FIELDS = [
 const BLANK_RULES = [{ on: "hit", effects: [{ type: "modify", stat: "crit_chance", add: 1 }] }];
 const KINDS = ["weapon", "trait", "burn_trait", "character"];
 
+const errorText = (e) => (Array.isArray(e.detail) ? e.detail.map((d) => d.msg || d).join(" ") : e.message);
+
 export function AdminPage() {
-  const [loaded, setLoaded] = useState(null);
+  const [list, setList] = useState(null);
+  const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
-  const reload = () => api("GET", API).then((data) => { setLoaded(data); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { reload(); }, []);
+  const reload = () => api("GET", API).then((data) => { setList(data); setError(""); return data; })
+    .catch((e) => setError(errorText(e)));
+  useEffect(() => {
+    reload().then((data) => { if (data?.collections.length) setSelected(data.collections[0].id); });
+  }, []);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
-  if (!loaded) return html`<p class="muted">Loading…</p>`;
-  return html`<${Editor} key=${loaded.version} loaded=${loaded} reload=${reload} />`;
+  if (!list) return html`<p class="muted">Loading…</p>`;
+  const created = async (id) => { await reload(); setSelected(id); };
+  return html`
+    <section class="card">
+      <h2>Collections</h2>
+      ${!list.set_up && html`<p class="notice">Nobody can play yet: the game needs an enabled collection with at least
+        one character. Create a collection, add a character and restart the system in the manager.</p>`}
+      <div class="row collections">
+        ${list.collections.map((c) => html`
+          <button key=${c.id} class=${c.id === selected ? "" : "ghost"} aria-pressed=${c.id === selected}
+            onClick=${() => { if (c.id !== selected && mayLeave()) setSelected(c.id); }}>
+            ${c.name} <span class="small">${c.error ? "⚠ invalid" : `${c.cards} cards, ${c.packs} packs`}${!c.enabled && ", not enabled"}</span>
+          </button>`)}
+      </div>
+      <${NewCollection} onCreated=${created} />
+    </section>
+    ${selected && html`<${CollectionPage} key=${selected} id=${selected} onSaved=${reload} />`}`;
 }
 
-function Editor({ loaded, reload }) {
-  const [cards, setCards] = useState(() => clone(loaded.cards));
+// Whether the open editor has changes that would be lost; set by Editor.
+let unsaved = false;
+const mayLeave = () => !unsaved || window.confirm("Discard the unsaved changes?");
+
+function NewCollection({ onCreated }) {
+  const [id, setId] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const create = async () => {
+    if (!mayLeave()) return;
+    try {
+      await api("POST", API, { id, name });
+      setId(""); setName(""); setError("");
+      await onCreated(id);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return html`
+    <details class="new-collection">
+      <summary>New collection</summary>
+      <div class="row">
+        <input aria-label="Collection name" placeholder="Name" value=${name} onInput=${(e) => setName(e.target.value)} />
+        <input aria-label="Collection id" placeholder="id, e.g. western" pattern="[a-z0-9_]+" value=${id}
+          onInput=${(e) => setId(e.target.value)} />
+        <${ActionButton} action=${create} disabled=${!/^[a-z0-9_]+$/.test(id) || !name.trim()}>Create<//>
+      </div>
+      <p class="muted small">The id (a–z, 0–9, _) is part of every card's id and can't be changed later.</p>
+      ${error && html`<p class="error">${error}</p>`}
+    </details>`;
+}
+
+function CollectionPage({ id, onSaved }) {
+  const [loaded, setLoaded] = useState(null);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState("cards");
+  const reload = () => api("GET", `${API}/${id}`).then((data) => { setLoaded(data); setError(""); })
+    .catch((e) => setError(errorText(e)));
+  useEffect(() => { reload(); return () => { unsaved = false; }; }, []);
+  if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
+  if (!loaded) return html`<p class="muted">Loading…</p>`;
+  return html`<${Editor} key=${loaded.version} loaded=${loaded} tab=${tab} setTab=${setTab}
+    reload=${async () => { await reload(); await onSaved(); }} />`;
+}
+
+function Editor({ loaded, reload, tab, setTab }) {
+  const [collection, setCollection] = useState(() => clone(loaded.collection));
+  const [generation, setGeneration] = useState(0); // the form starts afresh with each
+  const [result, setResult] = useState(null);
+  const [jsonErrors, setJsonErrors] = useState({});
+  const { cards = [], ...rest } = collection;
+  const setCards = (next) => setCollection((current) => ({ ...current, cards: next }));
+
+  const changed = JSON.stringify(collection) !== JSON.stringify(loaded.collection);
+  unsaved = changed;
+  const ids = cards.map((c) => c.id);
+  const removedOwned = Object.keys(loaded.owned)
+    .filter((id) => (loaded.collection.cards || []).some((c) => c.id === id) && !ids.includes(id));
+  const problems = result?.problems || [];
+  const isCardProblem = (p) => p.path[0] === "cards" && typeof p.path[1] === "number";
+  const formErrors = useMemo(() => problems.filter((p) => !isCardProblem(p)), [result]);
+
+  const save = async () => {
+    try {
+      const saved = await api("PUT", `${API}/${loaded.id}`, { collection, version: loaded.version });
+      setResult(saved);
+      if (saved.outcome === "saved") await reload();
+    } catch (e) {
+      setResult({ outcome: "invalid", message: errorText(e), problems: [] });
+    }
+  };
+  const discard = () => {
+    setCollection(clone(loaded.collection)); setResult(null); setJsonErrors({}); setGeneration(generation + 1);
+  };
+  const reorder = (rarities) => { setCollection({ ...collection, rarities }); setGeneration(generation + 1); };
+  const unreadable = Object.keys(jsonErrors).length > 0 || firstUnreadable(rest);
+
+  return html`
+    <section class="card">
+      <div class="row">
+        <h2 class="grow">${collection.name || loaded.id}</h2>
+        ${changed && html`<span class="muted">Unsaved changes</span>`}
+        <button class="ghost" disabled=${!changed} onClick=${discard}>Discard</button>
+        <${ActionButton} action=${save} disabled=${!changed || unreadable}>Save<//>
+      </div>
+      <p class="muted">Stored in <code>${loaded.folder}</code>; put images there too. The game uses changes after a
+        system restart in the manager. Changing a card's <b>id</b> or deleting it orphans copies players own.</p>
+      ${loaded.error && html`<p class="error">The saved collection is invalid right now: ${loaded.error}</p>`}
+      ${loaded.restart_needed && html`<p class="notice">Saved changes aren't running yet: restart the system in the manager.</p>`}
+      ${!loaded.enabled && html`<p class="notice">Not enabled: add <code>${loaded.id}</code> to <code>collections</code> in the
+        manager's settings of this feature to play with it.</p>`}
+      ${result && html`<${SaveResult} result=${result} other=${formErrors} />`}
+      ${removedOwned.length > 0 && html`<p class="notice">Removing ${removedOwned.join(", ")}: players own copies of them.</p>`}
+      <div class="row" role="tablist">
+        ${[["cards", "Cards"], ["rest", "Packs, rarities and credits"]].map(([key, label]) => html`
+          <button role="tab" aria-selected=${tab === key} class=${tab === key ? "" : "ghost"} onClick=${() => setTab(key)}>
+            ${label}${problems.some((p) => isCardProblem(p) === (key === "cards")) && html` <span class="error">!</span>`}
+          </button>`)}
+      </div>
+    </section>
+    ${tab === "cards"
+      ? html`<${Cards} key=${generation} cards=${cards} setCards=${setCards} rest=${rest} loaded=${loaded}
+          problems=${problems.filter(isCardProblem)} setJsonErrors=${setJsonErrors} />`
+      : html`
+        <section class="card">
+          <${RarityOrder} rarities=${rest.rarities || {}} onChange=${reorder} />
+          <${SchemaForm} key=${generation} schema=${loaded.json_schema} value=${rest} errors=${formErrors}
+            onChange=${(next) => setCollection((current) => ({ ...next, ...(current.cards && { cards: current.cards }) }))} />
+        </section>`}`;
+}
+
+// The order of the rarities matters (common to rare), but the form's tables can't be sorted.
+function RarityOrder({ rarities, onChange }) {
+  const keys = Object.keys(rarities);
+  if (keys.length < 2) return null;
+  const move = (index, step) => {
+    const next = [...keys];
+    [next[index], next[index + step]] = [next[index + step], next[index]];
+    onChange(Object.fromEntries(next.map((key) => [key, rarities[key]])));
+  };
+  return html`
+    <p>Rarities from most common to rarest:</p>
+    <div class="chips">
+      ${keys.map((key, i) => {
+        const name = rarities[key]?.name || key;
+        return html`
+          <span class="chip" key=${key} style=${{ borderColor: rarities[key]?.color }}>
+            <button class="ghost" disabled=${i === 0} title=${`Move ${name} left`} onClick=${() => move(i, -1)}>‹</button>
+            ${name}
+            <button class="ghost" disabled=${i === keys.length - 1} title=${`Move ${name} right`} onClick=${() => move(i, 1)}>›</button>
+          </span>`;
+      })}
+    </div>`;
+}
+
+function Cards({ cards, setCards, rest, loaded, problems, setJsonErrors }) {
   const [selected, setSelected] = useState(0);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
-  const [result, setResult] = useState(null);
-  const [jsonErrors, setJsonErrors] = useState({});
-
-  const original = useMemo(() => Object.fromEntries(loaded.cards.map((c) => [c.id, JSON.stringify(c)])), [loaded]);
-  const changed = JSON.stringify(cards) !== JSON.stringify(loaded.cards);
+  const original = useMemo(
+    () => Object.fromEntries((loaded.collection.cards || []).map((c) => [c.id, JSON.stringify(c)])), [loaded]);
+  const lists = {
+    ...loaded, rarities: rest.rarities || {}, weapon_types: rest.weapon_types || [], action_types: rest.action_types || [],
+  };
   const ids = cards.map((c) => c.id);
-  const removedOwned = Object.keys(loaded.owned).filter((id) => original[id] && !ids.includes(id) && loaded.owned[id] > 0);
-  const problemsAt = (index) => (result?.problems || []).filter((p) => p.path[0] === "cards" && p.path[1] === index);
-  const otherProblems = (result?.problems || []).filter((p) => !(p.path[0] === "cards" && typeof p.path[1] === "number"));
+  const problemsAt = (index) => problems.filter((p) => p.path[1] === index);
 
   const shown = cards
     .map((card, index) => ({ card, index }))
@@ -69,28 +224,7 @@ function Editor({ loaded, reload }) {
     setCards(cards.filter((_, i) => i !== selected));
     setSelected(Math.max(0, selected - 1));
   };
-  const save = async () => {
-    const saved = await api("PUT", API, { cards, version: loaded.version });
-    setResult(saved);
-    if (saved.outcome === "saved" || saved.outcome === "unchanged") reload();
-  };
-
   return html`
-    <section class="card">
-      <div class="row">
-        <h2 class="grow">Card catalog</h2>
-        ${changed && html`<span class="muted">Unsaved changes</span>`}
-        <button class="ghost" disabled=${!changed} onClick=${() => { setCards(clone(loaded.cards)); setResult(null); }}>Discard</button>
-        <${ActionButton} action=${save} disabled=${!changed || loaded.locked || Object.keys(jsonErrors).length > 0}>Save<//>
-      </div>
-      <p class="muted">Saved to <code>config/features/cards.toml</code>; the game uses the changes after a system
-        restart in the manager. Changing a card's <b>id</b> or deleting it orphans copies players own.</p>
-      ${loaded.locked && html`<p class="error">The cards are set in cards.local.toml or an environment variable; edit them there.</p>`}
-      ${loaded.error && html`<p class="error">The saved settings are invalid right now: ${loaded.error}</p>`}
-      ${loaded.restart_needed && html`<p class="notice">Saved changes aren't running yet: restart the system in the manager.</p>`}
-      ${result && html`<${SaveResult} result=${result} other=${otherProblems} />`}
-      ${removedOwned.length > 0 && html`<p class="notice">Removing ${removedOwned.join(", ")}: players own copies of them.</p>`}
-    </section>
     <div class="catalog">
       <section class="card">
         <div class="row">
@@ -103,7 +237,7 @@ function Editor({ loaded, reload }) {
         <div class="list">
           ${shown.map(({ card: c, index }) => html`
             <button key=${index} class=${index === selected ? "picked" : "ghost"} onClick=${() => setSelected(index)}>
-              <span class="dot" style=${{ background: loaded.rarities[c.rarity]?.color || "#888" }}></span>
+              <span class="dot" style=${{ background: lists.rarities[c.rarity]?.color || "#888" }}></span>
               <span class="grow">${c.name}</span>
               ${original[c.id] !== JSON.stringify(c) && html`<span class="changed" title="Changed">●</span>`}
               ${problemsAt(index).length > 0 && html`<span class="error" title="Has problems">!</span>`}
@@ -111,7 +245,7 @@ function Editor({ loaded, reload }) {
             </button>`)}
         </div>
         <div class="row">
-          <select value="" onChange=${(e) => { const k = e.target.value; e.target.value = ""; if (k) add(blank(k, loaded, ids)); }}>
+          <select value="" onChange=${(e) => { const k = e.target.value; e.target.value = ""; if (k) add(blank(k, lists, ids)); }}>
             <option value="">New card…</option>
             ${Object.entries(loaded.kind_names).map(([k, name]) => html`<option value=${k}>${name}</option>`)}
           </select>
@@ -119,7 +253,7 @@ function Editor({ loaded, reload }) {
       </section>
       ${card ? html`
         <section class="card">
-          <${CardForm} key=${selected} card=${card} loaded=${loaded} update=${update}
+          <${CardForm} key=${selected} card=${card} loaded=${lists} update=${update}
             problems=${problemsAt(selected)}
             setJsonError=${(field) => (message) => setJsonErrors((errors) => withError(errors, `${selected}.${field}`, message))} />
           <div class="row">
@@ -135,7 +269,7 @@ function SaveResult({ result, other }) {
   const text = {
     saved: "Saved. Restart the system in the manager to use the new catalog.",
     unchanged: "Nothing changed.",
-    stale: result.message || "The settings changed meanwhile. Reload the page.",
+    stale: result.message || "The settings changed meanwhile. Load it again.",
     invalid: result.message || "Not saved: some values are invalid.",
   }[result.outcome];
   const good = result.outcome === "saved" || result.outcome === "unchanged";
@@ -173,19 +307,19 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       </select>
       ${!character && html`
         <label>Size</label>
-        <${NumberField} min="1" step="1" value=${card.size} onChange=${num("size")} />`}
+        <${NumberField} min="1" step="1" value=${"size" in card ? card.size : 1} onChange=${num("size")} />`}
       <label>Weight</label>
-      <${NumberField} min="0" value=${card.weight} onChange=${num("weight")} />
+      <${NumberField} min="0" value=${"weight" in card ? card.weight : 1} onChange=${num("weight")} />
       <span class="hint">Relative chance among cards of the same rarity in a pack</span>
       <label>Description</label>
-      <textarea rows="2" value=${card.description} onInput=${str("description")}></textarea>
+      <textarea rows="2" value=${card.description || ""} onInput=${str("description")}></textarea>
       <label>Image</label>
       <span class="row">
         <input class="grow" value=${card.image || ""} placeholder="default for the kind"
           onInput=${(e) => update({ image: e.target.value || null })} />
-        ${card.image && html`<img class="preview" src=${`/f/cards/assets/${card.image}`} alt="" />`}
+        ${card.image && html`<img class="preview" src=${`${loaded.assets}${card.image}`} alt="" />`}
       </span>
-      <span class="hint">Relative to the feature's assets folder, e.g. images/my_card.svg</span>
+      <span class="hint">A file in the collection's folder, e.g. images/my_card.png</span>
       ${weapon && html`
         <label>Weapon type</label>
         <${Choice} value=${card.weapon_type} options=${loaded.weapon_types} onChange=${str("weapon_type")} />
@@ -228,7 +362,7 @@ function PassiveFields({ passive, weapon, onChange, setError }) {
       <button class="ghost" onClick=${remove}>Remove</button>
     </span>
     <label>Passive text</label>
-    <textarea rows="2" aria-label="Passive text" value=${passive.description} onInput=${text("description")}></textarea>
+    <textarea rows="2" aria-label="Passive text" value=${passive.description || ""} onInput=${text("description")}></textarea>
     <label>Passive rules (JSON)</label>
     <${JsonListEditor} value=${passive.rules} onChange=${(rules) => onChange({ ...passive, rules })} setError=${setError} />
     <span class="hint">Like a trait's rules; "max_fires" limits a rule per fight.${weapon && " Only for this weapon, unless a rule or effect has \"any_weapon\": true."}</span>`;

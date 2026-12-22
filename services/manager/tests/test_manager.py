@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 import websockets
-from pydantic import JsonValue, TypeAdapter
+from pydantic import TypeAdapter
 from websockets.exceptions import InvalidStatus
 
 from tg_contracts import (
@@ -306,7 +306,7 @@ async def test_settings_export_and_import_one_section(
     assert exported.status_code == 200
     assert 'filename="features-cards.toml"' in exported.headers["content-disposition"]
     assert 'section = "features/cards"' in exported.text
-    assert "[[settings.cards]]" in exported.text
+    assert "[settings.duels]" in exported.text
     obs = (await client.get("/api/config/obs/export")).text
     assert "enabled = false" in obs
 
@@ -441,19 +441,17 @@ async def test_features_read_and_save_their_settings_over_the_bus(manager: Manag
     )
     assert reported.settings is not None
     assert reported.error is None
-    cards = reported.settings["cards"]
-    assert isinstance(cards, list)
-    first = cards[0]
-    assert isinstance(first, dict)
-
-    renamed: list[JsonValue] = [{**first, "name": "Renamed"}, *cards[1:]]
     save = SaveFeatureSettings(
-        feature="cards", settings={**reported.settings, "cards": renamed}, version=reported.version
+        feature="cards",
+        settings={**reported.settings, "page_title": "Renamed"},
+        version=reported.version,
     )
     saved = await ask(manager, save, FeatureSettingsSaved)
     assert saved.outcome == "saved", (saved.message, saved.problems)
     assert saved.version != reported.version
-    assert 'name = "Renamed"' in (config / "features" / "cards.toml").read_text(encoding="utf-8")
+    assert 'page_title = "Renamed"' in (config / "features" / "cards.toml").read_text(
+        encoding="utf-8"
+    )
     assert manager.snapshot().system.config_changed is True
 
     again = await ask(manager, save, FeatureSettingsSaved)
@@ -466,13 +464,8 @@ async def test_invalid_feature_settings_are_refused_with_paths(manager: Manager,
         manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
     )
     assert reported.settings is not None
-    cards = reported.settings["cards"]
-    assert isinstance(cards, list)
-    first = cards[0]
-    assert isinstance(first, dict)
-    broken: list[JsonValue] = [{**first, "rarity": "mythic"}, *cards[1:]]
     save = SaveFeatureSettings(
-        feature="cards", settings={**reported.settings, "cards": broken}, version=reported.version
+        feature="cards", settings={**reported.settings, "page_title": ""}, version=reported.version
     )
     saved = await ask(manager, save, FeatureSettingsSaved)
     assert saved.outcome == "invalid"

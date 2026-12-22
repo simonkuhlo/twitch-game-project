@@ -60,7 +60,7 @@ def test_config_export_prints_or_writes_a_file(config: Path, tmp_path: Path):
     code, out, _ = tgame_config(config, "export", "--all", "--full", "-o", str(target))
     assert code == 0
     exported = target.read_text(encoding="utf-8")
-    assert '[["features/cards".settings.cards]]' in exported
+    assert '["features/cards".settings.duels]' in exported
     assert "[manager]" in exported
 
     assert tgame_config(config, "export")[0] == 2

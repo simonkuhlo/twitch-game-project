@@ -36,3 +36,7 @@ table.matrix td.weak { color: var(--error); }
 .catalog .fields > textarea { min-height: 0; }
 .catalog .fields span > textarea { min-height: 260px; }
 .catalog .list button.picked .muted { color: inherit; opacity: .8; }
+
+.collections { flex-wrap: wrap; }
+.new-collection { margin-top: 10px; }
+.new-collection .row { margin: 8px 0; }

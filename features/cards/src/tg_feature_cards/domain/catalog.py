@@ -1,7 +1,7 @@
 """The catalog: every rarity, card (characters included) and pack, checked as a whole."""
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cached_property
 from typing import Self
 
@@ -11,6 +11,60 @@ from tg_feature_cards.domain.base import StrictModel
 from tg_feature_cards.domain.cards import Card, Character, Rarity, WeaponCard, rules_of
 from tg_feature_cards.domain.packs import Pack, problems
 from tg_feature_cards.domain.traits import WeaponFilter
+
+
+def content_problems(
+    rarities: Mapping[str, Rarity],
+    weapon_types: Sequence[str],
+    action_types: Sequence[str],
+    cards: Sequence[Card],
+    packs: Sequence[Pack],
+) -> list[str]:
+    """What's wrong with cards and packs that belong together; empty if they fit."""
+    found: list[str] = []
+    for what, ids in (
+        ("card", [card.id for card in cards]),
+        ("pack", [pack.id for pack in packs]),
+    ):
+        if duplicates := sorted(i for i, n in Counter(ids).items() if n > 1):
+            found.append(f"{what} ids must be unique: {', '.join(duplicates)}")
+    for card in cards:
+        if card.rarity not in rarities:
+            found.append(f"card {card.id!r} has unknown rarity {card.rarity!r}")
+        if isinstance(card, WeaponCard):
+            if card.weapon_type not in weapon_types:
+                found.append(f"card {card.id!r}: unknown weapon_type {card.weapon_type!r}")
+            if card.action_type not in action_types:
+                found.append(f"card {card.id!r}: unknown action_type {card.action_type!r}")
+        if isinstance(card, Character):
+            slot_ids = [group.id for group in card.slots]
+            if any(n > 1 for n in Counter(slot_ids).values()):
+                found.append(f"character {card.id!r}: slot ids must be unique")
+        found.extend(_filter_problems(card, weapon_types, action_types))
+    for pack in packs:
+        found.extend(problems(pack, cards, rarities))
+    return found
+
+
+def _filter_problems(
+    card: Card, weapon_types: Sequence[str], action_types: Sequence[str]
+) -> list[str]:
+    """Weapon filters in a card's rules and effects must name known types."""
+    found: list[str] = []
+    rules = rules_of(card)
+    effects = [effect for rule in rules for effect in rule.effects]
+    filters: list[WeaponFilter] = [
+        *rules,
+        *(effect for effect in effects if isinstance(effect, WeaponFilter)),
+    ]
+    for item in filters:
+        for field, values, known in (
+            ("weapon_types", item.weapon_types, weapon_types),
+            ("action_types", item.action_types, action_types),
+        ):
+            if unknown := [value for value in values if value not in known]:
+                found.append(f"card {card.id!r}: unknown {field} {', '.join(unknown)}")
+    return found
 
 
 class Catalog(StrictModel):
@@ -32,26 +86,9 @@ class Catalog(StrictModel):
 
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
-        found: list[str] = []
-        for what, ids in (
-            ("card", [card.id for card in self.cards]),
-            ("pack", [pack.id for pack in self.packs]),
-        ):
-            if duplicates := sorted(i for i, n in Counter(ids).items() if n > 1):
-                found.append(f"{what} ids must be unique: {', '.join(duplicates)}")
-        for card in self.cards:
-            if card.rarity not in self.rarities:
-                found.append(f"card {card.id!r} has unknown rarity {card.rarity!r}")
-            if isinstance(card, WeaponCard):
-                if card.weapon_type not in self.weapon_types:
-                    found.append(f"card {card.id!r}: unknown weapon_type {card.weapon_type!r}")
-                if card.action_type not in self.action_types:
-                    found.append(f"card {card.id!r}: unknown action_type {card.action_type!r}")
-            found.extend(self._filter_problems(card))
-        for character in self.characters:
-            slot_ids = [group.id for group in character.slots]
-            if duplicates := sorted(i for i, n in Counter(slot_ids).items() if n > 1):
-                found.append(f"character {character.id!r}: slot ids must be unique")
+        found = content_problems(
+            self.rarities, self.weapon_types, self.action_types, self.cards, self.packs
+        )
         if self.default_character not in {character.id for character in self.characters}:
             found.append(f"default_character {self.default_character!r} is not a character card")
         for card_id, count in self.starter_cards.items():
@@ -59,29 +96,9 @@ class Catalog(StrictModel):
                 found.append(f"starter_cards contains unknown card {card_id!r}")
             if count < 1:
                 found.append(f"starter_cards[{card_id!r}] must be at least 1")
-        for pack in self.packs:
-            found.extend(problems(pack, self.cards, self.rarities))
         if found:
             raise ValueError("; ".join(found))
         return self
-
-    def _filter_problems(self, card: Card) -> list[str]:
-        """Weapon filters in a card's rules and effects must name known types."""
-        found: list[str] = []
-        rules = rules_of(card)
-        effects = [effect for rule in rules for effect in rule.effects]
-        filters: list[WeaponFilter] = [
-            *rules,
-            *(effect for effect in effects if isinstance(effect, WeaponFilter)),
-        ]
-        for item in filters:
-            for field, values, known in (
-                ("weapon_types", item.weapon_types, self.weapon_types),
-                ("action_types", item.action_types, self.action_types),
-            ):
-                if unknown := [value for value in values if value not in known]:
-                    found.append(f"card {card.id!r}: unknown {field} {', '.join(unknown)}")
-        return found
 
     # Lookups. cached_property works on frozen models: it writes to the instance dict.
 

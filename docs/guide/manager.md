@@ -84,17 +84,17 @@ The open section is part of the address (`/settings#obs`), so a reload or a book
 
 ### Things to know
 
-- **Long lists** (more than five entries, like the cards feature's cards) get a toolbar: a **filter** that matches any value inside an entry (a name, an id, `pistol`…), the number of entries, and **Expand all** / **Collapse all**. Each entry is collapsed under its name, which follows your typing, and has ↑ ↓ (move), **Duplicate** (a copy right below) and **Remove**.
-- **Lists are saved as a whole.** Changing one card of the cards feature's card list rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items, except the fields that tell kinds apart (a card's `kind`).
-- **Features can save their own settings** the same way, e.g. the cards feature's [catalog editor](player-page.md#admin-area) in the player page's admin area. Those saves show up like yours: the *restart to apply* banner and a log line.
+- **Long lists** (more than five entries) get a toolbar: a **filter** that matches any value inside an entry (a name, an id, `pistol`…), the number of entries, and **Expand all** / **Collapse all**. Each entry is collapsed under its name, which follows your typing, and has ↑ ↓ (move), **Duplicate** (a copy right below) and **Remove**.
+- **Lists are saved as a whole.** Changing one entry rewrites the list in the file, and comments *inside* that list are lost. Values equal to the default are left out of rewritten list items, except the fields that tell kinds apart (a trigger's `kind`).
+- **Features can save their own settings** the same way, e.g. the cards feature when a collection is created on its [Card catalog page](player-page.md#admin-area). Those saves show up like yours: the *restart to apply* banner and a log line.
 - **Clearing an optional value** (unticking *set*) removes the key from the file, so the default applies again. TOML has no "empty" value.
-- **Removing an entry that comes from the defaults** (e.g. a rarity the cards feature ships with) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
+- **Removing an entry that comes from the defaults** (e.g. a rarity in the cards feature's `new_collection`) has no effect: tables are merged with the defaults key by key, so it comes back. Lists don't have this problem.
 - If a file was **edited by hand** while the page was open, *Save* refuses and asks you to reload the page (*Revert*), so nothing is overwritten by accident. To see the file's new values without any changes of yours, click the section in the list again.
 - Overlay templates and images are not settings; they are read live, see [Overlay](overlay.md).
 
 ### Export and import
 
-Settings can be saved to a file and loaded again, one page at a time or all pages at once, e.g. to try out a cards setup someone shared or to move a setup to another computer. The same works from the command line: [`tgame config`](cli.md#tgame-config).
+Settings can be saved to a file and loaded again, one page at a time or all pages at once, e.g. to move a setup to another computer. The same works from the command line: [`tgame config`](cli.md#tgame-config).
 
 **Export** (on a page, top right; for every page under **All pages: export / import** at the bottom of the list) downloads a TOML file (`obs.toml`, `features-cards.toml`, `tgame-settings.toml`). Choose what goes into it:
 
@@ -109,11 +109,11 @@ Settings can be saved to a file and loaded again, one page at a time or all page
 
 | Mode | Result |
 |------|--------|
-| **Add** | Your values stay; only what you don't have yet comes from the file (new cards, new rarities, values you haven't set) |
+| **Add** | Your values stay; only what you don't have yet comes from the file (new list entries with an `id`, values you haven't set) |
 | **Override** | Like *Add*, but where both set something, the file wins |
 | **Replace** | The file becomes the page's config file; everything it doesn't set goes back to the defaults |
 
-- **Entries with an `id`** (cards, packs) are matched by their `id`: *Add* keeps your card and adds cards with new ids, *Override* replaces a card with the same id as a whole and adds the new ones. Other lists (e.g. a scenario's `scenes`) count as one value.
+- **List entries with an `id`** are matched by it: *Add* keeps your entry and adds those with new ids, *Override* replaces an entry with the same id as a whole and adds the new ones. Other lists (e.g. a scenario's `scenes`) count as one value.
 - **Nothing is saved yet.** The result is in the form as unsaved changes: look at them, then **Save** (or **Revert**). Saving checks them like any edit. After a *Replace*, *Save* writes a new file: its comments are lost, a secret that was in it is kept.
 - Values the file sets for **secrets**, or for keys a local file or variable sets, are skipped with a warning.
 - **Refused**: a file exported from another page, a file of all pages (use *All pages*), invalid TOML, unknown keys or invalid values (listed with their paths). **Warnings** above the form: the file was exported with another version of tgame or of the feature (check the result: settings may have changed), or it has no `tgame_export` line (written by hand), so this couldn't be checked.

@@ -7,7 +7,9 @@ config and data folders. Needs ``uv run playwright install chromium`` once (see 
 import asyncio
 import logging
 import re
+import shutil
 import threading
+import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +47,13 @@ def write_config(root: Path) -> Path:
     (config / "scenarios.toml").write_text(
         'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
     )
+    (config / "features").mkdir()
+    (config / "features" / "cards.toml").write_text(
+        '[settings]\ncollections = ["demo"]\n', encoding="utf-8"
+    )
+    # The cards feature ships no cards; play with its tests' collection.
+    demo = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
+    shutil.copytree(demo, root / "data" / "cards" / "collections" / "demo")
     return config
 
 
@@ -56,8 +65,12 @@ class _Running:
 
 
 @pytest.fixture
-def live(tmp_path: Path) -> Iterator[LiveSystem]:
+def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]:
+    """A running system with the demo cards; with the parameter ``"no cards"``, without."""
     config = write_config(tmp_path)
+    if getattr(request, "param", None) == "no cards":
+        shutil.rmtree(tmp_path / "data")
+        (config / "features" / "cards.toml").unlink()
     ready = threading.Event()
     running: list[_Running] = []
     failed: list[BaseException] = []
@@ -292,13 +305,26 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     expect(page.get_by_role("heading", name="Character")).to_have_count(0)
 
 
-def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
+def log_in(live: LiveSystem, page: Page) -> None:
     page.goto(live.player_url)
     page.get_by_placeholder("Viewer name").fill("tester")
     page.get_by_role("button", name="Log in").click()
     expect(page.locator(".who")).to_have_text("tester")
+
+
+def open_catalog(live: LiveSystem, page: Page) -> None:
     page.goto(f"{live.player_url}/admin")
     page.get_by_role("button", name="Card catalog").click()
+
+
+def collection_file(live: LiveSystem, collection: str) -> str:
+    folder = live.config.parent / "data" / "cards" / "collections" / collection
+    return (folder / "collection.toml").read_text(encoding="utf-8")
+
+
+def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
+    log_in(live, page)
+    open_catalog(live, page)
 
     page.get_by_role("button", name="Pocket Pistol").click()
     page.get_by_role("button", name="Add a passive").click()
@@ -309,16 +335,69 @@ def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
     # "Saved." message before it may be gone too quickly to see.)
     not_running = page.get_by_text("Saved changes aren't running yet")
     expect(not_running).to_be_visible()
-    saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
-    assert 'name = "Quick Draw"' in saved
+    assert 'name = "Quick Draw"' in collection_file(live, "demo")
 
     page.get_by_role("button", name="Pocket Pistol").click()
     expect(page.get_by_label("Passive name")).to_have_value("Quick Draw")
     page.get_by_role("button", name="Remove", exact=True).click()
     page.get_by_role("button", name="Save").click()
     expect(not_running).to_have_count(0)  # saved: the same cards as the running ones again
-    saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
-    assert "Quick Draw" not in saved
+    assert "Quick Draw" not in collection_file(live, "demo")
+
+
+def test_the_card_catalog_edits_packs_rarities_and_credits(live: LiveSystem, page: Page):
+    log_in(live, page)
+    open_catalog(live, page)
+    page.get_by_role("tab", name="Packs, rarities and credits").click()
+    form = page.locator(".schema-form")
+
+    page.get_by_title("Move Common right").click()
+    form.locator("[data-path='[\"author\"]'] input").fill("Ann")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved changes aren't running yet")).to_be_visible()
+    saved = tomllib.loads(collection_file(live, "demo"))
+    assert saved["author"] == "Ann"
+    assert list(saved["rarities"]) == ["uncommon", "common", "rare", "epic"]
+
+    # A pack nobody could open is refused, with the reason.
+    pack = form.locator("details[data-path='[\"packs\",0]']")
+    if pack.get_attribute("open") is None:
+        pack.locator("summary").first.click(position={"x": 5, "y": 5})
+    amounts = pack.locator('[data-path^=\'["packs",0,"amounts",\'] input[type=number]')
+    amounts.first.fill("-1")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("weights must not be negative").first).to_be_visible()
+    assert tomllib.loads(collection_file(live, "demo")) == saved
+
+
+@pytest.mark.parametrize("live", ["no cards"], indirect=True)
+def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
+    log_in(live, page)
+    open_catalog(live, page)
+    expect(page.get_by_text("Nobody can play yet")).to_be_visible()
+    page.goto(f"{live.player_url}/f/cards/")
+    expect(page.get_by_text("The card game isn't set up yet.")).to_be_visible()
+
+    open_catalog(live, page)
+    page.get_by_text("New collection").click()
+    page.get_by_label("Collection name").fill("My cards")
+    page.get_by_label("Collection id").fill("mine")
+    page.get_by_role("button", name="Create").click()
+    expect(page.get_by_role("heading", name="My cards")).to_be_visible()
+    page.locator(".catalog select").last.select_option("character")
+    page.locator(".fields input").nth(1).fill("Rookie")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved changes aren't running yet")).to_be_visible()
+
+    page.goto(live.manager_url)
+    link = page.get_by_role("link", name="Open Player page")
+    before = link.get_attribute("href") or ""
+    page.get_by_role("button", name="Restart").first.click()
+    # Restarted once the link has a new port (0 until the server has bound one).
+    expect(link).to_have_attribute("href", re.compile(rf"^(?!{re.escape(before)}).*:[1-9]\d*/"))
+    player_url = link.get_attribute("href")
+    page.goto(f"{player_url}f/cards/")
+    expect(page.get_by_role("heading", name="Rookie's loadout")).to_be_visible()
 
 
 def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):

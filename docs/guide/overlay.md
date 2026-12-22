@@ -122,7 +122,7 @@ To customize a template or image **without editing the feature**, put a file wit
 assets/<feature>/<path>   is used instead of   the feature's assets/<path>
 ```
 
-Both the overlay and the player page serve the override (the player page uses the same files for card images).
+Both the overlay and the player page serve the override (the player page uses the same files for card images). A feature may also serve folders with files of its own from the data folder, like the images of the cards feature's [collections](../../features/cards/README.md#collections); an override wins there too.
 
 Example, a custom pack-opening cue:
 

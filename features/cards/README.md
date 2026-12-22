@@ -7,17 +7,207 @@ The card game. Viewers open **packs** with channel points, collect **cards** (ch
 | Feature key | `cards` |
 | Package | `tg_feature_cards` |
 | Config file | `config/features/cards.toml` (overrides [`defaults.toml`](src/tg_feature_cards/defaults.toml)) |
+| Cards and packs | `data/cards/collections/<id>/`, one folder per [collection](#collections). **None ship with the game** |
 | Data | `data/cards.sqlite3`: players, their cards and loadouts (see [Data](#data)) |
+
+## Before anyone can play
+
+The game ships without cards. Until an enabled [collection](#collections) has at least one character, every command answers `texts.not_set_up`, redemptions are refunded, the player page says the same, and the log and `tgame check` warn about it. To set it up:
+
+1. Start the system and open the player page's admin area → **Card catalog** ([who is an admin](../../docs/guide/player-page.md#admin-area)).
+2. **New collection**: give it a name and an id. It is created with the rarities and types of `new_collection` and enabled.
+3. Add at least one character, then weapons, traits and packs, and *Save*.
+4. Restart the system in the manager.
+5. Give each pack a reward: see [`cards.open_pack`](#cardsopen_pack).
+
+If someone gave you a collection's folder, put it into `data/cards/collections/`, add its folder name to `collections` in the manager's settings of this feature, and restart.
 
 ## Concepts
 
+- **Collection**: a self-contained set of cards and packs with their images, rarities, types and credits, see [Collections](#collections). The **catalog** is what all enabled collections contain together.
 - **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable. Weapons and characters can have a [passive](#passives): an effect that comes with the card.
-- **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. Every pack gets its own channel point reward.
+- **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. It draws only cards of its own collection. Every pack gets its own channel point reward.
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
 - **Inventory**: per player, a count per card.
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
 - **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
 - **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
+
+## Collections
+
+A collection is a folder in `data/cards/collections/` (`data` is `storage.data_dir` in [`app.toml`](../../docs/guide/configuration.md#apptoml)). Its name is the collection's **id** (lowercase letters, digits, `_`):
+
+```
+data/cards/collections/western/
+  collection.toml      credits, rarities, types, cards, packs
+  images/colt.png      any images, named by the cards and packs
+```
+
+The [Card catalog page](#card-catalog-editor) creates and edits it; you can also write it by hand. `data/` is not in git: **keep a copy of the folder**.
+
+- **Enabled** collections are listed in the setting `collections`. Others are ignored. Changes to a collection apply after a system restart.
+- **Ids are prefixed.** Inside a collection, cards and packs have short ids (`colt`). Everywhere else (settings, trigger args, the dev console, players' inventories) they are `<collection>/<id>`, e.g. `western/colt`, so two collections can both have a `colt`. Renaming the folder therefore orphans the copies players own.
+- **Rarities and types are shared.** Two collections with the rarity `rare` mean the same one; name and color of the collection listed first in `collections` count. The order is merged: `common, rare` and `common, uncommon, rare` give `common, uncommon, rare`.
+- **A missing or disabled collection is only a warning.** Whatever refers to it (default character, starter cards, a pack's reward) is ignored; redeeming such a pack is refunded. Players keep their copies, unused, until it is back. An unknown id in a collection that *is* enabled is an error, as is an invalid `collection.toml`: `tgame check` names the file and the key.
+
+`collection.toml`:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `name` | text, 1–60 characters | required | Shown on the Card catalog page |
+| `author`, `license`, `description`, `version` | text | `""` | Credits: who made the cards and the art, what others may do with it, what it is, which version |
+| `rarities` | table of rarities | `{}` | One `[rarities.<key>]` table per rarity, **from most common to rarest** |
+| `weapon_types` | list of text | `[]` | Allowed `weapon_type` values of weapon cards |
+| `action_types` | list of text | `[]` | Allowed `action_type` values of weapon cards |
+| `cards` | list of cards | `[]` | One `[[cards]]` entry per card, characters included |
+| `packs` | list of packs | `[]` | One `[[packs]]` entry per pack |
+
+A small, complete one:
+
+```toml
+name = "Western"
+author = "Ann"
+license = "CC BY 4.0"
+weapon_types = ["revolver"]
+action_types = ["single"]
+
+[rarities.common]
+name = "Common"
+color = "#B8B8B8"
+
+[[cards]]
+id = "drifter"
+name = "Drifter"
+kind = "character"
+rarity = "common"
+stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
+slots = [{ id = "weapons", name = "Weapons", amount = 2, kinds = ["weapon"] }]
+
+[[cards]]
+id = "colt"
+name = "Colt"
+kind = "weapon"
+rarity = "common"
+image = "images/colt.png"
+weapon_type = "revolver"
+action_type = "single"
+damage = 30
+accuracy = 70
+cycle_time = 0.5
+reload_time = 3
+max_loaded_ammo = 6
+crit_multiplier = 2
+
+[[packs]]
+id = "starter"
+name = "Starter Pack"
+amounts = { 1 = 70, 2 = 30 }
+rarities = { common = 1 }
+```
+
+### Cards, packs and rarities
+
+A rarity, `[rarities.<key>]`:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `name` | text | Shown to viewers, e.g. `"Epic"` |
+| `color` | `"#RRGGBB"` | Frame color of the card in the overlay |
+
+How often a rarity drops is set per pack, not here.
+
+A card, `[[cards]]`. All cards:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `id` | text: lowercase letters, digits, `_` | required | Stable key stored in inventories and loadouts. Keep it when renaming the card, or players lose it |
+| `name` | text, 1–60 characters | required | Shown to viewers |
+| `kind` | `"weapon"`, `"trait"`, `"burn_trait"` or `"character"` | required | Decides the other fields and how the game uses the card |
+| `rarity` | rarity key | required | Must be one of the `rarities` |
+| `weight` | number > 0 | `1` | Relative chance among the cards of the same rarity in a pack |
+| `description` | text | `""` | Shown on the card in the overlay, e.g. what a trait does |
+| `image` | path, or omit | per kind, see `images` | Image, relative to the collection's folder, e.g. `"images/colt.png"`; it can't be outside of it. A character's image is also used in the duel replay |
+
+Equipable cards (weapons and traits) also have:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `size` | number ≥ 1 | `1` | Slot capacity it takes up when equipped |
+
+Weapon cards (`kind = "weapon"`) also have, all required:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `weapon_type` | one of `weapon_types` | Other cards' effects can refer to it |
+| `action_type` | one of `action_types` | Other cards' effects can refer to it |
+| `damage` | number ≥ 0 | Base damage of a hit |
+| `accuracy` | 0–100 | In percent; part of the hit chance |
+| `cycle_time` | seconds ≥ 0 | Time after a shot before the weapon is ready again |
+| `reload_time` | seconds ≥ 0 | Time to reload when the loaded ammo is used up |
+| `max_loaded_ammo` | number ≥ 0 | Shots per reload; `0` never reloads (e.g. melee) |
+| `crit_multiplier` | number ≥ 1 | Damage multiplier of a critical hit |
+
+and optionally a `passive`, see below.
+
+Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
+
+Character cards (`kind = "character"`) have no `size` and also have, both required:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
+| `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
+
+and optionally a `passive`.
+
+A `passive` (weapons and characters, see [Passives](#passives)):
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `name` | text | required | Shown on the card, and in the duel replay when it fires |
+| `description` | text | `""` | Shown on the card: what it does |
+| `rules` | list of rules, at least 1 | required | When it fires and what it does, see [Traits](#traits) |
+
+Their `id` is also stored with players (the chosen character) and loadouts.
+
+```toml
+[[cards]]
+id = "gunslinger"
+name = "Gunslinger"
+kind = "character"
+rarity = "common"
+stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+```
+
+A slot group, an entry of `slots`: `id` (stable key), `name` (shown to viewers), `amount` (capacity, ≥ 1) and `kinds` (list of equipable kinds it accepts: `weapon`, `trait`, `burn_trait`; empty or omitted: any of them).
+
+A pack, `[[packs]]`:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `id` | text: lowercase letters, digits, `_` | required | With the collection's id in front, named by the `args.pack` of an `open_pack` trigger |
+| `name` | text | required | Shown to viewers |
+| `amounts` | table: card count → weight | required | E.g. `{ 1 = 69, 2 = 29, 3 = 2 }`. Counts ≥ 1, at least one weight above 0 |
+| `rarities` | table: rarity → weight | required | E.g. `{ common = 70, rare = 30 }`. Rarities left out never drop |
+| `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
+| `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop, e.g. `["character"]` for a character pack. With `cards` empty too, every card of the collection can drop, characters included |
+| `image` | path, or omit | `images.pack` | Overlay image of the pack |
+
+### Moving an old card list
+
+Cards and packs used to be in `config/features/cards.toml`. That file is now refused with a message pointing here. To move them:
+
+1. Create `data/cards/collections/<id>/collection.toml` with a `name`.
+2. Move `rarities`, `weapon_types`, `action_types`, `cards` and `packs` there, without the `settings.` prefix (`[[settings.cards]]` → `[[cards]]`, `[settings.rarities.rare]` → `[rarities.rare]`). Write out rarities and types you had left at the old defaults. **Keep all ids.**
+3. Copy the images next to it, keeping the paths (`assets/cards/images/colt.png` → `images/colt.png` in the folder).
+4. In `config/features/cards.toml`, set `collections = ["<id>"]` and prefix the ids in `default_character`, `starter_cards` and the `args.pack` of `open_pack` triggers: `"colt"` → `"<id>/colt"`.
+5. Run `uv run tgame check`, then start the system.
+
+The first start with the collection enabled gives the cards players own, their loadouts, chosen characters and duels the new ids, once. The old database is kept as `data/cards.sqlite3.before-collections`. Ids that no enabled collection has stay as they are and are ignored, so **enable the collection before the first start**.
 
 ## Actions
 
@@ -33,17 +223,19 @@ The viewer opens a pack:
 4. The [`pack_opened`](#cardspack_opened) cue shows them in the overlay.
 5. A channel point redemption is marked fulfilled. If something fails before the cards are stored (e.g. the database isn't writable), the handler fails and the game host refunds the redemption; no cue is shown.
 
-Default triggers, one channel point reward per pack (the shipped `config/features/cards.toml` replaces them with triggers for its packs `pack_starter`, `pack_weapons` and `pack_traits`):
+There are no default triggers, since no packs ship. Give each pack a channel point reward (or chat command) in the manager or in `config/features/cards.toml`:
 
-| Reward | Cost | `args` |
-|--------|------|--------|
-| **Open Starter Pack** | 300 | `{ pack = "starter" }` |
-| **Open Armory Pack** | 1000 | `{ pack = "armory" }` |
-| **Open Bag of Tricks** | 800 | `{ pack = "tricks" }` |
+```toml
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Starter Pack"
+cost = 300
+args = { pack = "western/starter" }
+```
 
-Every trigger of this action must have an `args.pack` naming one of the `packs`; otherwise startup fails. To add a pack, add it to `packs` and give it a trigger.
+Every trigger of this action must have an `args.pack`. A pack that an enabled collection doesn't have is refused when the config is loaded; a pack of a collection that isn't enabled is a warning, and redeeming it is refunded.
 
-Dev console: `open_pack Alice pack=pack_weapons`, or `open_pack Alice` for the first trigger's pack.
+Dev console: `open_pack Alice pack=western/starter`, or `open_pack Alice` for the first trigger's pack.
 
 ### `cards.show_collection`
 
@@ -112,11 +304,11 @@ A pack first rolls **how many cards** (`amounts`, a weight per count). Then each
 1. **Pick a rarity** by the pack's `rarities` weights.
 2. **Pick a card of that rarity** among the cards the pack allows, by the cards' `weight` (default `1`: all equally likely).
 
-Which cards a pack allows is its whitelist: a card is allowed if its `id` is in `cards` **or** its kind is in `kinds`. With both empty, every card is allowed.
+Which cards a pack allows is its whitelist: a card is allowed if its `id` is in `cards` **or** its kind is in `kinds`. With both empty, every card of the pack's collection is allowed.
 
-Example: the shipped Starter Pack gives 1 card (69 %), 2 cards (29 %) or 3 cards (2 %); each card is Common (70 %), Uncommon (22 %), Rare (6 %) or Epic (2 %).
+Example: a pack with `amounts = { 1 = 69, 2 = 29, 3 = 2 }` and `rarities = { common = 70, uncommon = 22, rare = 6, epic = 2 }` gives 1 card (69 %), 2 cards (29 %) or 3 cards (2 %); each card is Common (70 %), Uncommon (22 %), Rare (6 %) or Epic (2 %).
 
-Startup fails with a clear message if a pack gives a rarity (weight above 0) that none of its allowed cards has, so the configured odds are always the real ones.
+A collection is refused with a clear message if a pack gives a rarity (weight above 0) that none of its allowed cards has, so the configured odds are always the real ones.
 
 ## Loadouts and auto-equip
 
@@ -236,7 +428,7 @@ Effects, told apart by `type`:
 Weapon and character cards can have one `passive`: a name, a description and `rules`, which work like a trait's (same triggers and effects). A passive comes with the card, takes no slot and is never used up.
 
 ```toml
-[settings.cards.passive]
+[cards.passive]
 name = "Zeroed In"
 description = "Every hit with this rifle adds 4 damage to it, up to 5 times. A miss resets it."
 rules = [
@@ -258,7 +450,9 @@ Settings that could never work fail at startup, e.g. a weapon's passive that cha
 
 Cards are checked at startup: an unknown trigger, stat, effect type, weapon type or action type fails with a message naming the card.
 
-### The shipped traits
+### Example traits
+
+What rules can express:
 
 | Card | Rules |
 |------|-------|
@@ -270,9 +464,7 @@ Cards are checked at startup: an unknown trigger, stat, effect type, weapon type
 | Smoke Bomb (burn) | `combat_start`: enemies' `accuracy` × 0.6 for 3 seconds |
 | Resilience (burn) | `lethal_damage`: health set to 1 |
 
-### The shipped passives
-
-Examples of what passives can do:
+### Example passives
 
 | Card | Passive | Rules | Shows |
 |------|---------|-------|-------|
@@ -301,16 +493,16 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 
 ### Dev command: `tgame-duel`
 
-Simulates duels with the configured catalog (`config/features/cards.toml` on top of the defaults), without starting anything else:
+Simulates duels with the enabled collections and the configured rules, without starting anything else:
 
 ```
-uv run tgame-duel <fighter> <fighter> [--seed N] [--runs N] [--config DIR]
+uv run tgame-duel <fighter> <fighter> [--seed N] [--runs N] [--config DIR] [--data DIR]
 ```
 
-A fighter is `<character>:<card>,<card>,...`. The cards go into the character's slot groups like [auto-equip](#loadouts-and-auto-equip) does; cards that don't fit are an error. With `--runs 1` (the default) it prints the timeline; with more, the win rates. Without `--seed` a random seed is used and printed, so a fight can be repeated.
+A fighter is `<character>:<card>,<card>,...`, with prefixed ids. `--config` and `--data` are the config and data folders (default `config` and `data`). The cards go into the character's slot groups like [auto-equip](#loadouts-and-auto-equip) does; cards that don't fit are an error. With `--runs 1` (the default) it prints the timeline; with more, the win rates. Without `--seed` a random seed is used and printed, so a fight can be repeated.
 
 ```
-> uv run tgame-duel character_gunslinger:weapon_uppercut,weapon_scottfield_precision,trait_fanning,btrait_smoke_bomb,btrait_resilience character_sharpshooter:weapon_mosin_nagant,trait_scoped_weapon --seed 3
+> uv run tgame-duel hunt/character_gunslinger:hunt/weapon_uppercut,hunt/weapon_scottfield_precision,hunt/trait_fanning,hunt/btrait_smoke_bomb,hunt/btrait_resilience hunt/character_sharpshooter:hunt/weapon_mosin_nagant,hunt/trait_scoped_weapon --seed 3
    0.00s  Fight! Gunslinger (side 0, 150 HP): Uppercut, ...; Sharpshooter (side 1, 150 HP): Mosin Nagant, Scoped Weapon. Initiative: Sharpshooter, Gunslinger
    ...
    0.00s  Gunslinger: Fanning fires (combat_start)
@@ -323,7 +515,7 @@ A fighter is `<character>:<card>,<card>,...`. The cards go into the character's 
    3.25s  Fight over (victory): side 0 wins
 (seed 3)
 
-> uv run tgame-duel character_gunslinger:weapon_uppercut,trait_fanning character_sharpshooter:weapon_mosin_nagant --runs 1000 --seed 1
+> uv run tgame-duel hunt/character_gunslinger:hunt/weapon_uppercut,hunt/trait_fanning hunt/character_sharpshooter:hunt/weapon_mosin_nagant --runs 1000 --seed 1
 1000 duels:
   Gunslinger: 429 wins (42.9%)
   Sharpshooter: 571 wins (57.1%)
@@ -383,7 +575,7 @@ The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip
 
 In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest `duels.admin_history` duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
 
-API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
+API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Ids in paths are the prefixed ones (`.../cards/western/colt`). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
@@ -400,10 +592,17 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
 | `POST /simulate/duel` | `{"contenders": [two contenders], "seed": n}` (`seed` optional; contender shape like `/balance`) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winner", "duration"}`. `409` when the replay arena is full, `422` for a bad loadout |
-| `GET /catalog/edit` | | The `cards` as saved in config (each like a `[[settings.cards]]` table), `version`, `error` (if the saved settings are invalid), `locked` (cards set in a local file or variable), `rarities`, `weapon_types`, `action_types`, `kind_names`, `owned` (card id → copies all players own), `restart_needed` (saved cards differ from the running ones) |
-| `PUT /catalog/edit` | `{"cards": [...], "version": "<from GET>"}` | `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (each `path` inside `settings`, e.g. `["cards", 3, "weapon", "damage"]`, and `message`), `version`. `503` while no manager runs |
 
-Code: `admin_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` (the tool pages), `pages/admin-tools.css`.
+The [Card catalog page](#card-catalog-editor) works on the collection files, so its routes exist even while nothing is enabled:
+
+| Route | Body | Answer / effect |
+|-------|------|-----------------|
+| `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `enabled`, `cards` and `packs` (counts), `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
+| `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
+| `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `folder`, `restart_needed` (the file differs from what runs) |
+| `PUT /collections/<id>` | `{"collection": {...}, "version": "<from GET>"}` | Writes the whole file: `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` inside the collection, e.g. `["cards", 3, "damage"]`, and `message`). Refused too if the enabled collections no longer fit the settings, e.g. a reward opens a deleted pack |
+
+Code: `admin_api.py` and `collections_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` (the tool pages), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -420,9 +619,14 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 ### Card catalog editor
 
-The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list, characters included, more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON (the manager's settings form has a structured form for them).
+The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). Pick one at the top (or **New collection**), then:
 
-*Save* goes through the manager over the bus (`ctx.save_settings`), which writes `config/features/cards.toml` exactly like its settings page: only the `cards` list changes, comments elsewhere are kept, and the whole system is checked first; problems come back next to the card. The new catalog is used **after a system restart** (the page says so while the saved cards differ from the running ones). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
+- **Cards**: search and filter by kind, rarity colours, *New card*, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON.
+- **Packs, rarities and credits**: a form for everything else in the collection, and buttons to put the rarities in order.
+
+*Save* checks the collection and writes its `collection.toml`; problems come back next to the card or field. Comments in the file are lost. Images are not uploaded here: put them into the collection's folder, which the page shows. Changes are used **after a system restart** (the page says so while the file differs from what runs). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
+
+Creating a collection needs the manager (`tgame run` or `tgame dev`), because it changes the setting `collections`; editing doesn't.
 
 ## Settings
 
@@ -430,14 +634,11 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `rarities` | table of rarities | Common, Uncommon, Rare, Epic | One `[settings.rarities.<key>]` table per rarity, **from most common to rarest** (this order sorts the collection reply). Tables merge with the defaults key by key |
-| `weapon_types` | list of text | `["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]` | Allowed `weapon_type` values of weapon cards |
-| `action_types` | list of text | `["single", "double", "triple"]` | Allowed `action_type` values of weapon cards |
-| `cards` | list of cards, at least 1 character | see `defaults.toml` (Gunslinger, Sharpshooter and their cards) | One `[[settings.cards]]` entry per card, characters included. Your list **replaces** the default list as a whole |
-| `default_character` | id of a character card | `"gunslinger"` | Every player can play it without owning it; the character of players who haven't chosen one |
-| `packs` | list of packs | Starter, Armory, Bag of Tricks | One `[[settings.packs]]` entry per pack. Replaces the default list as a whole |
+| `collections` | list of collection ids | `[]` | The enabled [collections](#collections), folders in `data/cards/collections/`. The first one's name and color count for a rarity several define |
+| `default_character` | id of a character card, or omit | the first character of the enabled collections | Every player can play it without owning it; the character of players who haven't chosen one. E.g. `"western/drifter"` |
+| `new_collection` | table | Common, Uncommon, Rare, Epic and the types `rifle`, `revolver`, `pistol`, `shotgun`, `arrow`, `melee`; `single`, `double`, `triple` | The `rarities`, `weapon_types` and `action_types` a collection created on the Card catalog page starts with |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
-| `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ pocket_pistol = 1, quick_hand = 1 }` |
+| `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ "western/colt" = 1 }` (the quotes are needed because of the `/`) |
 | `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_collection` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
@@ -450,96 +651,6 @@ The admin area's **Card catalog** page (title `catalog_title`) edits the `cards`
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
-
-A rarity, `[settings.rarities.<key>]`:
-
-| Key | Type | Meaning |
-|-----|------|---------|
-| `name` | text | Shown to viewers, e.g. `"Epic"` |
-| `color` | `"#RRGGBB"` | Frame color of the card in the overlay |
-
-How often a rarity drops is set per pack, not here.
-
-A card, `[[settings.cards]]`. All cards:
-
-| Key | Type | Default | Meaning |
-|-----|------|---------|---------|
-| `id` | text: lowercase letters, digits, `_` | required | Stable key stored in inventories and loadouts. Keep it when renaming the card, or players lose it |
-| `name` | text, 1–60 characters | required | Shown to viewers |
-| `kind` | `"weapon"`, `"trait"`, `"burn_trait"` or `"character"` | required | Decides the other fields and how the game uses the card |
-| `rarity` | rarity key | required | Must be one of the `rarities` |
-| `weight` | number > 0 | `1` | Relative chance among the cards of the same rarity in a pack |
-| `description` | text | `""` | Shown on the card in the overlay, e.g. what a trait does |
-| `image` | path, or omit | per kind, see `images` | Overlay image, relative to the feature's assets folder. Put new images in `assets/cards/` in the project folder, e.g. `image = "images/colt.png"` → `assets/cards/images/colt.png`. A character's image is also used in the duel replay |
-
-Equipable cards (weapons and traits) also have:
-
-| Key | Type | Default | Meaning |
-|-----|------|---------|---------|
-| `size` | number ≥ 1 | `1` | Slot capacity it takes up when equipped |
-
-Weapon cards (`kind = "weapon"`) also have, all required:
-
-| Key | Type | Meaning |
-|-----|------|---------|
-| `weapon_type` | one of `weapon_types` | Other cards' effects can refer to it |
-| `action_type` | one of `action_types` | Other cards' effects can refer to it |
-| `damage` | number ≥ 0 | Base damage of a hit |
-| `accuracy` | 0–100 | In percent; part of the hit chance |
-| `cycle_time` | seconds ≥ 0 | Time after a shot before the weapon is ready again |
-| `reload_time` | seconds ≥ 0 | Time to reload when the loaded ammo is used up |
-| `max_loaded_ammo` | number ≥ 0 | Shots per reload; `0` never reloads (e.g. melee) |
-| `crit_multiplier` | number ≥ 1 | Damage multiplier of a critical hit |
-
-and optionally a `passive`, see below.
-
-Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
-
-Character cards (`kind = "character"`) have no `size` and also have, both required:
-
-| Key | Type | Meaning |
-|-----|------|---------|
-| `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
-| `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
-
-and optionally a `passive`.
-
-A `passive` (weapons and characters, see [Passives](#passives)):
-
-| Key | Type | Default | Meaning |
-|-----|------|---------|---------|
-| `name` | text | required | Shown on the card, and in the duel replay when it fires |
-| `description` | text | `""` | Shown on the card: what it does |
-| `rules` | list of rules, at least 1 | required | When it fires and what it does, see [Traits](#traits) |
-
-Their `id` is also stored with players (the chosen character) and loadouts.
-
-```toml
-[[settings.cards]]
-id = "gunslinger"
-name = "Gunslinger"
-kind = "character"
-rarity = "common"
-stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1.0 }
-slots = [
-  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
-  { id = "universal", name = "Universal", amount = 1 },
-]
-```
-
-A slot group, an entry of `slots`: `id` (stable key), `name` (shown to viewers), `amount` (capacity, ≥ 1) and `kinds` (list of equipable kinds it accepts: `weapon`, `trait`, `burn_trait`; empty or omitted: any of them).
-
-A pack, `[[settings.packs]]`:
-
-| Key | Type | Default | Meaning |
-|-----|------|---------|---------|
-| `id` | text: lowercase letters, digits, `_` | required | Named by the `args.pack` of an `open_pack` trigger |
-| `name` | text | required | Shown to viewers |
-| `amounts` | table: card count → weight | required | E.g. `{ 1 = 69, 2 = 29, 3 = 2 }`. Counts ≥ 1, at least one weight above 0 |
-| `rarities` | table: rarity → weight | required | E.g. `{ common = 70, rare = 30 }`. Rarities left out never drop |
-| `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
-| `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop, e.g. `["character"]` for a character pack. With `cards` empty too, every card can drop, characters included |
-| `image` | path, or omit | `images.pack` | Overlay image of the pack |
 
 `[settings.combat]`:
 
@@ -619,6 +730,7 @@ The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelText
 | Key | Default | Placeholders |
 |-----|---------|--------------|
 | `player_page` | `"{viewer}, manage your cards here: {url}"` | `{viewer}`, `{url}` (the player page address) |
+| `not_set_up` | `"The card game isn't set up yet."` | none (the answer to everything while there are [no cards](#before-anyone-can-play)) |
 | `player_page_unavailable` | `"{viewer}, the player page is not running right now."` | `{viewer}` (used when no player page URL is available) |
 | `separator` | `", "` | Between cards |
 | `loadout` | `"{viewer} plays {character}: {slots}"` | `{viewer}`, `{character}`, `{slots}` (the joined slot groups) |
@@ -679,15 +791,16 @@ The game's rules are a pure core; everything around it talks to Twitch, the data
 
 ```
 src/tg_feature_cards/
-  domain/         the rules, no IO, no bus, no asyncio: cards, catalog checks, characters and
+  domain/         the rules, no IO, no bus, no asyncio: cards, collections and merging them, catalog checks, characters and
                   loadouts, packs and the pack roll, traits, duel matchmaking, balancing
     combat/       the combat engine: stats and modifiers, the simulation, the timeline
   feature.py      settings model and action handlers (the Twitch-facing side)
   duels.py        duels on stream: challenges, the fight, the replay queue, stats
+  library.py      collections on disk, and the catalog the enabled ones make
   replay.py       a fight's timeline → the data of the `cards.duel` cue
   chat.py         chat replies from configured texts
   store.py        the database (see Data)
-  player_api.py   player page API; admin_api.py: admin area API
+  player_api.py   player page API; admin_api.py, collections_api.py: admin area APIs
   simulate.py     the `tgame-duel` dev command
   pages/          player page and admin modules; assets/: cue templates and card images
 ```
@@ -703,12 +816,17 @@ src/tg_feature_cards/
 | `loadouts` | player id, character `id`, slot group `id`, position, card `id` |
 | `duels` | time (UTC), the engine's random seed, both player ids and character ids, winner's player id (empty: a draw), duration in combat seconds |
 
+Card and character ids are the prefixed ones (`western/colt`). Copies of cards that no enabled collection has are kept and ignored. A database from before collections is converted once, see [Moving an old card list](#moving-an-old-card-list).
+
 Delete the file to reset all players. Stop the system first.
 
 ## Example configuration
 
 ```toml
 [settings]
+collections = ["western"]
+default_character = "western/drifter"
+starter_cards = { "western/colt" = 1 }
 auto_equip = false
 
 [settings.reveal]
@@ -717,18 +835,9 @@ page_ms = 4000
 [settings.texts]
 player_page = "🃏 {viewer}, your cards: {url}"
 
-# A fourth pack: keep the shipped [[settings.packs]] entries of this file, since lists
-# replace the defaults as a whole, then add:
-# [[settings.packs]]
-# id = "gold"
-# name = "Gold Pack"
-# amounts = { 3 = 1 }
-# rarities = { rare = 80, epic = 20 }
-
-# Only a cheaper starter pack; the other packs get no reward.
 [actions.open_pack]
 triggers = [
-  { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "pack_starter" } },
+  { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "western/starter" } },
 ]
 
 [actions.show_collection]

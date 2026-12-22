@@ -18,7 +18,7 @@ from typing import Annotated, Literal, Self, TypeIs
 
 from pydantic import Field, model_validator
 
-from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
+from tg_feature_cards.domain.base import ID_PATTERN, QUALIFIED_ID_PATTERN, StrictModel
 from tg_feature_cards.domain.traits import (
     Passive,
     TraitRule,
@@ -40,7 +40,7 @@ class Rarity(StrictModel):
 
 
 class _CardBase(StrictModel):
-    id: str = Field(pattern=ID_PATTERN)
+    id: str = Field(pattern=QUALIFIED_ID_PATTERN)
     """Stable key stored in inventories and loadouts. Renaming ``name`` keeps them intact."""
     name: str = Field(min_length=1, max_length=60)
     rarity: str
@@ -50,7 +50,8 @@ class _CardBase(StrictModel):
     description: str = ""
     """Shown to viewers, e.g. what a trait does."""
     image: str | None = None
-    """Image for the overlay, relative to the feature's assets folder. Default per kind."""
+    """Path of the image inside the collection's folder, e.g. ``images/colt.png``. Default per
+    kind."""
 
 
 class EquipableCard(_CardBase):

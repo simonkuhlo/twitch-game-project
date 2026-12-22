@@ -1,9 +1,9 @@
 """``tgame-duel``: simulate duels between two loadouts from the command line.
 
-Uses the real card catalog (``config/features/cards.toml`` on top of the shipped defaults)
+Uses the enabled collections (in ``data/cards/collections/``), the combat rules in config
 and the combat engine, without the rest of the system::
 
-    uv run tgame-duel character_gunslinger:weapon_uppercut character_sharpshooter:weapon_slate
+    uv run tgame-duel western/gunslinger:western/colt western/sharpshooter:western/rifle
     uv run tgame-duel <fighter> <fighter> --runs 1000 --seed 1
 
 A fighter is ``<character>:<card>,<card>,...``; the cards go into the character's slot
@@ -41,7 +41,7 @@ from tg_runtime import ConfigError, ConfigStore
 
 
 def parse_fighter(spec: str, name: str, catalog: Catalog) -> Combatant:
-    """``character_gunslinger:weapon_uppercut`` → a fighter. Raises ``ValueError`` if it can't."""
+    """``western/gunslinger:western/colt`` → a fighter. Raises ``ValueError`` if it can't."""
     character_id, _, card_list = spec.partition(":")
     card_ids = [card_id for card_id in card_list.split(",") if card_id]
     return build_fighter(catalog, character_id, card_ids, name)
@@ -144,26 +144,32 @@ def summary(results: Sequence[CombatResult], names: Sequence[str]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     # Imported here: the feature package imports FastAPI etc., not needed for parsing --help.
     from tg_feature_cards import feature
+    from tg_feature_cards.library import CollectionLibrary, assemble, load_enabled
 
     parser = argparse.ArgumentParser(
         prog="tgame-duel",
-        description="Simulate duels between two loadouts with the configured card catalog.",
+        description="Simulate duels between two loadouts with the enabled card collections.",
     )
     parser.add_argument("fighters", nargs=2, metavar="FIGHTER", help="<character>:<card>,...")
     parser.add_argument("--seed", type=int, help="random seed (default: a random one)")
     parser.add_argument("--runs", type=int, default=1, help="duels to simulate (default 1)")
     parser.add_argument("--config", type=Path, default=Path("config"), help="config folder")
+    parser.add_argument("--data", type=Path, default=Path("data"), help="data folder")
     args = parser.parse_args(argv)
     runs: int = args.runs
     if runs < 1:
         parser.error("--runs must be at least 1")
     seed: int = args.seed if args.seed is not None else random.randrange(1_000_000)
     try:
-        loaded = feature.load(ConfigStore(args.config))
+        loaded = feature.load(ConfigStore(args.config), data_dir=args.data)
+        enabled = load_enabled(CollectionLibrary(loaded.files_dir), loaded.settings.collections)
+        settings = assemble(loaded.settings, loaded.triggers("open_pack"), enabled).game
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 2
-    settings = loaded.settings
+    if settings is None:
+        print("No enabled collection has a character: nothing to simulate.", file=sys.stderr)
+        return 2
     specs: list[str] = args.fighters
     names = fighter_names(specs, settings)
     try:

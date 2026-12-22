@@ -3,19 +3,23 @@
 These functions take a ``sqlite3.Connection`` and run on the storage thread, via
 ``storage.run(...)``; each such call is one transaction. See :mod:`tg_runtime.storage`.
 
-Cards, characters and slot groups are stored by id only. The catalog in config says what
+Cards, characters and slot groups are stored by id only. The collections say what
 they are, so renaming a card changes it everywhere. Rows that refer to something no longer
 in the catalog are kept, but ignored (see :func:`~tg_feature_cards.domain.clean_loadout`).
 """
 
+import logging
 import sqlite3
 from collections import Counter
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Literal
 
 from tg_contracts import Viewer
 from tg_feature_cards.domain import Card, Catalog, Loadout, auto_equip, clean_loadout
+
+logger = logging.getLogger(__name__)
 
 MIGRATIONS = [
     # 1: players, their cards (a count per card) and a loadout per character.
@@ -58,6 +62,51 @@ MIGRATIONS = [
     CREATE INDEX duels_by_b ON duels (player_b);
     """,
 ]
+
+
+def adopt_ids(db: sqlite3.Connection, card_ids: Sequence[str]) -> None:
+    """Once: give cards stored before there were collections the ids they have now.
+
+    A stored ``colt`` becomes ``western/colt`` if that is one of ``card_ids`` (the first one,
+    if several collections have a ``colt``). Other old ids stay as they are and are ignored.
+    After the first change the database has new ids and is never touched again, so a
+    collection added later can't claim old rows. The database is copied to
+    ``<name>.before-collections`` first.
+    """
+    stored: set[str] = {
+        row[0]
+        for row in db.execute(
+            "SELECT card_id FROM inventory UNION SELECT card_id FROM loadouts"
+            " UNION SELECT character FROM loadouts UNION SELECT character_a FROM duels"
+            " UNION SELECT character_b FROM duels"
+            " UNION SELECT character FROM players WHERE character IS NOT NULL"
+        )
+    }
+    if any("/" in card_id for card_id in stored):
+        return
+    changes: dict[str, str] = {}
+    for card_id in card_ids:
+        old = card_id.rpartition("/")[2]
+        if old in stored:
+            changes.setdefault(old, card_id)
+    if not changes:
+        return
+    _, _, file = db.execute("PRAGMA database_list").fetchone()
+    if file:  # not for a database in memory
+        with closing(sqlite3.connect(f"{file}.before-collections")) as copy:
+            db.backup(copy)
+    rows = [(new, old) for old, new in changes.items()]
+    for column in (
+        "inventory SET card_id",
+        "loadouts SET card_id",
+        "loadouts SET character",
+        "players SET character",
+        "duels SET character_a",
+        "duels SET character_b",
+    ):
+        name = column.rpartition(" ")[2]
+        db.executemany(f"UPDATE {column} = ? WHERE {name} = ?", rows)
+    logger.info("Gave %d card ids in the database their collection", len(changes))
 
 
 def upsert_player(db: sqlite3.Connection, viewer: Viewer) -> None:

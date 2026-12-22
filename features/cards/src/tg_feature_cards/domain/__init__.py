@@ -4,7 +4,7 @@ Everything here is plain functions and validated models, so it can be tested dir
 reused by anything that needs the rules (later: the combat engine and the player page).
 """
 
-from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
+from tg_feature_cards.domain.base import ID_PATTERN, StrictModel, collection_of
 from tg_feature_cards.domain.cards import (
     CARD_KINDS,
     EQUIPABLE_KINDS,
@@ -28,11 +28,13 @@ from tg_feature_cards.domain.characters import (
     clean_loadout,
     loadout_problems,
 )
+from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection
 from tg_feature_cards.domain.packs import Pack, roll_pack
 from tg_feature_cards.domain.traits import Passive
 
 __all__ = [
     "CARD_KINDS",
+    "COLLECTIONS_FOLDER",
     "EQUIPABLE_KINDS",
     "ID_PATTERN",
     "BaseStats",
@@ -40,6 +42,7 @@ __all__ = [
     "CardKind",
     "Catalog",
     "Character",
+    "Collection",
     "EquipableCard",
     "EquipableKind",
     "Loadout",
@@ -52,6 +55,7 @@ __all__ = [
     "WeaponCard",
     "auto_equip",
     "clean_loadout",
+    "collection_of",
     "effect_name",
     "is_equipable",
     "loadout_problems",

@@ -1,0 +1,45 @@
+"""The tests' own cards: the collection in ``demo/``, since none ship with the game."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from tg_feature_cards import CardsGame, feature
+from tg_feature_cards.domain import Collection
+from tg_feature_cards.feature import CardsRules
+from tg_runtime import ConfigStore
+from tg_runtime.settings import read_toml
+
+DEMO = Path(__file__).parent / "demo"
+
+
+@pytest.fixture
+def demo_game(tmp_path: Path) -> CardsGame:
+    """The demo cards with the default rules, and with short ids (``longbow``): the rules
+    don't care what an id looks like. Prefixed ids are covered by the tests that load the
+    collection from its folder."""
+    rules = feature.load(ConfigStore(tmp_path / "no-config", environ={})).settings
+    demo = Collection.model_validate(read_toml(DEMO / "collection.toml"))
+    return CardsGame(
+        **{name: getattr(rules, name) for name in CardsRules.model_fields},
+        rarities=demo.rarities,
+        weapon_types=demo.weapon_types,
+        action_types=demo.action_types,
+        cards=demo.cards,
+        packs=demo.packs,
+        default_character="gunslinger",
+    )
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    """A data folder with the demo collection."""
+    shutil.copytree(DEMO, tmp_path / "data" / "cards" / "collections" / "demo")
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def environ() -> dict[str, str]:
+    """Enables the demo collection, whatever a test's config file says."""
+    return {"TGAME_FEATURES__CARDS__SETTINGS__COLLECTIONS": '["demo"]'}

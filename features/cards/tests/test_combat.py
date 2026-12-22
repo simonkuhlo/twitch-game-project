@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from tg_feature_cards import CardsSettings, feature
+from tg_feature_cards import CardsGame
 from tg_feature_cards.domain import Character, TraitCard, WeaponCard
 from tg_feature_cards.domain.combat import (
     Attack,
@@ -35,7 +35,6 @@ from tg_feature_cards.domain.combat import (
 )
 from tg_feature_cards.domain.traits import TraitRule, WeaponFilter
 from tg_feature_cards.simulate import format_event, main, parse_fighter
-from tg_runtime import ConfigStore
 
 RULES = CombatRules(time_limit=30)
 
@@ -105,11 +104,11 @@ def attacks(result: CombatResult, by: str = "Hero") -> list[Attack]:
 
 
 @pytest.fixture
-def shipped(tmp_path: Path) -> CardsSettings:
-    return feature.load(ConfigStore(tmp_path, environ={})).settings
+def shipped(demo_game: CardsGame) -> CardsGame:
+    return demo_game
 
 
-def shipped_trait(settings: CardsSettings, card_id: str) -> TraitCard:
+def shipped_trait(settings: CardsGame, card_id: str) -> TraitCard:
     card = settings.card_by_id[card_id]
     assert isinstance(card, TraitCard)
     return card
@@ -433,7 +432,7 @@ def test_rules_are_validated():
         TraitRule.model_validate({"on": "sneeze", "effects": [{"type": "set_health", "health": 1}]})
 
 
-def test_catalog_checks_weapon_types_in_trait_filters(shipped: CardsSettings):
+def test_catalog_checks_weapon_types_in_trait_filters(shipped: CardsGame):
     raw = shipped.model_dump()
     raw["cards"] = [
         *raw["cards"],
@@ -453,19 +452,19 @@ def test_catalog_checks_weapon_types_in_trait_filters(shipped: CardsSettings):
         },
     ]
     with pytest.raises(ValidationError, match="unknown weapon_types laser"):
-        CardsSettings.model_validate(raw)
+        CardsGame.model_validate(raw)
 
 
 # --- The shipped example traits ----------------------------------------------------------
 
 
-def test_quick_hand_makes_the_action_rate_faster(shipped: CardsSettings):
+def test_quick_hand_makes_the_action_rate_faster(shipped: CardsGame):
     quick = shipped_trait(shipped, "quick_hand")
     result = duel(fighter("Hero", (weapon(max_loaded_ammo=0),), (quick,)), target())
     assert [shot.t for shot in attacks(result)[:3]] == [0.8, 1.6, 2.4]
 
 
-def test_scoped_weapon_helps_rifles_and_slows_the_action_rate(shipped: CardsSettings):
+def test_scoped_weapon_helps_rifles_and_slows_the_action_rate(shipped: CardsGame):
     scoped = shipped_trait(shipped, "scoped_weapon")
     rifle = weapon("rifle", cycle_time=0, max_loaded_ammo=0, accuracy=50)
     pistol = weapon("pistol", weapon_type="pistol", cycle_time=0, max_loaded_ammo=0, accuracy=50)
@@ -481,7 +480,7 @@ def test_scoped_weapon_helps_rifles_and_slows_the_action_rate(shipped: CardsSett
 
 
 def test_fanning_speeds_up_double_action_revolvers_but_makes_them_less_accurate(
-    shipped: CardsSettings,
+    shipped: CardsGame,
 ):
     fanning = shipped_trait(shipped, "fanning")
     revolver = weapon(
@@ -498,7 +497,7 @@ def test_fanning_speeds_up_double_action_revolvers_but_makes_them_less_accurate(
     assert {shot.hit_chance for shot in plain} == {100}
 
 
-def test_unnamed_stacks_crit_chance_on_hits_and_resets_on_a_miss(shipped: CardsSettings):
+def test_unnamed_stacks_crit_chance_on_hits_and_resets_on_a_miss(shipped: CardsGame):
     unnamed = shipped_trait(shipped, "unnamed")
     result = duel(
         fighter("Hero", (weapon(accuracy=70, max_loaded_ammo=0),), (unnamed,)),
@@ -518,14 +517,14 @@ def test_unnamed_stacks_crit_chance_on_hits_and_resets_on_a_miss(shipped: CardsS
             assert first.stacks == 1
 
 
-def test_unnamed_stops_at_max_stacks(shipped: CardsSettings):
+def test_unnamed_stops_at_max_stacks(shipped: CardsGame):
     unnamed = shipped_trait(shipped, "unnamed")
     result = duel(fighter("Hero", (weapon(max_loaded_ammo=0),), (unnamed,)), target())
     stacks = [event.stacks for event in of_type(result, ModifierAdded)]
     assert stacks[:12] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10]
 
 
-def test_smoke_bomb_lowers_the_enemies_accuracy_for_3_seconds(shipped: CardsSettings):
+def test_smoke_bomb_lowers_the_enemies_accuracy_for_3_seconds(shipped: CardsGame):
     smoke = shipped_trait(shipped, "smoke_bomb")
     hero = fighter("Hero", (weapon(max_loaded_ammo=0),), (smoke,))
     foe = fighter("Foe", (weapon(max_loaded_ammo=0, damage=0),), max_health=10_000)
@@ -543,7 +542,7 @@ def test_smoke_bomb_lowers_the_enemies_accuracy_for_3_seconds(shipped: CardsSett
     assert of_type(result, ModifierEnded)[0].reason == "expired"
 
 
-def test_resilience_survives_one_killing_blow(shipped: CardsSettings):
+def test_resilience_survives_one_killing_blow(shipped: CardsGame):
     resilience = shipped_trait(shipped, "resilience")
     hero = fighter("Hero", (weapon(damage=60, max_loaded_ammo=0),))
     foe = fighter("Foe", traits=(resilience, resilience), max_health=100)
@@ -564,7 +563,7 @@ def test_resilience_survives_one_killing_blow(shipped: CardsSettings):
     assert result.burned["Foe"] == ("resilience", "resilience")
 
 
-def test_resilience_burns_only_one_copy_per_killing_blow(shipped: CardsSettings):
+def test_resilience_burns_only_one_copy_per_killing_blow(shipped: CardsGame):
     resilience = shipped_trait(shipped, "resilience")
     hero = fighter("Hero", (weapon(damage=60, max_loaded_ammo=0),), action_rate=1)
     foe = fighter("Foe", traits=(resilience, resilience), max_health=100)
@@ -748,25 +747,25 @@ def test_burn_traits_cant_have_max_fires():
 
 
 @pytest.mark.parametrize("card_id", ["parade_sabre", "survivor"])
-def test_catalog_checks_weapon_types_in_passive_filters(shipped: CardsSettings, card_id: str):
+def test_catalog_checks_weapon_types_in_passive_filters(shipped: CardsGame, card_id: str):
     data = shipped.model_dump()
     card = next(card for card in data["cards"] if card["id"] == card_id)
     card["passive"]["rules"] = [
         {"on": "damage_taken", "weapon_types": ["laser"], "effects": [modify("damage", add=1)]}
     ]
     with pytest.raises(ValidationError, match="unknown weapon_types laser"):
-        CardsSettings.model_validate(data)
+        CardsGame.model_validate(data)
 
 
 # --- The shipped passives and max_fires ----------------------------------------------------
 
 
-def shipped_weapon(settings: CardsSettings, card_id: str, **fields: Any) -> WeaponCard:
+def shipped_weapon(settings: CardsGame, card_id: str, **fields: Any) -> WeaponCard:
     card = settings.card_by_id[card_id]
     return WeaponCard.model_validate(card.model_dump() | {"accuracy": 100} | fields)
 
 
-def test_zeroed_in_adds_damage_up_to_five_times(shipped: CardsSettings):
+def test_zeroed_in_adds_damage_up_to_five_times(shipped: CardsGame):
     rifle = shipped_weapon(shipped, "heirloom_rifle", cycle_time=0, max_loaded_ammo=0)
     shots = attacks(duel(fighter("Hero", (rifle,)), target(), rules=CombatRules(time_limit=8)))
     assert [shot.damage for shot in shots[:7]] == [24, 28, 32, 36, 40, 44, 44]
@@ -778,13 +777,13 @@ def test_zeroed_in_adds_damage_up_to_five_times(shipped: CardsSettings):
             assert after.damage == (min(before.damage + 4, 44) if before.hit else 24)
 
 
-def test_hand_guard_raises_max_health(shipped: CardsSettings):
+def test_hand_guard_raises_max_health(shipped: CardsGame):
     sabre = shipped_weapon(shipped, "parade_sabre")
     [started] = of_type(duel(fighter("Hero", (sabre,)), target()), CombatStarted)
     assert started.fighters[0].max_health == 120
 
 
-def test_covering_fire_speeds_up_only_the_derringers_reload(shipped: CardsSettings):
+def test_covering_fire_speeds_up_only_the_derringers_reload(shipped: CardsGame):
     derringer = shipped_weapon(shipped, "backup_derringer", cycle_time=5)
     other = weapon("other", cycle_time=0, max_loaded_ammo=1, reload_time=1)
     hero = fighter("Hero", (derringer, other))
@@ -794,7 +793,7 @@ def test_covering_fire_speeds_up_only_the_derringers_reload(shipped: CardsSettin
     assert {round(r.until - r.t, 6) for r in reloads if r.weapon == "other"} == {1}
 
 
-def test_not_today_saves_once_and_adrenaline_rush_follows_crits(shipped: CardsSettings):
+def test_not_today_saves_once_and_adrenaline_rush_follows_crits(shipped: CardsGame):
     survivor = Combatant(name="Foe", character=shipped.character_by_id["survivor"])
     result = duel(fighter("Hero", (weapon(damage=500),)), survivor)
     assert [event.health for event in of_type(result, HealthSet)] == [1]
@@ -808,7 +807,7 @@ def test_not_today_saves_once_and_adrenaline_rush_follows_crits(shipped: CardsSe
     assert [event.t for event in of_type(result, TraitFired)] == crits
 
 
-def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsSettings):
+def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsGame):
     hero = fighter("Hero", (weapon(max_loaded_ammo=0),), crit_chance=100)
     foe = fighter("Foe", traits=(shipped_trait(shipped, "thick_skull"),))
     result = duel(hero, foe, rules=CombatRules(time_limit=3))
@@ -819,7 +818,7 @@ def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsSettings)
 # --- The dev command ---------------------------------------------------------------------
 
 
-def test_parse_fighter_equips_like_auto_equip(shipped: CardsSettings):
+def test_parse_fighter_equips_like_auto_equip(shipped: CardsGame):
     hero = parse_fighter("gunslinger:rusty_revolver,fanning,resilience", "G", shipped)
     assert [card.id for card in hero.weapons] == ["rusty_revolver"]
     assert [card.id for card in hero.traits] == ["fanning", "resilience"]
@@ -831,7 +830,7 @@ def test_parse_fighter_equips_like_auto_equip(shipped: CardsSettings):
         parse_fighter("sharpshooter:longbow,longbow,longbow,longbow", "S", shipped)
 
 
-def test_every_event_has_a_readable_line(shipped: CardsSettings):
+def test_every_event_has_a_readable_line(shipped: CardsGame):
     smoke, resilience, unnamed = (
         shipped_trait(shipped, card) for card in ("smoke_bomb", "resilience", "unnamed")
     )
@@ -845,9 +844,20 @@ def test_every_event_has_a_readable_line(shipped: CardsSettings):
 
 
 def test_tgame_duel_prints_a_timeline_or_win_rates(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    data_dir: Path,
+    environ: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ):
-    args = ["gunslinger:rusty_revolver", "sharpshooter:hunting_rifle", "--config", str(tmp_path)]
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    options = ["--config", str(tmp_path), "--data", str(data_dir)]
+    args = [
+        "demo/gunslinger:demo/rusty_revolver",
+        "demo/sharpshooter:demo/hunting_rifle",
+        *options,
+    ]
     assert main([*args, "--seed", "1"]) == 0
     out = capsys.readouterr().out
     assert "Fight!" in out
