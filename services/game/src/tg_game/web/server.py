@@ -59,6 +59,8 @@ from tg_runtime import (
     harden,
     is_admin,
     is_loopback,
+    is_wildcard,
+    local_url,
     mount_kit,
     require_admin,
     viewer_of,
@@ -393,11 +395,16 @@ class PlayerWeb:
         """The actual port while serving (useful when configured as 0 = any free port)."""
         self.app: FastAPI | None = None
 
+    @property
+    def local_url(self) -> str:
+        """Where the streamer opens the page on this computer (ends in ``/``)."""
+        return local_url(self.settings.host, self.bound_port or self.settings.port)
+
     def page_url(self, feature: str) -> str:
-        """The player page URL of a feature, built from the web settings."""
-        host = "localhost" if is_loopback(self.settings.host) else self.settings.host
-        port = self.bound_port if self.bound_port is not None else self.settings.port
-        return f"http://{host}:{port}/f/{feature}/"
+        """The URL of a feature's page for viewers: ``public_url``, else the local address."""
+        public = self.settings.public_url
+        base = f"{public}/" if public is not None else self.local_url
+        return f"{base}f/{feature}/"
 
     @contextlib.asynccontextmanager
     async def serving(
@@ -445,13 +452,16 @@ class PlayerWeb:
         logger.info("Broadcaster %s is an admin of the player page", broadcaster.login)
 
     def _announce(self) -> None:
-        loopback = is_loopback(self.settings.host)
-        host = "localhost" if loopback else self.settings.host
-        logger.info("Player page at http://%s:%d/", host, self.bound_port)
-        if not loopback:
+        logger.info("Player page at %s", self.local_url)
+        if not is_loopback(self.settings.host):
             logger.warning(
                 "The player page is reachable from other devices (host %s); it is plain HTTP",
                 self.settings.host,
+            )
+        if is_wildcard(self.settings.host) and self.settings.public_url is None:
+            logger.warning(
+                "Links to the player page in chat only work on this computer: set public_url in "
+                "config/web.toml to the address viewers use"
             )
         if self._twitch.client_id is None:
             logger.warning("Player page: Twitch logins need client_id in config/twitch.toml")

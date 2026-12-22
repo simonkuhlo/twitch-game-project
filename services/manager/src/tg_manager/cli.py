@@ -93,8 +93,7 @@ def _print_summary(system: System) -> None:
     if web is None:
         print("Player page: off")
     else:
-        host = "localhost" if web.settings.host in ("127.0.0.1", "::1") else web.settings.host
-        print(f"Player page: http://{host}:{web.settings.port}/")
+        print(f"Player page: {web.local_url}")
 
 
 async def _serve(manager: Manager, *, dev_console: bool) -> None:

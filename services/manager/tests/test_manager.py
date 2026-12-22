@@ -481,6 +481,6 @@ async def test_snapshot_exposes_web_ui_links(manager: Manager):
     manager.build()
     snapshot = manager.snapshot()
     assert [(ui.name, ui.url) for ui in snapshot.web_uis] == [
-        ("Overlay", "http://127.0.0.1:0/"),
-        ("Player page", "http://127.0.0.1:0/"),
+        ("Overlay", "http://localhost:0/"),
+        ("Player page", "http://localhost:0/"),
     ]
