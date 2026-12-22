@@ -21,12 +21,12 @@ from typing import Protocol, Self
 
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
-from tg_contracts import ActionTriggered, SendChatMessage
+from tg_contracts import ActionTriggered, SendChatMessage, Viewer
 from tg_feature_cards import store
 from tg_feature_cards.chat import fit_chat_message
 from tg_feature_cards.domain import Catalog, Loadout, StrictModel
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, combatant, simulate
-from tg_feature_cards.domain.duels import Challenges, Duelist
+from tg_feature_cards.domain.duels import Challenge, Challenges, Duelist
 from tg_feature_cards.replay import ReplaySettings, character_images, replay_data
 from tg_runtime import FeatureContext, FeatureStorage, log_fields
 
@@ -240,16 +240,28 @@ def setup_duels[S: BaseModel](
         await say(text, event)
 
     async def accept(event: ActionTriggered) -> None:
-        nonlocal worker
-        viewer = event.viewer
-        challenge = challenges.acceptable_by(viewer.id, clock())
-        if challenge is None:
-            await say(texts.nothing_to_accept.format(viewer=viewer.display_name), event)
-            return
-        if waiting() > duels.max_waiting:
-            await say(texts.busy.format(viewer=viewer.display_name), event)
-            return
-        challenges.remove(challenge)
+        # Loading the cards takes a moment in which others can answer the same challenge.
+        # Whoever removes it gets the duel; the others try the next challenge.
+        while (challenge := challenges.acceptable_by(event.viewer.id, clock())) is not None:
+            if waiting() > duels.max_waiting:
+                await say(texts.busy.format(viewer=event.viewer.display_name), event)
+                return
+            fighters = await load_fighters(challenge, event.viewer)
+            for fighter in fighters:
+                if not fighter.weapons:  # the challenge stays open for others
+                    await say(
+                        texts.no_weapon.format(
+                            viewer=event.viewer.display_name, player=fighter.name
+                        ),
+                        event,
+                    )
+                    return
+            if challenges.remove(challenge):
+                await fight(challenge, event.viewer, fighters)
+                return
+        await say(texts.nothing_to_accept.format(viewer=event.viewer.display_name), event)
+
+    async def load_fighters(challenge: Challenge, viewer: Viewer) -> tuple[Combatant, Combatant]:
         a_name = challenge.challenger.name
         b_name = viewer.display_name if viewer.display_name != a_name else f"{a_name} (2)"
 
@@ -262,13 +274,12 @@ def setup_duels[S: BaseModel](
             return a, b
 
         a_view, b_view = await storage.run(both_views)
-        a, b = fighter_of(a_view, a_name), fighter_of(b_view, b_name)
-        for fighter in (a, b):
-            if not fighter.weapons:
-                await say(
-                    texts.no_weapon.format(viewer=viewer.display_name, player=fighter.name), event
-                )
-                return
+        return fighter_of(a_view, a_name), fighter_of(b_view, b_name)
+
+    async def fight(
+        challenge: Challenge, viewer: Viewer, fighters: tuple[Combatant, Combatant]
+    ) -> None:
+        a, b = fighters
         seed = rng.randrange(2**31)
         result = simulate([[a], [b]], combat, random.Random(seed))
         ids = (challenge.challenger.id, viewer.id)

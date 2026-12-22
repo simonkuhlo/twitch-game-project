@@ -79,8 +79,11 @@ class Challenges:
                 return challenge
         return None
 
-    def remove(self, challenge: Challenge) -> None:
+    def remove(self, challenge: Challenge) -> bool:
+        """Take ``challenge`` out. ``False`` if it was already gone (answered or replaced)."""
+        before = len(self._pending)
         self._pending = [c for c in self._pending if c is not challenge]
+        return len(self._pending) < before
 
     def pending(self, now: float) -> list[Challenge]:
         self._prune(now)
