@@ -1,26 +1,23 @@
 """The admin API, behind a stand-in for the web server that logs in an admin."""
 
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from pathlib import Path
 
 import httpx2
 import pytest
 from fastapi import FastAPI, Request, Response
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from tg_contracts import (
-    FeatureSettingsReported,
-    FeatureSettingsSaved,
-    SettingsProblem,
     Viewer,
 )
-from tg_feature_cards import CardsSettings, feature, store
+from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels import ArenaFull
-from tg_runtime import ConfigStore, FeatureStorage, NoReplyError
+from tg_runtime import FeatureStorage
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
@@ -28,60 +25,9 @@ BOB = Viewer(id="2", login="bob_99", display_name="Bobby")
 URL = f"/admin/players/{ALICE.id}"
 
 
-class FakeManager:
-    """Stands in for the manager answering ``ctx.read_settings`` / ``ctx.save_settings``."""
-
-    def __init__(self, settings: CardsSettings) -> None:
-        self.saved: dict[str, JsonValue] = settings.model_dump(mode="json")
-        self.version = "v1"
-        self.present = True
-
-    async def read_settings(self) -> FeatureSettingsReported:
-        if not self.present:
-            raise NoReplyError("nobody")
-        return FeatureSettingsReported.model_validate(
-            {
-                "request_id": UUID_ZERO,
-                "feature": "cards",
-                "settings": self.saved,
-                "version": self.version,
-            }
-        )
-
-    async def save_settings(
-        self, settings: Mapping[str, JsonValue], *, version: str
-    ) -> FeatureSettingsSaved:
-        def answer(outcome: str, **more: object) -> FeatureSettingsSaved:
-            data = {"request_id": UUID_ZERO, "feature": "cards", "outcome": outcome, **more}
-            return FeatureSettingsSaved.model_validate(data)
-
-        if version != self.version:
-            return answer("stale")
-        try:
-            CardsSettings.model_validate(settings)
-        except ValidationError as error:
-            problems = [
-                SettingsProblem(path=tuple(e["loc"]), message=e["msg"]) for e in error.errors()
-            ]
-            return answer("invalid", message="invalid", problems=problems)
-        if dict(settings) == self.saved:
-            return answer("unchanged", version=self.version)
-        self.saved = dict(settings)
-        self.version = "v2"
-        return answer("saved", version=self.version)
-
-
-UUID_ZERO = "00000000-0000-0000-0000-000000000000"
-
-
 @pytest.fixture
-def manager(settings: CardsSettings) -> FakeManager:
-    return FakeManager(settings)
-
-
-@pytest.fixture
-def settings(tmp_path: Path) -> CardsSettings:
-    return feature.load(ConfigStore(tmp_path, environ={})).settings
+def settings(demo_game: CardsGame) -> CardsGame:
+    return demo_game
 
 
 @pytest.fixture
@@ -94,7 +40,7 @@ async def storage(tmp_path: Path) -> AsyncGenerator[FeatureStorage]:
 
 @pytest.fixture
 async def client(
-    settings: CardsSettings, storage: FeatureStorage, manager: FakeManager
+    settings: CardsGame, storage: FeatureStorage
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     app = FastAPI()
 
@@ -107,13 +53,13 @@ async def client(
         request.state.admin = True
         return await call_next(request)
 
-    app.include_router(admin_router(settings, storage, random.Random(1), manager), prefix="/admin")
+    app.include_router(admin_router(settings, storage, random.Random(1)), prefix="/admin")
     transport = httpx2.ASGITransport(app=app)
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
 
 
-async def give(storage: FeatureStorage, settings: CardsSettings, *card_ids: str) -> None:
+async def give(storage: FeatureStorage, settings: CardsGame, *card_ids: str) -> None:
     cards = [settings.card_by_id[card_id] for card_id in card_ids]
     await storage.run(lambda db: store.receive_cards(db, settings, ALICE, cards, equip=True))
 
@@ -134,7 +80,7 @@ async def test_unknown_players_are_404(client: httpx2.AsyncClient):
 
 
 async def test_player_data_lists_the_whole_catalog(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol", "pocket_pistol")
     data = (await client.get(URL)).json()
@@ -148,7 +94,7 @@ async def test_player_data_lists_the_whole_catalog(
 
 
 async def test_setting_a_count_unequips_copies_no_longer_owned(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol")
     data = (await client.get(URL)).json()
@@ -197,7 +143,7 @@ async def test_opening_a_pack_for_a_player(client: httpx2.AsyncClient, storage: 
 
 
 async def test_character_and_loadout(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     response = await client.put(f"{URL}/character", json={"character": "sharpshooter"})
     assert response.status_code == 422  # not owned
@@ -225,7 +171,7 @@ async def test_character_and_loadout(
 
 
 async def test_taking_all_cards(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "longbow", "fanning", "sharpshooter")
     await client.put(f"{URL}/character", json={"character": "sharpshooter"})
@@ -275,7 +221,7 @@ async def test_duel_history_and_deleting_duels(client: httpx2.AsyncClient, stora
 
 
 async def test_catalog_summary_for_the_balancing_page(
-    client: httpx2.AsyncClient, settings: CardsSettings
+    client: httpx2.AsyncClient, settings: CardsGame
 ):
     data = (await client.get("/admin/catalog")).json()
     assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
@@ -305,7 +251,7 @@ async def test_balancing_simulates_every_pair(client: httpx2.AsyncClient):
 
 
 async def test_balancing_refuses_bad_loadouts_and_too_many_duels(
-    client: httpx2.AsyncClient, settings: CardsSettings
+    client: httpx2.AsyncClient, settings: CardsGame
 ):
     bad: dict[str, JsonValue] = {
         "contenders": [
@@ -322,54 +268,6 @@ async def test_balancing_refuses_bad_loadouts_and_too_many_duels(
     response = await client.post("/admin/balance", json=many)
     assert response.status_code == 422
     assert "balancing.max_duels" in response.json()["detail"][0]
-
-
-async def test_catalog_editor_loads_and_saves_through_the_manager(
-    client: httpx2.AsyncClient,
-    manager: FakeManager,
-    storage: FeatureStorage,
-    settings: CardsSettings,
-):
-    await give(storage, settings, "pocket_pistol", "pocket_pistol")
-    data = (await client.get("/admin/catalog/edit")).json()
-    assert data["version"] == "v1"
-    assert data["owned"] == {"pocket_pistol": 2}
-    assert data["restart_needed"] is False
-    assert data["kind_names"]["weapon"] == "Weapon"
-    assert data["kind_names"]["character"] == "Character"
-    cards = data["cards"]
-    first_weapon = next(i for i, card in enumerate(cards) if card["kind"] == "weapon")
-    cards[first_weapon]["damage"] = 99
-    cards[first_weapon]["passive"] = {
-        "name": "Lucky",
-        "description": "",
-        "rules": [{"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}],
-    }
-
-    saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
-    assert saved["outcome"] == "saved"
-    assert saved["version"] == "v2"
-    saved_cards = manager.saved["cards"]
-    assert isinstance(saved_cards, list)
-    assert saved_cards[first_weapon] == cards[first_weapon]
-    assert (await client.get("/admin/catalog/edit")).json()["restart_needed"] is True
-
-    stale = await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})
-    assert stale.json()["outcome"] == "stale"
-
-
-async def test_catalog_editor_reports_problems_and_needs_the_manager(
-    client: httpx2.AsyncClient, manager: FakeManager
-):
-    data = (await client.get("/admin/catalog/edit")).json()
-    cards = data["cards"]
-    cards[1]["rarity"] = "mythic"
-    saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
-    assert saved["outcome"] == "invalid"
-    assert saved["problems"]
-
-    manager.present = False
-    assert (await client.get("/admin/catalog/edit")).status_code == 503
 
 
 class Previews:
@@ -394,9 +292,8 @@ def previews() -> Previews:
 
 @pytest.fixture
 async def sim_client(
-    settings: CardsSettings,
+    settings: CardsGame,
     storage: FeatureStorage,
-    manager: FakeManager,
     previews: Previews,
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     app = FastAPI()
@@ -414,7 +311,6 @@ async def sim_client(
             settings,
             storage,
             random.Random(1),
-            manager,
             preview_pack=previews.preview_pack,
             preview_duel=previews.preview_duel,
         ),

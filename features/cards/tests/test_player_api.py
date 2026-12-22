@@ -8,16 +8,16 @@ import pytest
 from fastapi import FastAPI, Request, Response
 
 from tg_contracts import Viewer
-from tg_feature_cards import CardsSettings, feature, store
+from tg_feature_cards import CardsGame, store
 from tg_feature_cards.player_api import player_router
-from tg_runtime import ConfigStore, FeatureStorage
+from tg_runtime import FeatureStorage
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> CardsSettings:
-    return feature.load(ConfigStore(tmp_path, environ={})).settings
+def settings(demo_game: CardsGame) -> CardsGame:
+    return demo_game
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ async def storage(tmp_path: Path) -> AsyncGenerator[FeatureStorage]:
 
 @pytest.fixture
 async def client(
-    settings: CardsSettings, storage: FeatureStorage
+    settings: CardsGame, storage: FeatureStorage
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     app = FastAPI()
 
@@ -49,7 +49,7 @@ async def client(
         yield client
 
 
-async def give(storage: FeatureStorage, settings: CardsSettings, *card_ids: str) -> None:
+async def give(storage: FeatureStorage, settings: CardsGame, *card_ids: str) -> None:
     cards = [settings.card_by_id[card_id] for card_id in card_ids]
     await storage.run(lambda db: store.receive_cards(db, settings, ALICE, cards, equip=False))
 
@@ -60,7 +60,7 @@ async def test_routes_need_a_viewer(client: httpx2.AsyncClient):
 
 
 async def test_a_new_player_has_only_the_default_character_and_no_cards(
-    client: httpx2.AsyncClient, settings: CardsSettings
+    client: httpx2.AsyncClient, settings: CardsGame
 ):
     data = (await client.get("/api/player")).json()
     assert data["cards"] == []
@@ -71,7 +71,7 @@ async def test_a_new_player_has_only_the_default_character_and_no_cards(
 
 
 async def test_player_data_lists_owned_cards_rarest_first(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol", "golden_revolver", "pocket_pistol")
     data = (await client.get("/api/player")).json()
@@ -87,7 +87,7 @@ async def test_player_data_lists_owned_cards_rarest_first(
 
 
 async def test_choosing_a_character_needs_its_card(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     response = await client.put("/api/character", json={"character": "sharpshooter"})
     assert response.status_code == 422
@@ -116,7 +116,7 @@ async def test_choosing_a_character_needs_its_card(
 
 
 async def test_cards_show_their_passive(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "heirloom_rifle", "duelist", "pocket_pistol")
     data = (await client.get("/api/player")).json()
@@ -130,7 +130,7 @@ async def test_cards_show_their_passive(
 
 
 async def test_losing_the_character_card_falls_back_to_the_default(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "sharpshooter")
     await client.put("/api/character", json={"character": "sharpshooter"})
@@ -142,7 +142,7 @@ async def test_losing_the_character_card_falls_back_to_the_default(
 
 
 async def test_pulled_characters_are_not_auto_equipped(
-    storage: FeatureStorage, settings: CardsSettings
+    storage: FeatureStorage, settings: CardsGame
 ):
     added = await storage.run(
         lambda db: store.receive_cards(
@@ -153,7 +153,7 @@ async def test_pulled_characters_are_not_auto_equipped(
 
 
 async def test_saving_a_loadout(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol", "longbow", "fanning")
     slots = {"weapons": ["longbow", "pocket_pistol"], "traits": ["fanning"]}
@@ -168,7 +168,7 @@ async def test_saving_a_loadout(
 
 
 async def test_a_loadout_breaking_the_rules_is_refused_with_reasons(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol", "fanning")
     slots = {"weapons": ["pocket_pistol", "pocket_pistol", "fanning"]}
@@ -189,7 +189,7 @@ async def test_unknown_character_loadout_is_404(client: httpx2.AsyncClient):
 
 
 async def test_player_data_has_duel_stats_and_latest_duels(
-    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     assert (await client.get("/api/player")).json()["duels"] == {
         "stats": {"wins": 0, "losses": 0, "draws": 0},

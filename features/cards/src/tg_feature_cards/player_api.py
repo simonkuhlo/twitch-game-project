@@ -33,7 +33,7 @@ from tg_feature_cards.domain import (
 from tg_runtime import CurrentViewer, FeatureStorage
 
 if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsSettings
+    from tg_feature_cards.feature import CardsGame
 
 
 class RarityInfo(BaseModel):
@@ -150,7 +150,7 @@ class LoadoutRequest(BaseModel):
     slots: Loadout
 
 
-def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
+def _card_info(settings: CardsGame, card: Card) -> CardInfo:
     weapon = None
     if isinstance(card, WeaponCard):
         weapon = WeaponInfo.model_validate(card, from_attributes=True)
@@ -194,7 +194,7 @@ def duel_stats_info(db: sqlite3.Connection, player_id: str) -> DuelStatsInfo:
 
 
 def duel_infos(
-    db: sqlite3.Connection, settings: CardsSettings, player_id: str, limit: int
+    db: sqlite3.Connection, settings: CardsGame, player_id: str, limit: int
 ) -> list[DuelInfo]:
     """The player's latest duels, with character names (ids of characters no longer there)."""
 
@@ -216,7 +216,7 @@ def duel_infos(
     ]
 
 
-def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer) -> PlayerData:
+def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> PlayerData:
     store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
     owned = store.inventory_of(db, viewer.id)
     playable = settings.playable(owned)
@@ -256,7 +256,7 @@ def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer)
     )
 
 
-def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter:
+def player_router(settings: CardsGame, storage: FeatureStorage) -> APIRouter:
     router = APIRouter()
 
     @router.get("/player")
@@ -278,7 +278,7 @@ def player_router(settings: CardsSettings, storage: FeatureStorage) -> APIRouter
 
         return await storage.run(choose)
 
-    @router.put("/loadout/{character_id}")
+    @router.put("/loadout/{character_id:path}")
     async def save_loadout(  # pyright: ignore[reportUnusedFunction]
         character_id: str, body: LoadoutRequest, viewer: CurrentViewer
     ) -> PlayerData:

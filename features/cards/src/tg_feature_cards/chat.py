@@ -42,6 +42,9 @@ class ChatTexts(StrictModel):
     """Reply to the inventory command: a link to the player page."""
     player_page_unavailable: str = "{viewer}, the player page is not running right now."
     """Reply to the inventory command when no player page URL is available."""
+    not_set_up: str = "The card game isn't set up yet."
+    """Reply to every command, and shown on the player page, while no enabled collection has
+    a character."""
     separator: str = ", "
     """Between cards in a list."""
     loadout: str = "{viewer} plays {character}: {slots}"

@@ -5,6 +5,7 @@ A pack decides three things, all configurable:
 - **How many cards**: ``amounts`` maps a card count to a weight, e.g. ``{1 = 69, 2 = 29, 3 = 2}``.
 - **Which cards can drop**: ``cards`` and ``kinds`` form a whitelist (a card is eligible if
   its id or its kind is listed); both empty means every card.
+  Either way only cards of the pack's own collection.
 - **How rare**: ``rarities`` maps a rarity to a weight.
 
 Every card of a pack is rolled in two steps, so streamers can think in rarities:
@@ -20,12 +21,12 @@ from collections.abc import Mapping, Sequence
 
 from pydantic import Field, field_validator
 
-from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
+from tg_feature_cards.domain.base import QUALIFIED_ID_PATTERN, StrictModel, collection_of
 from tg_feature_cards.domain.cards import Card, CardKind
 
 
 class Pack(StrictModel):
-    id: str = Field(pattern=ID_PATTERN)
+    id: str = Field(pattern=QUALIFIED_ID_PATTERN)
     """Referenced by the ``pack`` arg of the ``open_pack`` triggers."""
     name: str = Field(min_length=1)
     amounts: dict[int, float]
@@ -33,11 +34,12 @@ class Pack(StrictModel):
     cards: tuple[str, ...] = ()
     """Whitelist: card ids that can drop."""
     kinds: tuple[CardKind, ...] = ()
-    """Whitelist: card kinds that can drop. With ``cards`` empty too: every card can drop."""
+    """Whitelist: card kinds that can drop. With ``cards`` empty too: every card of the
+    collection can drop."""
     rarities: dict[str, float]
     """Rarity → weight. Rarities left out (or with weight 0) never drop from this pack."""
     image: str | None = None
-    """Image for the overlay, relative to the feature's assets folder."""
+    """Path of the image inside the collection's folder."""
 
     @field_validator("amounts")
     @classmethod
@@ -60,7 +62,9 @@ class Pack(StrictModel):
         return rarities
 
     def allows(self, card: Card) -> bool:
-        """Whether the whitelist lets ``card`` drop."""
+        """Whether ``card`` is in the pack's collection and the whitelist lets it drop."""
+        if collection_of(card.id) != collection_of(self.id):
+            return False
         if not self.cards and not self.kinds:
             return True
         return card.id in self.cards or card.kind in self.kinds

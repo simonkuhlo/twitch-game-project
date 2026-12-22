@@ -17,27 +17,21 @@ The game host lets only admins reach these routes. Every route works on one play
 - ``GET    /catalog``                          characters and equipable cards, for loadouts
 - ``POST   /balance``                          simulate every pair of loadouts (see
   :class:`BalanceRequest`); ``422`` if a loadout can't be built or it's too many duels
-- ``GET    /catalog/edit``                     the cards as saved in config, to edit them
-- ``PUT    /catalog/edit``                     ``{"cards": [...], "version": v}``: save the
-  card list to ``config/features/cards.toml`` through the manager (applies on restart)
-
-The catalog editor needs the manager (it owns the config files): without it, ``503``.
 """
 
 import asyncio
 import logging
 import random
 import sqlite3
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Literal, Protocol
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Protocol
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field
 
-from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, SettingsProblem, Viewer
+from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.domain import (
-    CARD_KINDS,
     Card,
     Loadout,
     Pack,
@@ -56,10 +50,10 @@ from tg_feature_cards.domain.balance import (
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
 from tg_feature_cards.duels import ArenaFull
 from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
-from tg_runtime import CurrentAdmin, FeatureStorage, NoReplyError, log_fields
+from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
 
 if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsSettings
+    from tg_feature_cards.feature import CardsGame
 
 logger = logging.getLogger(__name__)
 
@@ -134,57 +128,12 @@ class PackOpened(BaseModel):
     data: AdminPlayerData
 
 
-class SettingsAccess(Protocol):
-    """Reading and saving the feature's own settings (the feature context does both)."""
-
-    async def read_settings(self) -> FeatureSettingsReported: ...
-
-    async def save_settings(
-        self, settings: Mapping[str, JsonValue], *, version: str
-    ) -> FeatureSettingsSaved: ...
-
-
 class PackPreviewer(Protocol):
     async def __call__(self, *, viewer: str, pack: Pack, cards: Sequence[Card]) -> None: ...
 
 
 class DuelPreviewer(Protocol):
     async def __call__(self, *, result: CombatResult, fighters: Sequence[Combatant]) -> None: ...
-
-
-class RarityName(BaseModel):
-    name: str
-    color: str
-
-
-class CatalogEdit(BaseModel):
-    cards: list[JsonValue]
-    """As saved in config (with defaults), each a table like in ``[[settings.cards]]``."""
-    version: str
-    error: str | None
-    """Why the saved settings are invalid now, if they are."""
-    locked: bool
-    """The cards are set in a local file or environment variable; saving can't change them."""
-    rarities: dict[str, RarityName]
-    weapon_types: list[str]
-    action_types: list[str]
-    kind_names: dict[str, str]
-    owned: dict[str, int]
-    """Card id → copies all players own: removing or renaming such a card orphans them."""
-    restart_needed: bool
-    """The saved cards differ from the ones the running system uses (until a restart)."""
-
-
-class CatalogSave(BaseModel):
-    cards: list[JsonValue]
-    version: str
-
-
-class CatalogSaved(BaseModel):
-    outcome: Literal["saved", "unchanged", "invalid", "stale"]
-    message: str
-    problems: list[SettingsProblem]
-    version: str | None
 
 
 class CatalogCharacter(BaseModel):
@@ -295,7 +244,7 @@ class DuelPreviewResult(BaseModel):
     """Simulated fight length in seconds."""
 
 
-def admin_data(db: sqlite3.Connection, settings: CardsSettings, player: Viewer) -> AdminPlayerData:
+def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> AdminPlayerData:
     owned = store.inventory_of(db, player.id)
     chosen = store.active_character_id(db, player.id)
     cards = [
@@ -349,76 +298,14 @@ def _player(db: sqlite3.Connection, player_id: str) -> Viewer:
 
 
 def admin_router(
-    settings: CardsSettings,
+    settings: CardsGame,
     storage: FeatureStorage,
     rng: random.Random,
-    access: SettingsAccess,
     *,
     preview_pack: PackPreviewer | None = None,
     preview_duel: DuelPreviewer | None = None,
 ) -> APIRouter:
     router = APIRouter()
-
-    async def read() -> FeatureSettingsReported:
-        try:
-            reported = await access.read_settings()
-        except NoReplyError:
-            raise HTTPException(
-                503, "Editing the catalog needs the manager (tgame run or tgame dev)."
-            ) from None
-        if reported.settings is None:
-            raise HTTPException(503, "The manager doesn't know this feature's settings.")
-        return reported
-
-    @router.get("/catalog/edit")
-    async def catalog_edit() -> CatalogEdit:  # pyright: ignore[reportUnusedFunction]
-        reported = await read()
-        saved = reported.settings or {}
-        cards = saved.get("cards")
-        owned = await storage.run(store.owned_totals)
-        return CatalogEdit(
-            cards=list(cards) if isinstance(cards, list) else [],
-            version=reported.version,
-            error=reported.error,
-            locked=any(path[:1] == ("cards",) for path in reported.locked),
-            rarities={
-                key: RarityName(name=r.name, color=r.color) for key, r in settings.rarities.items()
-            },
-            weapon_types=list(settings.weapon_types),
-            action_types=list(settings.action_types),
-            kind_names={kind: settings.texts.kinds.of(kind) for kind in CARD_KINDS},
-            owned=owned,
-            restart_needed=cards != [card.model_dump(mode="json") for card in settings.cards],
-        )
-
-    @router.put("/catalog/edit")
-    async def save_catalog(body: CatalogSave, admin: CurrentAdmin) -> CatalogSaved:  # pyright: ignore[reportUnusedFunction]
-        reported = await read()
-        if reported.version != body.version:
-            return CatalogSaved(
-                outcome="stale",
-                message="The settings changed meanwhile. Load them again.",
-                problems=[],
-                version=None,
-            )
-        edited = {**(reported.settings or {}), "cards": body.cards}
-        try:
-            saved = await access.save_settings(edited, version=body.version)
-        except NoReplyError:
-            raise HTTPException(503, "Editing the catalog needs the manager.") from None
-        if saved.outcome == "saved":
-            logger.info(
-                "Admin %s saved the card catalog (%d cards)",
-                admin.login,
-                len(body.cards),
-                extra=log_fields(admin=admin.login),
-            )
-        return CatalogSaved(
-            outcome=saved.outcome,
-            message=saved.message,
-            problems=list(saved.problems),
-            version=saved.version,
-        )
 
     @router.get("/catalog")
     async def catalog() -> CatalogSummary:  # pyright: ignore[reportUnusedFunction]
@@ -546,7 +433,7 @@ def admin_router(
     async def player(player_id: str) -> AdminPlayerData:  # pyright: ignore[reportUnusedFunction]
         return await storage.run(lambda db: admin_data(db, settings, _player(db, player_id)))
 
-    @router.put("/players/{player_id}/cards/{card_id}")
+    @router.put("/players/{player_id}/cards/{card_id:path}")
     async def set_count(  # pyright: ignore[reportUnusedFunction]
         player_id: str, card_id: str, body: CardCount, admin: CurrentAdmin
     ) -> AdminPlayerData:
@@ -568,7 +455,7 @@ def admin_router(
 
         return await storage.run(change)
 
-    @router.post("/players/{player_id}/packs/{pack_id}")
+    @router.post("/players/{player_id}/packs/{pack_id:path}")
     async def open_pack(  # pyright: ignore[reportUnusedFunction]
         player_id: str, pack_id: str, admin: CurrentAdmin
     ) -> PackOpened:
@@ -612,7 +499,7 @@ def admin_router(
 
         return await storage.run(choose)
 
-    @router.put("/players/{player_id}/loadout/{character_id}")
+    @router.put("/players/{player_id}/loadout/{character_id:path}")
     async def save_loadout(  # pyright: ignore[reportUnusedFunction]
         player_id: str, character_id: str, body: LoadoutRequest, admin: CurrentAdmin
     ) -> AdminPlayerData:

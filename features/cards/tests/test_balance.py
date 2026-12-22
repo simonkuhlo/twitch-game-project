@@ -1,17 +1,14 @@
 """Balancing: many duels between loadouts, with the shipped catalog."""
 
-from pathlib import Path
-
 import pytest
 
-from tg_feature_cards import CardsSettings, feature
+from tg_feature_cards import CardsGame
 from tg_feature_cards.domain.balance import Contender, balance, equip
-from tg_runtime import ConfigStore
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> CardsSettings:
-    return feature.load(ConfigStore(tmp_path, environ={})).settings
+def settings(demo_game: CardsGame) -> CardsGame:
+    return demo_game
 
 
 STRONG = Contender("Strong", "gunslinger", ("golden_revolver",))
@@ -19,7 +16,7 @@ WEAK = Contender("Weak", "gunslinger", ("pocket_pistol",))
 MID = Contender("Mid", "sharpshooter", ("hunting_rifle",))
 
 
-def test_equip_places_cards_like_auto_equip(settings: CardsSettings):
+def test_equip_places_cards_like_auto_equip(settings: CardsGame):
     assert equip(settings, "gunslinger", ["longbow", "fanning"]) == {
         "weapons": ["longbow"],
         "traits": ["fanning"],
@@ -30,7 +27,7 @@ def test_equip_places_cards_like_auto_equip(settings: CardsSettings):
         equip(settings, "gunslinger", ["nope"])
 
 
-def test_matrix_is_mirrored_and_counts_every_duel(settings: CardsSettings):
+def test_matrix_is_mirrored_and_counts_every_duel(settings: CardsGame):
     report = balance(settings, settings.combat, [STRONG, WEAK, MID], runs=40, seed=3)
     assert report.names == ("Strong", "Weak", "Mid")
     for i in range(3):
@@ -53,13 +50,13 @@ def test_matrix_is_mirrored_and_counts_every_duel(settings: CardsSettings):
     assert report.overall(0).runs == 80
 
 
-def test_same_seed_same_report(settings: CardsSettings):
+def test_same_seed_same_report(settings: CardsGame):
     first = balance(settings, settings.combat, [STRONG, WEAK], runs=20, seed=9)
     again = balance(settings, settings.combat, [STRONG, WEAK], runs=20, seed=9)
     assert first == again
 
 
-def test_sides_alternate_so_mirror_matches_are_even(settings: CardsSettings):
+def test_sides_alternate_so_mirror_matches_are_even(settings: CardsGame):
     twin = Contender("Twin", STRONG.character, STRONG.cards)
     report = balance(settings, settings.combat, [STRONG, twin], runs=200, seed=1)
     cell = report.matchups[0][1]
@@ -67,7 +64,7 @@ def test_sides_alternate_so_mirror_matches_are_even(settings: CardsSettings):
     assert abs(cell.wins - cell.losses) < 60
 
 
-def test_bad_input_names_the_contender(settings: CardsSettings):
+def test_bad_input_names_the_contender(settings: CardsGame):
     with pytest.raises(ValueError, match="Broken: unknown cards"):
         balance(
             settings,

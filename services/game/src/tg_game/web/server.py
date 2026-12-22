@@ -343,7 +343,8 @@ def create_app(
             )
 
     asset_dirs = {c.feature: c.assets_dir for c in contributions if c.assets_dir is not None}
-    assets = AssetResolver(asset_dirs, settings.assets_override_dir)
+    served = {c.feature: c.served_folders for c in contributions}
+    assets = AssetResolver(asset_dirs, settings.assets_override_dir, served)
 
     @app.get("/f/{feature}/assets/{path:path}", include_in_schema=False)
     async def feature_asset(feature: str, path: str) -> FileResponse:  # pyright: ignore[reportUnusedFunction]

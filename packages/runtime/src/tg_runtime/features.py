@@ -16,6 +16,7 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
@@ -85,6 +86,14 @@ class FeatureDefinition[S: BaseModel]:
     settings_model: type[S]
     setup: Callable[[FeatureContext[S]], None]
     """Called once when the game host starts: register action handlers here."""
+    validate: Callable[[LoadedFeature[S]], None] | None = None
+    """Checks what the settings model can't see, e.g. the ``args`` of triggers. Called whenever
+    the configuration is loaded, so ``tgame check`` and saving in the manager refuse it too.
+    Raise :class:`~tg_runtime.settings.ConfigError` naming the key; change nothing."""
+    served_folders: tuple[str, ...] = ()
+    """Folders in :attr:`LoadedFeature.files_dir` whose files are served like assets, e.g.
+    ``("pictures",)``: the asset path ``pictures/a.png`` is ``<files_dir>/pictures/a.png``.
+    Everybody who can open the pages can read these files."""
 
     @property
     def defaults_path(self) -> Path:
@@ -102,14 +111,30 @@ class FeatureDefinition[S: BaseModel]:
             settings=(self.settings_model, ...),
         )
 
-    def load(self, store: ConfigStore) -> LoadedFeature[S]:
-        """Merge defaults and config, then validate the generic part and the settings."""
+    def load(self, store: ConfigStore, *, data_dir: Path | None = None) -> LoadedFeature[S]:
+        """Merge defaults and config, then validate the generic part and the settings.
+
+        ``data_dir`` is where features keep their data (see :attr:`LoadedFeature.files_dir`)."""
         section = f"features/{self.key}"
         source = store.describe(section)
-        raw = store.raw(section, defaults=read_toml(self.defaults_path))
+        defaults = read_toml(self.defaults_path)
+        raw = store.raw(section, defaults=defaults)
         config = validate(FeatureConfig, raw, source=source)
         settings = validate(self.settings_model, config.settings, source=f"[settings] of {source}")
-        return LoadedFeature(definition=self, settings=settings, config=config)
+        if unknown := config.actions.keys() - defaults.get("actions", {}).keys():
+            raise ConfigError(
+                f"Invalid configuration in {source}: feature {self.key!r} has no action "
+                f"{', '.join(f'actions.{name}' for name in sorted(unknown))}"
+            )
+        loaded = LoadedFeature(
+            definition=self,
+            settings=settings,
+            config=config,
+            files_dir=None if data_dir is None else data_dir / self.key,
+        )
+        if self.validate is not None:
+            self.validate(loaded)
+        return loaded
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -117,6 +142,9 @@ class LoadedFeature[S: BaseModel]:
     definition: FeatureDefinition[S]
     settings: S
     config: FeatureConfig
+    files_dir: Path | None = None
+    """``<data_dir>/<key>/``: for files the feature reads and writes itself. It may not exist
+    yet. ``None`` when loaded without a data folder."""
 
     @property
     def key(self) -> str:
@@ -125,6 +153,21 @@ class LoadedFeature[S: BaseModel]:
     @property
     def assets_dir(self) -> Path:
         return self.definition.root / "assets"
+
+    @property
+    def served_folders(self) -> dict[str, Path]:
+        """Folder name → folder, for the :class:`~tg_runtime.assets.AssetResolver`."""
+        if self.files_dir is None:
+            return {}
+        return {name: self.files_dir / name for name in self.definition.served_folders}
+
+    def triggers(self, name: str) -> tuple[TriggerSpec, ...]:
+        """The configured triggers of action ``name``, e.g. to check their ``args`` in
+        :attr:`FeatureDefinition.validate`."""
+        action = self.config.actions.get(name)
+        if action is None:
+            raise ConfigError(f"Feature {self.key!r} has no action {name!r} configured")
+        return action.triggers
 
     def qualify(self, name: str) -> str:
         """``open_pack`` → ``cards.open_pack``."""
@@ -170,6 +213,11 @@ class FeatureContext[S: BaseModel]:
         return self._feature.key
 
     @property
+    def feature(self) -> LoadedFeature[S]:
+        """The loaded feature: its whole config and its files folder."""
+        return self._feature
+
+    @property
     def settings(self) -> S:
         return self._feature.settings
 
@@ -206,24 +254,25 @@ class FeatureContext[S: BaseModel]:
             )
         self._handlers[self._feature.qualify(name)] = handler
 
-    def triggers(self, name: str) -> tuple[TriggerSpec, ...]:
-        """The configured triggers of action ``name``, e.g. to check their ``args`` in setup."""
-        action = self._feature.config.actions.get(name)
-        if action is None:
-            raise ConfigError(f"Feature {self.key!r} has no action {name!r} configured")
-        return action.triggers
-
-    def open_storage(self, migrations: Sequence[str]) -> FeatureStorage:
+    def open_storage(
+        self,
+        migrations: Sequence[str],
+        *,
+        prepare: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> FeatureStorage:
         """This feature's own SQLite database, created and migrated on first use.
 
         Call once in ``setup``. ``migrations`` are SQL scripts applied in order; see
-        :mod:`tg_runtime.storage`. The host closes the database when it stops.
+        :mod:`tg_runtime.storage`. ``prepare`` runs each time the database is opened, after
+        the migrations. The host closes the database when it stops.
         """
         if self._storage is not None:
             raise RuntimeError(f"Feature {self.key!r} opened its storage twice")
         if self._data_dir is None:
             raise RuntimeError("This context has no data directory, so no storage")
-        self._storage = FeatureStorage(self._data_dir / f"{self.key}.sqlite3", migrations)
+        self._storage = FeatureStorage(
+            self._data_dir / f"{self.key}.sqlite3", migrations, prepare=prepare
+        )
         return self._storage
 
     def web(self, *, title: str, router: APIRouter | None = None, pages: str | None = None) -> None:
@@ -248,6 +297,7 @@ class FeatureContext[S: BaseModel]:
             router=router,
             pages_dir=pages_dir,
             assets_dir=assets_dir,
+            served_folders=self._feature.served_folders if pages is not None else {},
         )
 
     def admin(
@@ -400,6 +450,8 @@ def load_features(
     store: ConfigStore,
     enabled: Iterable[str],
     available: Mapping[str, FeatureDefinition[Any]],
+    *,
+    data_dir: Path | None = None,
 ) -> list[LoadedFeature[Any]]:
     """Load and validate the enabled features, in the order given."""
     loaded: list[LoadedFeature[Any]] = []
@@ -410,6 +462,6 @@ def load_features(
                 f"Feature {key!r} is enabled but not installed. "
                 f"Installed features: {', '.join(sorted(available)) or 'none'}"
             )
-        loaded.append(definition.load(store))
+        loaded.append(definition.load(store, data_dir=data_dir))
         logger.info("Loaded feature %s", key)
     return loaded

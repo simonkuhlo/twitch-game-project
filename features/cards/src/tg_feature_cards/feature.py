@@ -6,9 +6,10 @@ import sqlite3
 from collections.abc import Sequence
 from functools import partial
 from itertools import batched
-from typing import Literal
+from typing import Literal, cast
 
-from pydantic import Field, JsonValue
+from fastapi import APIRouter, HTTPException
+from pydantic import Field, JsonValue, model_validator
 
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
@@ -19,12 +20,14 @@ from tg_feature_cards.chat import (
     format_player_page,
     format_player_page_unavailable,
 )
+from tg_feature_cards.collections_api import collections_router
 from tg_feature_cards.domain import (
     Card,
     CardKind,
     Catalog,
     Character,
     Pack,
+    Rarity,
     StrictModel,
     WeaponCard,
     is_equipable,
@@ -32,9 +35,10 @@ from tg_feature_cards.domain import (
 )
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
+from tg_feature_cards.library import Assembled, CollectionLibrary, assemble, load_enabled
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import character_images, replay_data
-from tg_runtime import ConfigError, FeatureContext, log_fields
+from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +86,18 @@ class BalancingSettings(StrictModel):
     """Most duels one run of the page may simulate (pairs times runs); about 4000 per second."""
 
 
-class CardsSettings(Catalog):
+class NewCollection(StrictModel):
+    """What a collection created on the *Card catalog* page starts with."""
+
+    rarities: dict[str, Rarity] = Field(default_factory=dict[str, Rarity])
+    """From most common to rarest."""
+    weapon_types: tuple[str, ...] = ()
+    action_types: tuple[str, ...] = ()
+
+
+class CardsRules(StrictModel):
+    """The settings the running game uses as they are."""
+
     auto_equip: bool = True
     """Put newly pulled equipable cards into free matching slots of the player's active
     character."""
@@ -110,21 +125,52 @@ class CardsSettings(Catalog):
         return card.image or self.images.of(card.kind)
 
 
-def _pack_triggers_are_valid(ctx: FeatureContext[CardsSettings]) -> None:
-    """Every ``open_pack`` trigger must say which pack it opens, e.g. ``args = { pack = "x" }``."""
-    packs = ctx.settings.pack_by_id
-    for trigger in ctx.triggers("open_pack"):
-        pack = trigger.args.get("pack")
-        if pack not in packs:
-            raise ConfigError(
-                f"Feature {ctx.key!r}: a trigger of [actions.open_pack] has "
-                f"args.pack = {pack!r}, which is none of the packs: "
-                f"{', '.join(packs) or 'no packs configured'}"
+_MOVED = ("rarities", "weapon_types", "action_types", "cards", "packs")
+
+
+class CardsSettings(CardsRules):
+    """``[settings]`` of ``config/features/cards.toml``."""
+
+    collections: tuple[str, ...] = ()
+    """Ids of the enabled collections (folders in ``data/cards/collections/``). If two define
+    the same rarity, the first one's name and color count."""
+    default_character: str | None = None
+    """Id of the character card every player can play, owned or not (``western/hero``). New
+    players start with it. Omitted: the first character of the enabled collections."""
+    starter_cards: dict[str, int] = Field(default_factory=dict)
+    """Card ids new players receive once (card id -> number of copies). Character cards
+    included."""
+    new_collection: NewCollection = NewCollection()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _content_is_in_collections(cls, data: object) -> object:
+        if isinstance(data, dict) and (moved := [key for key in _MOVED if key in data]):
+            raise ValueError(
+                f"{', '.join(moved)}: cards and packs belong into a collection now, see "
+                "'Moving an old card list' in features/cards/README.md"
             )
+        return cast(object, data)
+
+
+class CardsGame(CardsRules, Catalog):
+    """What the running game works with: the rules and the catalog of all enabled
+    collections. Made by :func:`~tg_feature_cards.library.assemble`."""
+
+
+def validate(feature: LoadedFeature[CardsSettings]) -> None:
+    """The enabled collections are valid, and settings and triggers refer to what they have."""
+    for warning in _assemble(feature).warnings:
+        logger.warning("%s", warning)
+
+
+def _assemble(feature: LoadedFeature[CardsSettings]) -> Assembled:
+    enabled = load_enabled(CollectionLibrary(feature.files_dir), feature.settings.collections)
+    return assemble(feature.settings, feature.triggers("open_pack"), enabled)
 
 
 def reveal_data(
-    settings: CardsSettings, viewer: str, pack: Pack, cards: Sequence[Card]
+    settings: CardsGame, viewer: str, pack: Pack, cards: Sequence[Card]
 ) -> dict[str, JsonValue]:
     """The ``pack_opened`` cue's data. Its pages are shown one after another."""
     shown: list[JsonValue] = [
@@ -183,10 +229,65 @@ def reveal_data(
     }
 
 
+def _collections(
+    ctx: FeatureContext[CardsSettings],
+    library: CollectionLibrary,
+    assembled: Assembled,
+    storage: FeatureStorage,
+) -> APIRouter:
+    return collections_router(
+        library,
+        ctx.settings,
+        ctx.feature.triggers("open_pack"),
+        assembled.collections,
+        storage,
+        ctx,
+        set_up=assembled.game is not None,
+    )
+
+
+def _set_up_without_cards(
+    ctx: FeatureContext[CardsSettings], library: CollectionLibrary, assembled: Assembled
+) -> None:
+    """Nobody can play yet: only the Card catalog page works, everything else says so."""
+    texts = ctx.settings.texts
+    router = APIRouter()
+
+    @router.get("/player")
+    async def player(_: CurrentViewer) -> None:  # pyright: ignore[reportUnusedFunction]
+        raise HTTPException(503, texts.not_set_up)
+
+    ctx.web(title=ctx.settings.page_title, router=router, pages="pages")
+    ctx.admin(
+        title=ctx.settings.admin_title,
+        router=_collections(ctx, library, assembled, ctx.open_storage(store.MIGRATIONS)),
+        tools={ctx.settings.catalog_title: "catalog.js"},
+    )
+
+    async def refuse(event: ActionTriggered) -> None:
+        if event.redemption_id is not None:
+            await ctx.publish(
+                CompleteRedemption(redemption_id=event.redemption_id, outcome="canceled")
+            )
+        if event.chat_message_id is not None:
+            await ctx.publish(
+                SendChatMessage(text=texts.not_set_up, reply_to_message_id=event.chat_message_id)
+            )
+
+    for name in ctx.feature.config.actions:
+        ctx.action(name, refuse)
+
+
 def setup(ctx: FeatureContext[CardsSettings]) -> None:
-    settings = ctx.settings
-    _pack_triggers_are_valid(ctx)
-    storage = ctx.open_storage(store.MIGRATIONS)
+    library = CollectionLibrary(ctx.feature.files_dir)
+    assembled = _assemble(ctx.feature)
+    if assembled.game is None:
+        _set_up_without_cards(ctx, library, assembled)
+        return
+    settings = assembled.game
+    storage = ctx.open_storage(
+        store.MIGRATIONS, prepare=partial(store.adopt_ids, card_ids=list(settings.card_by_id))
+    )
     ctx.web(title=settings.page_title, router=player_router(settings, storage), pages="pages")
     rng = random.Random()
 
@@ -223,16 +324,13 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         )
         await enqueue_duel(cue=cue, duration_ms=duration_ms)
 
+    router = admin_router(
+        settings, storage, rng, preview_pack=preview_pack, preview_duel=preview_duel
+    )
+    router.include_router(_collections(ctx, library, assembled, storage))
     ctx.admin(
         title=settings.admin_title,
-        router=admin_router(
-            settings,
-            storage,
-            rng,
-            ctx,
-            preview_pack=preview_pack,
-            preview_duel=preview_duel,
-        ),
+        router=router,
         panel="admin.js",
         find_players=find_players,
         tools={
@@ -250,10 +348,10 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
 
     async def open_pack(event: ActionTriggered) -> None:
         pack = settings.pack_by_id.get(event.args.get("pack", ""))
-        if pack is None:  # only possible from the dev console: config is checked in setup
-            raise ValueError(
-                f"no pack {event.args.get('pack')!r}; known: {list(settings.pack_by_id)}"
-            )
+        if pack is None:  # the trigger's collection is missing or disabled
+            logger.warning("Refused to open pack %r: it doesn't exist", event.args.get("pack"))
+            await complete(event, "canceled")
+            return
         cards = roll_pack(pack, settings.cards, rng)
         # If storing fails, the handler raises and the game host refunds the redemption.
         equipped = await storage.run(

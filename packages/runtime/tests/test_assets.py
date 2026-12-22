@@ -56,3 +56,23 @@ def test_unknown_feature_resolves_to_none(feature_assets: Path, tmp_path: Path):
     resolver = AssetResolver({"demo": feature_assets}, override)
 
     assert resolver.resolve("other", "x.svg") is None, "only installed features are served"
+
+
+def test_folders_of_a_features_own_files_are_served_by_name(feature_assets: Path, tmp_path: Path):
+    pictures = tmp_path / "data" / "demo" / "pictures"
+    pictures.mkdir(parents=True)
+    (pictures / "a.png").write_text("mine", encoding="utf-8")
+    (pictures.parent / "private.txt").write_text("private", encoding="utf-8")
+    override = tmp_path / "assets"
+    resolver = AssetResolver({"demo": feature_assets}, override, {"demo": {"pictures": pictures}})
+
+    assert resolver.resolve("demo", "pictures/a.png") == pictures.resolve() / "a.png"
+    for refused in ("pictures/../private.txt", "private.txt", "pictures", "pictures/"):
+        assert resolver.resolve("demo", refused) is None
+    assert resolver.resolve("other", "pictures/a.png") is None
+
+    (override / "demo" / "pictures").mkdir(parents=True)
+    (override / "demo" / "pictures" / "a.png").write_text("custom", encoding="utf-8")
+    found = resolver.resolve("demo", "pictures/a.png")
+    assert found is not None
+    assert found.read_text(encoding="utf-8") == "custom"

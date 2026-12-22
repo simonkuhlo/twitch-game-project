@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tg_contracts import ActionTriggered, Message, PlayCue, SendChatMessage, Viewer
-from tg_feature_cards import CardsSettings, feature, store
+from tg_feature_cards import CardsGame, CardsSettings, feature, store
 from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
 from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatRules, simulate
@@ -244,8 +244,8 @@ def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=4, max_seconds=20).ms_per_second(40) == 250
 
 
-def test_replay_shows_traits_and_draws(tmp_path: Path):
-    settings = feature.load(ConfigStore(tmp_path, environ={})).settings
+def test_replay_shows_traits_and_draws(demo_game: CardsGame):
+    settings = demo_game
     smoke = settings.card_by_id["smoke_bomb"]
     assert isinstance(smoke, TraitCard)
     a = Combatant(name="Alice", character=character(), traits=(smoke,))
@@ -319,11 +319,13 @@ outro_ms = 0
 
 
 class Arena:
-    def __init__(self, tmp_path: Path, config: str = FAST) -> None:
+    def __init__(self, tmp_path: Path, environ: dict[str, str], config: str = FAST) -> None:
         folder = tmp_path / "config" / "features"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "cards.toml").write_text(config, encoding="utf-8")
-        loaded = feature.load(ConfigStore(tmp_path / "config", environ={}))
+        loaded = feature.load(
+            ConfigStore(tmp_path / "config", environ=environ), data_dir=tmp_path / "data"
+        )
         self.bus = InMemoryBus()
         self.ctx = FeatureContext[CardsSettings](loaded, self.bus, data_dir=tmp_path / "data")
         self.db_path = tmp_path / "data" / "cards.sqlite3"
@@ -351,7 +353,7 @@ class Arena:
 
     async def armed(self, *viewers: Viewer) -> None:
         for viewer in viewers:
-            await self.trigger("open_pack", viewer, pack="armory")
+            await self.trigger("open_pack", viewer, pack="demo/armory")
         self.seen.clear()
 
     def chat(self) -> list[str]:
@@ -373,8 +375,8 @@ class Arena:
 
 
 @pytest.fixture
-async def arena(tmp_path: Path) -> AsyncGenerator[Arena]:
-    arena = Arena(tmp_path)
+async def arena(tmp_path: Path, data_dir: Path, environ: dict[str, str]) -> AsyncGenerator[Arena]:
+    arena = Arena(tmp_path, environ)
     yield arena
     await arena.ctx.close()
 
@@ -461,9 +463,12 @@ async def test_decline(arena: Arena):
     ]
 
 
-async def test_replays_queue_up_and_a_full_arena_refuses(tmp_path: Path):
-    slow = FAST.replace("speed = 1000", "speed = 0.001").replace("cooldown = 30", "cooldown = 0")
-    arena = Arena(tmp_path, slow.replace("[settings.duels]", "[settings.duels]\nmax_waiting = 1"))
+async def test_replays_queue_up_and_a_full_arena_refuses(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    slow = FAST.replace("speed = 1000", "speed = 0.001")
+    slow = slow.replace("cooldown = 30", "cooldown = 0\nmax_waiting = 1")
+    arena = Arena(tmp_path, environ, slow)
     try:
         await arena.armed(ALICE, BOB, CAROL)
         await arena.trigger("duel", ALICE)

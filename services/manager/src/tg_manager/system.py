@@ -51,7 +51,8 @@ class StorageSection(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     data_dir: Path = Path("data")
-    """Feature databases go here (``<data_dir>/<feature>.sqlite3``). Relative to the cwd."""
+    """Feature databases go here (``<data_dir>/<feature>.sqlite3``), and features' own
+    files (``<data_dir>/<feature>/``). Relative to the cwd."""
 
 
 class AppSettings(BaseModel):
@@ -123,6 +124,7 @@ def build_system(
         store,
         app.features.enabled,
         discover_features() if available is None else available,
+        data_dir=app.storage.data_dir,
     )
 
     actions = [key for feature in features for key in feature.enabled_actions]

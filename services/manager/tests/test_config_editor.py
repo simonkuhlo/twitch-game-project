@@ -6,6 +6,7 @@ import pytest
 import tomlkit
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr
 
+from tg_contracts import ChannelPointTrigger
 from tg_manager.config_editor import (
     ConfigEditor,
     ConfigSection,
@@ -325,9 +326,8 @@ def test_feature_settings_can_be_saved(tmp_path: Path):
     assert written.unwrap() == {"settings": {"texts": {"player_page": "Manage cards: {url}"}}}
 
 
-def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
-    """Regression: a weapon card's ``kind = "weapon"`` is its default, but the tag must be
-    written, or the card list can't be read back."""
+def test_a_save_the_game_could_not_start_with_is_refused(tmp_path: Path):
+    """A feature's own ``validate`` is part of the system check."""
     config = tmp_path / "config"
     config.mkdir()
     (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
@@ -336,20 +336,39 @@ def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    i = next(i for i, card in enumerate(value["settings"]["cards"]) if card["kind"] == "weapon")
-    value["settings"]["cards"][i]["damage"] = 99
+    value["actions"]["open_pack"]["triggers"] = [
+        {"kind": "chat_command", "command": "open", "args": {"pack": "nope"}}
+    ]
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
 
-    ed.save(section, value, version=view.version, check=check)
+    with pytest.raises(SaveRejectedError, match=r"triggers\.0\.args\.pack"):
+        ed.save(section, value, version=view.version, check=check)
+    assert not (config / "features" / "cards.toml").exists()
 
+
+def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
+    """Regression: a trigger's ``kind = "channel_points"`` is its default, but the tag must be
+    written, or the list can't be read back. Other defaults and unset values are left out."""
+    config = tmp_path / "config"
+    config.mkdir()
+    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
+    ed = editor(config)
+    view = ed.view(section)
+    value = values(view)
+    trigger = {"kind": "channel_points", "title": "Cards", "cost": 5}
+    value["actions"]["show_collection"]["triggers"] = [
+        ChannelPointTrigger.model_validate(trigger).model_dump(mode="json")
+    ]
+
+    changed = ed.save(section, value, version=view.version, check=no_check)
+
+    assert changed == [("actions", "show_collection", "triggers")]
     written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
-    cards = written.unwrap()["settings"]["cards"]
-    assert cards[i]["kind"] == "weapon"
-    assert cards[i]["damage"] == 99
-    assert "weight" not in cards[i], "other defaults are still left out"
-    assert values(ed.view(section))["settings"]["cards"][i]["damage"] == 99
+    assert written.unwrap()["actions"]["show_collection"]["triggers"] == [trigger]
+    [saved] = values(ed.view(section))["actions"]["show_collection"]["triggers"]
+    assert saved["cost"] == 5
 
 
 def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
@@ -364,19 +383,3 @@ def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     with pytest.raises(SaveRejectedError) as rejected:
         ed.save(section, value, version=view.version, check=no_check)
     assert rejected.value.errors[0][0][:2] == ("settings", "texts")
-
-
-def test_feature_card_list_can_be_saved(tmp_path: Path):
-    """Lists of tables with unset optional values (``image``) and tagged unions survive the trip."""
-    config = tmp_path / "config"
-    config.mkdir()
-    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
-    ed = editor(config)
-    view = ed.view(section)
-    value = values(view)
-    value["settings"]["cards"][0]["name"] = "Renamed"
-
-    assert ed.save(section, value, version=view.version, check=no_check) == [("settings", "cards")]
-    assert values(ed.view(section))["settings"]["cards"][0]["name"] == "Renamed"
-    text = (config / "features" / "cards.toml").read_text(encoding="utf-8")
-    assert "weight = 1\n" not in text, "defaults inside list items are left out"

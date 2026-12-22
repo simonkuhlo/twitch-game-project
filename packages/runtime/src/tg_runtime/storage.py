@@ -31,8 +31,17 @@ logger = logging.getLogger(__name__)
 
 
 class FeatureStorage:
-    def __init__(self, path: Path, migrations: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        path: Path,
+        migrations: Sequence[str] = (),
+        *,
+        prepare: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> None:
+        """``prepare`` runs in its own transaction each time the database is opened, after the
+        migrations: for changes to the data that plain SQL scripts can't express."""
         self.path = path
+        self._prepare = prepare
         self._migrations = tuple(migrations)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"db:{path.stem}")
         self._connection: sqlite3.Connection | None = None
@@ -59,6 +68,13 @@ class FeatureStorage:
         connection = sqlite3.connect(self.path)
         connection.execute("PRAGMA foreign_keys = ON")
         self._migrate(connection)
+        if self._prepare is not None:
+            try:
+                with connection:
+                    self._prepare(connection)
+            except BaseException:
+                connection.close()
+                raise
         self._connection = connection
         return connection
 

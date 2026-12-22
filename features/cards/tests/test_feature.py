@@ -18,17 +18,13 @@ from tg_contracts import (
     SendChatMessage,
     Viewer,
 )
-from tg_feature_cards import CardsSettings, feature
+from tg_feature_cards import CardsGame, CardsSettings, feature
 from tg_feature_cards.chat import ChatTexts, format_player_page
 from tg_feature_cards.domain import CardKind, Character, WeaponCard, roll_pack
 from tg_feature_cards.feature import RevealSettings, reveal_data
-from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, discover_features
+from tg_runtime import ConfigStore, FeatureContext, InMemoryBus, discover_features
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
-
-
-def defaults(tmp_path: Path) -> CardsSettings:
-    return feature.load(ConfigStore(tmp_path, environ={})).settings
 
 
 # --- Feature package -----------------------------------------------------------------
@@ -61,18 +57,18 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
     for template in (loaded.assets_dir / "cues").rglob("*.html"):  # fixed {{> includes }}
         for include in re.findall(r"\{\{>\s*([^\s{}]+)\s*\}\}", template.read_text("utf-8")):
             assert (loaded.assets_dir / include).is_file(), f"{template.name}: {include}"
-    for card in settings.cards:
-        assert (loaded.assets_dir / settings.image_of(card)).is_file()
+    for kind in get_args(CardKind):
+        assert (loaded.assets_dir / settings.images.of(kind)).is_file()
     assert (loaded.assets_dir / settings.images.pack).is_file()
-    packs = {trigger.args["pack"] for trigger in loaded.config.actions["open_pack"].triggers}
-    assert packs == set(settings.pack_by_id)
+    assert settings.collections == ()
+    assert loaded.config.actions["open_pack"].triggers == ()
     trigger = loaded.config.actions["show_collection"].triggers[0]
     assert trigger.kind == "chat_command"
     assert trigger.command == "inventory"
 
 
-def test_every_shipped_pack_can_be_rolled(tmp_path: Path):
-    settings = defaults(tmp_path)
+def test_every_pack_of_a_valid_collection_can_be_rolled(demo_game: CardsGame):
+    settings = demo_game
     rng = random.Random(3)
     for pack in settings.packs:
         for _ in range(200):
@@ -88,12 +84,18 @@ def test_broken_placeholder_in_a_chat_text_is_rejected():
 
 
 def context(
-    tmp_path: Path, config: str = "", *, page_url: str | None = "http://localhost:8092/f/cards/"
+    tmp_path: Path,
+    environ: dict[str, str],
+    config: str = "",
+    *,
+    page_url: str | None = "http://localhost:8092/f/cards/",
 ) -> Context:
     folder = tmp_path / "config" / "features"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "cards.toml").write_text(config, encoding="utf-8")
-    loaded = feature.load(ConfigStore(tmp_path / "config", environ={}))
+    loaded = feature.load(
+        ConfigStore(tmp_path / "config", environ=environ), data_dir=tmp_path / "data"
+    )
     return Context(loaded, InMemoryBus(), data_dir=tmp_path / "data", page_url=page_url)
 
 
@@ -112,26 +114,12 @@ class Context(FeatureContext[CardsSettings]):
         self.bus = bus
 
 
-@pytest.mark.parametrize(
-    "args",
-    ["{}", '{ pack = "nope" }'],
-)
-def test_open_pack_triggers_must_name_a_known_pack(tmp_path: Path, args: str):
-    ctx = context(
-        tmp_path,
-        "[actions.open_pack]\n"
-        f'triggers = [{{ kind = "chat_command", command = "open", args = {args} }}]\n',
-    )
-    with pytest.raises(ConfigError, match=r"args\.pack"):
-        feature.setup(ctx)
-
-
 # --- Reveal --------------------------------------------------------------------------
 
 
-def test_reveal_card_variant_is_configurable(tmp_path: Path):
-    settings = CardsSettings.model_validate(
-        defaults(tmp_path).model_dump() | {"reveal": {"card_variant": "detailed"}}
+def test_reveal_card_variant_is_configurable(demo_game: CardsGame):
+    settings = CardsGame.model_validate(
+        demo_game.model_dump() | {"reveal": {"card_variant": "detailed"}}
     )
     data = reveal_data(settings, "Alice", settings.packs[0], settings.cards[:1])
     assert data["variant"] == "detailed"
@@ -139,8 +127,8 @@ def test_reveal_card_variant_is_configurable(tmp_path: Path):
         RevealSettings.model_validate({"card_variant": "huge"})
 
 
-def test_reveal_includes_passives(tmp_path: Path):
-    settings = defaults(tmp_path)
+def test_reveal_includes_passives(demo_game: CardsGame):
+    settings = demo_game
     cards = [settings.card_by_id[i] for i in ("heirloom_rifle", "survivor", "thick_skull")]
     pages: Any = reveal_data(settings, "Alice", settings.packs[0], cards)["pages"]
     rifle, survivor, trait = pages[0]["cards"]
@@ -150,9 +138,9 @@ def test_reveal_includes_passives(tmp_path: Path):
     assert trait["passive"] is None
 
 
-def test_reveal_splits_cards_into_pages(tmp_path: Path):
-    settings = CardsSettings.model_validate(
-        defaults(tmp_path).model_dump() | {"reveal": {"cards_per_page": 2, "page_ms": 1000}}
+def test_reveal_splits_cards_into_pages(demo_game: CardsGame):
+    settings = CardsGame.model_validate(
+        demo_game.model_dump() | {"reveal": {"cards_per_page": 2, "page_ms": 1000}}
     )
     weapons = [card for card in settings.cards if card.kind == "weapon"]
     cards = [*weapons[:4], settings.character_by_id["sharpshooter"]]
@@ -221,11 +209,12 @@ class Harness:
     def __init__(
         self,
         tmp_path: Path,
+        environ: dict[str, str],
         config: str = "",
         *,
         page_url: str | None = "http://localhost:8092/f/cards/",
     ) -> None:
-        self.ctx = context(tmp_path, config, page_url=page_url)
+        self.ctx = context(tmp_path, environ, config, page_url=page_url)
         self.bus = self.ctx.bus
         self.db_path = tmp_path / "data" / "cards.sqlite3"
         self.seen: list[Message] = []
@@ -250,15 +239,17 @@ class Harness:
 
 
 @pytest.fixture
-async def harness(tmp_path: Path) -> AsyncGenerator[Harness]:
-    harness = Harness(tmp_path)
+async def harness(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+) -> AsyncGenerator[Harness]:
+    harness = Harness(tmp_path, environ)
     yield harness
     await harness.ctx.close()
 
 
 async def test_open_pack_stores_cards_plays_cue_and_fulfills(harness: Harness):
     await harness.trigger(
-        "open_pack", source="channel_points", redemption_id="r-1", args={"pack": "armory"}
+        "open_pack", source="channel_points", redemption_id="r-1", args={"pack": "demo/armory"}
     )
 
     [cue] = harness.of(PlayCue)
@@ -276,7 +267,7 @@ async def test_open_pack_stores_cards_plays_cue_and_fulfills(harness: Harness):
 
 
 async def test_pulled_cards_are_auto_equipped(harness: Harness):
-    await harness.trigger("open_pack", source="dev", args={"pack": "armory"})
+    await harness.trigger("open_pack", source="dev", args={"pack": "demo/armory"})
 
     owned = harness.rows("SELECT card_id, count FROM inventory")
     equipped = harness.rows("SELECT character, slot, card_id FROM loadouts ORDER BY position")
@@ -284,25 +275,30 @@ async def test_pulled_cards_are_auto_equipped(harness: Harness):
     assert sorted(card for _, _, card in equipped) == sorted(
         card for card, n in owned for _ in range(n)
     )
-    assert {(character, slot) for character, slot, _ in equipped} == {("gunslinger", "weapons")}
+    assert {(character, slot) for character, slot, _ in equipped} == {
+        ("demo/gunslinger", "weapons")
+    }
 
 
-async def test_auto_equip_can_be_switched_off(tmp_path: Path):
-    harness = Harness(tmp_path, "[settings]\nauto_equip = false\n")
-    await harness.trigger("open_pack", source="dev", args={"pack": "armory"})
+async def test_auto_equip_can_be_switched_off(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    harness = Harness(tmp_path, environ, "[settings]\nauto_equip = false\n")
+    await harness.trigger("open_pack", source="dev", args={"pack": "demo/armory"})
     await harness.ctx.close()
 
     assert harness.rows("SELECT * FROM inventory")
     assert harness.rows("SELECT * FROM loadouts") == []
 
 
-async def test_unknown_pack_raises_so_the_host_refunds(harness: Harness):
-    with pytest.raises(ValueError, match="no pack 'nope'"):
-        await harness.trigger(
-            "open_pack", source="channel_points", redemption_id="r-1", args={"pack": "nope"}
-        )
+async def test_a_pack_that_is_not_there_is_refunded(harness: Harness):
+    await harness.trigger(
+        "open_pack", source="channel_points", redemption_id="r-1", args={"pack": "gone/starter"}
+    )
     assert harness.of(PlayCue) == []
-    assert harness.of(CompleteRedemption) == []
+    assert [(c.redemption_id, c.outcome) for c in harness.of(CompleteRedemption)] == [
+        ("r-1", "canceled")
+    ]
 
 
 async def test_storage_failure_raises_before_anything_is_shown(harness: Harness):
@@ -310,7 +306,7 @@ async def test_storage_failure_raises_before_anything_is_shown(harness: Harness)
     harness.db_path.mkdir()  # a folder where the database file should be: opening fails
 
     with pytest.raises(sqlite3.Error):
-        await harness.trigger("open_pack", source="dev", args={"pack": "starter"})
+        await harness.trigger("open_pack", source="dev", args={"pack": "demo/starter"})
 
     assert harness.of(PlayCue) == []
 
@@ -323,9 +319,12 @@ async def test_inventory_command_posts_player_page_link(harness: Harness):
     assert message.reply_to_message_id == "m-1"
 
 
-async def test_inventory_command_uses_configured_url_and_text(tmp_path: Path):
+async def test_inventory_command_uses_configured_url_and_text(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
     harness = Harness(
         tmp_path,
+        environ,
         '[settings]\nplayer_page_url = "https://example.test/cards"\n'
         '[settings.texts]\nplayer_page = "{viewer}: {url}"\n',
     )
@@ -335,8 +334,10 @@ async def test_inventory_command_uses_configured_url_and_text(tmp_path: Path):
     assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: https://example.test/cards"]
 
 
-async def test_inventory_command_uses_page_url_from_context(tmp_path: Path):
-    harness = Harness(tmp_path, page_url="http://localhost:9999/f/cards/")
+async def test_inventory_command_uses_page_url_from_context(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    harness = Harness(tmp_path, environ, page_url="http://localhost:9999/f/cards/")
     await harness.trigger("show_collection", source="chat_command")
     await harness.ctx.close()
 
@@ -344,8 +345,10 @@ async def test_inventory_command_uses_page_url_from_context(tmp_path: Path):
     assert message.text == "Alice, manage your cards here: http://localhost:9999/f/cards/"
 
 
-async def test_inventory_command_sends_configured_message_when_url_unavailable(tmp_path: Path):
-    harness = Harness(tmp_path, page_url=None)
+async def test_inventory_command_sends_configured_message_when_url_unavailable(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    harness = Harness(tmp_path, environ, page_url=None)
     await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
     await harness.ctx.close()
 
@@ -354,9 +357,12 @@ async def test_inventory_command_sends_configured_message_when_url_unavailable(t
     assert message.reply_to_message_id == "m-1"
 
 
-async def test_inventory_command_unavailable_message_is_configurable(tmp_path: Path):
+async def test_inventory_command_unavailable_message_is_configurable(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
     harness = Harness(
         tmp_path,
+        environ,
         '[settings.texts]\nplayer_page_unavailable = "{viewer}: no page"\n',
         page_url=None,
     )
@@ -366,13 +372,15 @@ async def test_inventory_command_unavailable_message_is_configurable(tmp_path: P
     assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: no page"]
 
 
-async def test_collection_and_loadout_survive_a_restart(tmp_path: Path):
-    first = Harness(tmp_path)
+async def test_collection_and_loadout_survive_a_restart(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    first = Harness(tmp_path, environ)
     for _ in range(3):
-        await first.trigger("open_pack", source="dev", args={"pack": "armory"})
+        await first.trigger("open_pack", source="dev", args={"pack": "demo/armory"})
     await first.ctx.close()
 
-    second = Harness(tmp_path)  # a restart: new context, same database file
+    second = Harness(tmp_path, environ)  # a restart: new context, same database file
     await second.trigger("show_collection", source="chat_command", chat_message_id="m-1")
     await second.trigger("show_loadout", source="chat_command", chat_message_id="m-2")
     await second.ctx.close()
@@ -395,12 +403,14 @@ def test_player_page_text_is_formatted():
     assert text == "Alice -> https://example.test"
 
 
-async def test_new_player_gets_starter_cards_once(tmp_path: Path):
+async def test_new_player_gets_starter_cards_once(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
     config = """
 [settings]
-starter_cards = { pocket_pistol = 2, quick_hand = 1 }
+starter_cards = { "demo/pocket_pistol" = 2, "demo/quick_hand" = 1 }
 """
-    first = Harness(tmp_path, config)
+    first = Harness(tmp_path, environ, config)
     await first.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await first.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await first.ctx.close()
@@ -409,56 +419,64 @@ starter_cards = { pocket_pistol = 2, quick_hand = 1 }
     assert "Pocket Pistol" in loadout.text
     assert "Quick Hand" in loadout.text
     assert first.rows("SELECT card_id, count FROM inventory ORDER BY card_id") == [
-        ("pocket_pistol", 2),
-        ("quick_hand", 1),
+        ("demo/pocket_pistol", 2),
+        ("demo/quick_hand", 1),
     ]
 
     # Existing player is not granted again (and not duplicated on next sighting).
-    second = Harness(tmp_path, config)
+    second = Harness(tmp_path, environ, config)
     await second.trigger("show_loadout", source="chat_command", chat_message_id="m3")
     await second.ctx.close()
     [loadout2] = second.of(SendChatMessage)
     assert loadout2.text == loadout.text
     assert second.rows("SELECT card_id, count FROM inventory ORDER BY card_id") == [
-        ("pocket_pistol", 2),
-        ("quick_hand", 1),
+        ("demo/pocket_pistol", 2),
+        ("demo/quick_hand", 1),
     ]
 
 
-async def test_existing_player_does_not_get_newly_configured_starters(tmp_path: Path):
-    before = Harness(tmp_path)
+async def test_existing_player_does_not_get_newly_configured_starters(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    before = Harness(tmp_path, environ)
     await before.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await before.ctx.close()
     assert before.rows("SELECT * FROM inventory") == []
 
-    after = Harness(tmp_path, "[settings]\nstarter_cards = { pocket_pistol = 1 }\n")
+    after = Harness(tmp_path, environ, '[settings]\nstarter_cards = { "demo/pocket_pistol" = 1 }\n')
     await after.trigger("show_collection", source="chat_command", chat_message_id="m2")
     await after.ctx.close()
     assert after.rows("SELECT * FROM inventory") == []
 
 
-async def test_starter_cards_respect_auto_equip(tmp_path: Path):
+async def test_starter_cards_respect_auto_equip(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
     config = """
 [settings]
 auto_equip = false
-starter_cards = { pocket_pistol = 1 }
+starter_cards = { "demo/pocket_pistol" = 1 }
 """
-    harness = Harness(tmp_path, config)
+    harness = Harness(tmp_path, environ, config)
     await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
     _link, loadout = harness.of(SendChatMessage)
-    assert harness.rows("SELECT card_id, count FROM inventory") == [("pocket_pistol", 1)]
+    assert harness.rows("SELECT card_id, count FROM inventory") == [("demo/pocket_pistol", 1)]
     assert "Weapons: -" in loadout.text
 
 
-async def test_a_starter_character_is_owned_but_not_equipped(tmp_path: Path):
-    harness = Harness(tmp_path, "[settings]\nstarter_cards = { sharpshooter = 1 }\n")
+async def test_a_starter_character_is_owned_but_not_equipped(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    harness = Harness(
+        tmp_path, environ, '[settings]\nstarter_cards = { "demo/sharpshooter" = 1 }\n'
+    )
     await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
     _link, loadout = harness.of(SendChatMessage)
-    assert harness.rows("SELECT card_id, count FROM inventory") == [("sharpshooter", 1)]
+    assert harness.rows("SELECT card_id, count FROM inventory") == [("demo/sharpshooter", 1)]
     # Owning it makes it playable; the player still plays the default until they switch.
     assert loadout.text.startswith("Alice plays Gunslinger:")
     assert "Sharpshooter" not in loadout.text

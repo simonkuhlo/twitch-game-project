@@ -547,6 +547,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
+    { name = "tomlkit" },
 ]
 
 [package.metadata]
@@ -554,6 +555,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
+    { name = "tomlkit", specifier = ">=0.13" },
 ]
 
 [[package]]
