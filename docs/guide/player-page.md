@@ -40,7 +40,7 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Give a pack**: opens a pack for the player, silently (no overlay, no chat), and shows what was pulled.
 - **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them. Character cards are listed too: giving one lets the player play that character.
 - **Loadouts** of every character; *×* removes an equipped card.
-- **Duels**, the latest 50: *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
+- **Duels**, the latest 50 (`duels.admin_history`): *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
 - **Take all cards**: removes every card and loadout and resets the character. Duels stay.
 
 Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).

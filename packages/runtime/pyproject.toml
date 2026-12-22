@@ -2,7 +2,7 @@
 name = "tg-runtime"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "fastapi>=0.120", "uvicorn>=0.38", "websockets>=15"]
+dependencies = ["tg-contracts", "fastapi>=0.120", "starlette>=0.40", "uvicorn>=0.38", "websockets>=15"]
 
 [tool.uv.sources]
 tg-contracts = { workspace = true }

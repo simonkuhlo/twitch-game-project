@@ -28,7 +28,7 @@ Expected output:
 ```
 Configuration OK
 Features: cards
-Actions:  cards.open_pack, cards.show_collection, cards.show_loadout
+Actions:  cards.open_pack, cards.show_collection, cards.show_loadout, cards.duel, cards.accept_duel, cards.decline_duel, cards.duel_stats, cards.duel_leaderboard
 Scenarios: lobby
 Services: game, overlay, obs
 Player page: http://localhost:8092/
@@ -54,8 +54,8 @@ uv run tgame dev
 
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
-3. Type `open_pack Alice pack=armory` and press Enter.
-4. An "Alice opened the Armory Pack!" cue appears at the bottom of the page for 6 seconds, revealing two or three random weapon cards, framed in their rarity's color.
+3. Type `open_pack Alice pack=pack_weapons` and press Enter.
+4. An "Alice opened the Weapons Pack!" cue appears at the bottom of the page for 6 seconds, revealing two or three random weapon cards, framed in their rarity's color.
 5. Type `show_collection Alice`. The console prints the reply that would go to chat: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows that the cards were equipped on Alice's character. Everything is kept in `data/cards.sqlite3` and survives restarts.
 
 Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.

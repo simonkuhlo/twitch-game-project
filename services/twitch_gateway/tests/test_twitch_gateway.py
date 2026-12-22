@@ -538,6 +538,29 @@ async def test_chat_commands_become_actions(tmp_path: Path):
         assert event.args == {"sort": "rarity"}
 
 
+async def test_a_chat_command_of_two_actions_goes_to_the_first(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    second = ActionTriggerBinding(
+        action="looter.other", trigger=ChatCommandTrigger(command="inventory")
+    )
+    async with running_gateway(tmp_path, api) as (bus, eventsub, triggered):
+        await bus.publish(
+            ScenarioChanged(
+                scenario="lobby",
+                actions=(*LOBBY.actions, "looter.other"),
+                bindings=(*LOBBY.bindings, second),
+            )
+        )
+        await eventsub.notify(CHAT_MESSAGE, chat_message("!inventory"))
+        await wait_for(lambda: triggered)
+
+        assert [event.action for event in triggered] == ["looter.show_inventory"]
+        assert "looter.other doesn't get it" in caplog.text
+
+
 async def test_sends_chat_messages_as_the_broadcaster(tmp_path: Path):
     api = FakeTwitchApi()
     store_token(tmp_path)

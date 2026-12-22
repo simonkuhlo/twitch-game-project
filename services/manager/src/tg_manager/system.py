@@ -41,14 +41,14 @@ logger = logging.getLogger(__name__)
 
 
 class FeaturesSection(BaseModel):
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     enabled: list[str] = []
     """Installed features to activate, in this order."""
 
 
 class StorageSection(BaseModel):
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     data_dir: Path = Path("data")
     """Feature databases go here (``<data_dir>/<feature>.sqlite3``). Relative to the cwd."""
@@ -57,7 +57,7 @@ class StorageSection(BaseModel):
 class AppSettings(BaseModel):
     """``config/app.toml``."""
 
-    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     features: FeaturesSection = FeaturesSection()
     storage: StorageSection = StorageSection()

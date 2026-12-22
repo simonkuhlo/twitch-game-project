@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76, #82).
+The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76 and later rows about cards, most recently #102 and #103).
 
 | | |
 |---|---|
@@ -33,7 +33,7 @@ The viewer opens a pack:
 4. The [`pack_opened`](#cardspack_opened) cue shows them in the overlay.
 5. A channel point redemption is marked fulfilled. If something fails before the cards are stored (e.g. the database isn't writable), the handler fails and the game host refunds the redemption; no cue is shown.
 
-Default triggers, one channel point reward per pack:
+Default triggers, one channel point reward per pack (the shipped `config/features/cards.toml` replaces them with triggers for its packs `pack_starter`, `pack_weapons` and `pack_traits`):
 
 | Reward | Cost | `args` |
 |--------|------|--------|
@@ -43,7 +43,7 @@ Default triggers, one channel point reward per pack:
 
 Every trigger of this action must have an `args.pack` naming one of the `packs`; otherwise startup fails. To add a pack, add it to `packs` and give it a trigger.
 
-Dev console: `open_pack Alice pack=armory`, or `open_pack Alice` for the first trigger's pack.
+Dev console: `open_pack Alice pack=pack_weapons`, or `open_pack Alice` for the first trigger's pack.
 
 ### `cards.show_collection`
 
@@ -290,7 +290,7 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 |--------|--------|------|
 | `combat_started` | `fighters` (per fighter: `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
 | `trait_fired` | `fighter`, `card`, `trigger` | A rule of a trait or a passive fired (`card`: the trait, or the weapon or character with the passive); its effects follow |
-| `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `until` (or `null`), `stacks` | A `modify` effect |
+| `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `only_slot` (the only weapon slot it counts for, from a weapon's [passive](#passives); `null`: all), `until` (or `null`), `stacks` | A `modify` effect |
 | `modifier_ended` | `fighter`, `card`, `stat`, `reason` (`expired` or `reset`), `count` | A modifier ran out or was reset |
 | `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `blocked` (a trait stopped the hit; `damage` is then 0), `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
 | `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
@@ -310,26 +310,25 @@ uv run tgame-duel <fighter> <fighter> [--seed N] [--runs N] [--config DIR]
 A fighter is `<character>:<card>,<card>,...`. The cards go into the character's slot groups like [auto-equip](#loadouts-and-auto-equip) does; cards that don't fit are an error. With `--runs 1` (the default) it prints the timeline; with more, the win rates. Without `--seed` a random seed is used and printed, so a fight can be repeated.
 
 ```
-> uv run tgame-duel gunslinger:rusty_revolver,pocket_pistol,fanning,smoke_bomb,resilience sharpshooter:hunting_rifle,longbow,scoped_weapon,unnamed --seed 3
-   0.00s  Fight! Gunslinger (side 0, 100 HP): Rusty Revolver, ...; Sharpshooter (side 1, 80 HP): Hunting Rifle, ... Initiative: Sharpshooter, Gunslinger
+> uv run tgame-duel character_gunslinger:weapon_uppercut,weapon_scottfield_precision,trait_fanning,btrait_smoke_bomb,btrait_resilience character_sharpshooter:weapon_mosin_nagant,trait_scoped_weapon --seed 3
+   0.00s  Fight! Gunslinger (side 0, 150 HP): Uppercut, ...; Sharpshooter (side 1, 150 HP): Mosin Nagant, Scoped Weapon. Initiative: Sharpshooter, Gunslinger
+   ...
    0.00s  Gunslinger: Fanning fires (combat_start)
-   0.00s  Gunslinger: action_rate x0.5 for revolver/double
+   0.00s  Gunslinger: action_rate x0.5 for revolver/single
    ...
-   1.00s  Gunslinger -> Sharpshooter with Rusty Revolver (39%): miss, ammo 5
-   1.61s  Sharpshooter -> Gunslinger with Hunting Rifle (51%): hit 30.0, Gunslinger at 70.0, ammo 4
+   0.50s  Gunslinger -> Sharpshooter with Uppercut (21%): miss, ammo 5
+   0.75s  Gunslinger -> Sharpshooter with Scottfield Precision (25%): hit 70.0, Sharpshooter at 80.0, ammo 5
    ...
-   4.83s  Gunslinger: Resilience fires (lethal_damage)
-   4.83s  Gunslinger: health set to 1 by Resilience
-   ...
-   6.44s  Fight over (victory): side 1 wins
+   3.25s  Sharpshooter dies
+   3.25s  Fight over (victory): side 0 wins
 (seed 3)
 
-> uv run tgame-duel gunslinger:golden_revolver,fanning sharpshooter:marksman_rifle --runs 1000 --seed 1
+> uv run tgame-duel character_gunslinger:weapon_uppercut,trait_fanning character_sharpshooter:weapon_mosin_nagant --runs 1000 --seed 1
 1000 duels:
-  Gunslinger: 461 wins (46.1%)
-  Sharpshooter: 539 wins (53.9%)
+  Gunslinger: 429 wins (42.9%)
+  Sharpshooter: 571 wins (57.1%)
   Draws: 0 (0.0%)
-  Average length: 5.4s
+  Average length: 2.5s
 (seeds 1-1000)
 ```
 
@@ -382,7 +381,7 @@ The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip
 
 ## Admin panel
 
-In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest 50 duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest `duels.admin_history` duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
 
 API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
 
@@ -565,6 +564,7 @@ A pack, `[[settings.packs]]`:
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
+| `admin_history` | `50` | Latest duels of a player the [admin panel](#admin-panel) lists (1–1000) |
 | `replay` | see below | Replay speed and timing |
 | `texts` | see below | Chat texts of duels |
 
@@ -715,9 +715,9 @@ auto_equip = false
 page_ms = 4000
 
 [settings.texts]
-collection = "🃏 {viewer}: {cards}"
+player_page = "🃏 {viewer}, your cards: {url}"
 
-# A fourth pack: copy the shipped [[settings.packs]] list here first, since lists
+# A fourth pack: keep the shipped [[settings.packs]] entries of this file, since lists
 # replace the defaults as a whole, then add:
 # [[settings.packs]]
 # id = "gold"
@@ -728,7 +728,7 @@ collection = "🃏 {viewer}: {cards}"
 # Only a cheaper starter pack; the other packs get no reward.
 [actions.open_pack]
 triggers = [
-  { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "starter" } },
+  { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "pack_starter" } },
 ]
 
 [actions.show_collection]

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from tg_contracts import ActionTriggered, SendChatMessage
 from tg_feature_cards import store
+from tg_feature_cards.chat import fit_chat_message
 from tg_feature_cards.domain import Catalog, Loadout, StrictModel
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, combatant, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
@@ -96,6 +97,8 @@ class DuelSettings(StrictModel):
     """Players listed by ``!leaderboard``."""
     page_history: int = Field(default=10, ge=0, le=100)
     """Latest duels a viewer sees on their cards page. 0: only the stats."""
+    admin_history: int = Field(default=50, ge=1, le=1000)
+    """Latest duels of a player the admin panel lists."""
     replay: ReplaySettings = ReplaySettings()
     texts: DuelTexts = DuelTexts()
 
@@ -157,7 +160,9 @@ def setup_duels[S: BaseModel](
 
     async def say(text: str, event: ActionTriggered | None = None) -> None:
         reply_to = event.chat_message_id if event else None
-        await ctx.publish(SendChatMessage(text=text, reply_to_message_id=reply_to))
+        await ctx.publish(
+            SendChatMessage(text=fit_chat_message(text), reply_to_message_id=reply_to)
+        )
 
     def waiting() -> int:
         return queue.qsize() + (1 if playing else 0)

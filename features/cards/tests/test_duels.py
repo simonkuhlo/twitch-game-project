@@ -11,6 +11,7 @@ import pytest
 
 from tg_contracts import ActionTriggered, Message, PlayCue, SendChatMessage, Viewer
 from tg_feature_cards import CardsSettings, feature, store
+from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
 from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
@@ -414,6 +415,13 @@ async def test_open_challenge_and_stats(arena: Arena):
     assert carol.startswith("Carol: ")
     assert "1 wins" in alice + carol
     assert board.startswith("🏆 Top duelists: 1. ")
+
+
+def test_long_chat_texts_are_cut_to_twitchs_limit():
+    assert fit_chat_message("x" * CHAT_MESSAGE_LIMIT) == "x" * CHAT_MESSAGE_LIMIT
+    cut = fit_chat_message("x" * (CHAT_MESSAGE_LIMIT + 1))
+    assert len(cut) == CHAT_MESSAGE_LIMIT
+    assert cut.endswith("x…")
 
 
 async def test_refusals(arena: Arena):
