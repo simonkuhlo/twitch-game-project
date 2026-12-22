@@ -115,6 +115,20 @@ async def test_choosing_a_character_needs_its_card(
     assert response.status_code == 422
 
 
+async def test_cards_show_their_passive(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
+):
+    await give(storage, settings, "heirloom_rifle", "duelist", "pocket_pistol")
+    data = (await client.get("/api/player")).json()
+    passives = {card["id"]: card["passive"] for card in data["cards"]}
+    assert passives["heirloom_rifle"]["name"] == "Zeroed In"
+    assert passives["duelist"]["name"] == "Adrenaline Rush"
+    assert passives["pocket_pistol"] is None
+    choices = {c["id"]: c["passive"] for c in data["characters"]}
+    assert choices["duelist"]["name"] == "Adrenaline Rush"
+    assert choices["gunslinger"] is None
+
+
 async def test_losing_the_character_card_falls_back_to_the_default(
     client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsSettings
 ):

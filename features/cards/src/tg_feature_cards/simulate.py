@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from tg_feature_cards.domain import Card, Catalog
+from tg_feature_cards.domain import Card, Catalog, effect_name
 from tg_feature_cards.domain.balance import build_fighter
 from tg_feature_cards.domain.combat import (
     Attack,
@@ -62,6 +62,10 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
         card = cards.get(card_id)
         return card.name if card else card_id
 
+    def effect(card_id: str) -> str:
+        card = cards.get(card_id)
+        return effect_name(card) if card else card_id
+
     match event:
         case CombatStarted():
             fighters = "; ".join(
@@ -71,7 +75,7 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
             )
             text = f"Fight! {fighters}. Initiative: {', '.join(event.initiative)}"
         case TraitFired():
-            text = f"{event.fighter}: {name(event.card)} fires ({event.trigger})"
+            text = f"{event.fighter}: {effect(event.card)} fires ({event.trigger})"
         case ModifierAdded():
             change = " ".join(
                 part
@@ -85,9 +89,11 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
             stacks = f" ({event.stacks} stacks)" if event.stacks > 1 else ""
             only = "/".join((*event.weapon_types, *event.action_types))
             only = f" for {only}" if only else ""
+            if event.only_slot is not None:
+                only += f" (weapon {event.only_slot + 1} only)"
             text = f"{event.fighter}: {event.stat} {change}{only}{until}{stacks}"
         case ModifierEnded():
-            text = f"{event.fighter}: {name(event.card)} {event.stat} ended ({event.reason})"
+            text = f"{event.fighter}: {effect(event.card)} {event.stat} ended ({event.reason})"
         case Attack():
             if not event.hit:
                 outcome = "miss"
@@ -108,7 +114,7 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
         case Reloaded():
             text = f"{event.fighter}: {name(event.weapon)} reloaded"
         case HealthSet():
-            text = f"{event.fighter}: health set to {event.health:g} by {name(event.card)}"
+            text = f"{event.fighter}: health set to {event.health:g} by {effect(event.card)}"
         case CardBurned():
             text = f"{event.fighter}: {name(event.card)} is used up"
         case Died():

@@ -79,6 +79,49 @@ slots = [
   { id = "universal", name = "Universal", amount = 1 },
 ]
 
+# Example characters with a `passive`: rules like a trait's that come with the card.
+# `max_fires` limits a rule per fight.
+
+[[settings.cards]]
+id = "survivor"
+name = "Survivor"
+kind = "character"
+rarity = "epic"
+stats = { max_health = 90, accuracy = 80, crit_chance = 10, action_rate = 1.1 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
+  { id = "traits", name = "Traits", amount = 2, kinds = ["trait"] },
+  { id = "burn_traits", name = "Burn traits", amount = 2, kinds = ["burn_trait"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+
+[settings.cards.passive]
+name = "Not Today"
+description = "Once per fight, an attack that would kill you leaves you at 1 health."
+rules = [
+  { on = "lethal_damage", max_fires = 1, effects = [{ type = "set_health", health = 1 }] },
+]
+
+[[settings.cards]]
+id = "duelist"
+name = "Duelist"
+kind = "character"
+rarity = "rare"
+stats = { max_health = 90, accuracy = 80, crit_chance = 20, action_rate = 1.1 }
+slots = [
+  { id = "weapons", name = "Weapons", amount = 3, kinds = ["weapon"] },
+  { id = "traits", name = "Traits", amount = 3, kinds = ["trait"] },
+  { id = "burn_traits", name = "Burn traits", amount = 1, kinds = ["burn_trait"] },
+  { id = "universal", name = "Universal", amount = 1 },
+]
+
+[settings.cards.passive]
+name = "Adrenaline Rush"
+description = "After a critical hit you act faster for 2 seconds."
+rules = [
+  { on = "crit", effects = [{ type = "modify", stat = "action_rate", multiply = 0.6, duration = 2, stack = "adrenaline_rush" }] },
+]
+
 # --- Cards ------------------------------------------------------------------------
 # Weapons. Times in seconds, accuracy in percent. max_loaded_ammo = 0: never reloads.
 
@@ -194,6 +237,73 @@ reload_time = 2.0
 max_loaded_ammo = 6
 crit_multiplier = 2.5
 
+# Example weapons with a `passive`. It concerns only this weapon, unless a rule (what it reacts
+# to) or an effect (what it changes) says `any_weapon = true`.
+
+[[settings.cards]]
+id = "heirloom_rifle"
+name = "Heirloom Rifle"
+kind = "weapon"
+rarity = "rare"
+weapon_type = "rifle"
+action_type = "single"
+damage = 24
+accuracy = 85
+cycle_time = 1.4
+reload_time = 3.0
+max_loaded_ammo = 5
+crit_multiplier = 2.0
+
+[settings.cards.passive]
+name = "Zeroed In"
+description = "Every hit with this rifle adds 4 damage to it, up to 5 times. A miss resets it."
+rules = [
+  { on = "hit", effects = [{ type = "modify", stat = "damage", add = 4, stack = "zeroed_in", max_stacks = 5 }] },
+  { on = "miss", effects = [{ type = "reset", stack = "zeroed_in" }] },
+]
+
+[[settings.cards]]
+id = "parade_sabre"
+name = "Parade Sabre"
+kind = "weapon"
+rarity = "uncommon"
+weapon_type = "melee"
+action_type = "single"
+damage = 7
+accuracy = 85
+cycle_time = 0.6
+reload_time = 0
+max_loaded_ammo = 0
+crit_multiplier = 2.0
+
+[settings.cards.passive]
+name = "Hand Guard"
+description = "+20 max health while equipped."
+rules = [
+  { on = "combat_start", effects = [{ type = "modify", stat = "max_health", add = 20, any_weapon = true }] },
+]
+
+[[settings.cards]]
+id = "backup_derringer"
+name = "Backup Derringer"
+kind = "weapon"
+rarity = "uncommon"
+weapon_type = "pistol"
+action_type = "double"
+damage = 26
+accuracy = 70
+cycle_time = 0.4
+reload_time = 4.0
+max_loaded_ammo = 2
+crit_multiplier = 1.5
+
+[settings.cards.passive]
+name = "Covering Fire"
+description = "Hits with any of your weapons make this one reload 15% faster, up to 4 times."
+rules = [
+  { on = "hit", any_weapon = true, effects = [{ type = "modify", stat = "reload_time", multiply = 0.85, stack = "covering_fire", max_stacks = 4 }] },
+]
+
 # Traits. `rules` say what they do in combat: when (`on`, optionally only for some
 # weapons) and what (`effects`). Every block is described in features/cards/README.md.
 
@@ -244,6 +354,16 @@ description = "Every hit raises your crit chance; a miss resets it."
 rules = [
   { on = "hit", effects = [{ type = "modify", stat = "crit_chance", add = 4, stack = "unnamed", max_stacks = 10 }] },
   { on = "miss", effects = [{ type = "reset", stack = "unnamed" }] },
+]
+
+[[settings.cards]]
+id = "thick_skull"
+name = "Thick Skull"
+kind = "trait"
+rarity = "rare"
+description = "The first critical hit against you in every fight deals no damage. Not used up."
+rules = [
+  { on = "incoming_crit", max_fires = 1, effects = [{ type = "block" }] },
 ]
 
 [[settings.cards]]

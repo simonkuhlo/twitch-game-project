@@ -47,7 +47,7 @@ Changes apply at once and are logged with the admin's login (manager log, `data/
 
 **Tool pages:** features can add pages that aren't about one player; they show as tabs next to *Players* (`/admin?tool=<feature>/<key>`). The cards feature has three:
 
-- **Card catalog**: edit the cards (search, duplicate, delete, weapon stats, rarity, images). *Save* writes `config/features/cards.toml` through the manager, checked like the manager's settings page; the game uses it after a **system restart** in the manager. Needs `tgame run` or `tgame dev` (the manager), else the page says so. See the [cards README](../../features/cards/README.md#card-catalog-editor).
+- **Card catalog**: edit the cards (search, duplicate, delete, weapon stats, passives, rarity, images). *Save* writes `config/features/cards.toml` through the manager, checked like the manager's settings page; the game uses it after a **system restart** in the manager. Needs `tgame run` or `tgame dev` (the manager), else the page says so. See the [cards README](../../features/cards/README.md#card-catalog-editor).
 - **Balancing**: build loadouts (or copy a player's), simulate many duels between every pair, read the win rates. See the [cards README](../../features/cards/README.md#balancing).
 - **Simulators**: play a pack opening (rolled from a pack, or with picked cards) or one real duel replay on the overlay, to try out overlay styling. Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
 

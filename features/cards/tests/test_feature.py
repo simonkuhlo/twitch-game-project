@@ -139,6 +139,17 @@ def test_reveal_card_variant_is_configurable(tmp_path: Path):
         RevealSettings.model_validate({"card_variant": "huge"})
 
 
+def test_reveal_includes_passives(tmp_path: Path):
+    settings = defaults(tmp_path)
+    cards = [settings.card_by_id[i] for i in ("heirloom_rifle", "survivor", "thick_skull")]
+    pages: Any = reveal_data(settings, "Alice", settings.packs[0], cards)["pages"]
+    rifle, survivor, trait = pages[0]["cards"]
+    assert rifle["passive"]["name"] == "Zeroed In"
+    assert "damage" in rifle["passive"]["description"]
+    assert survivor["passive"]["name"] == "Not Today"
+    assert trait["passive"] is None
+
+
 def test_reveal_splits_cards_into_pages(tmp_path: Path):
     settings = CardsSettings.model_validate(
         defaults(tmp_path).model_dump() | {"reveal": {"cards_per_page": 2, "page_ms": 1000}}
@@ -170,6 +181,7 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
         "color": "#B8B8B8",
         "image": "images/weapon.svg",
         "description": "",
+        "passive": None,
         "size": first_card.size,
         "weapon": {
             "weapon_type": first_card.weapon_type,
@@ -192,6 +204,7 @@ def test_reveal_splits_cards_into_pages(tmp_path: Path):
         "color": settings.rarities["rare"].color,
         "image": "images/character.svg",
         "description": "",
+        "passive": None,
         "size": None,
         "weapon": None,
         "character": {

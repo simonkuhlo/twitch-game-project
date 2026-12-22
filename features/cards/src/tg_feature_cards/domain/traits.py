@@ -1,4 +1,4 @@
-"""The building blocks of traits: what a trait card does in combat, as config.
+"""The building blocks of traits and passives: what a card does in combat, as config.
 
 A trait card has ``rules``. Each rule says **when** it fires (a trigger, optionally only for
 certain weapons) and **what** it does (a list of effects)::
@@ -8,11 +8,16 @@ certain weapons) and **what** it does (a list of effects)::
       { on = "miss", effects = [{ type = "reset", stack = "x" }] },
     ]
 
+Weapon and character cards use the same rules in their optional ``passive``
+(:class:`Passive`), which is never used up. A weapon's passive concerns that one weapon
+unless a rule or effect says ``any_weapon``.
+
 New cards only combine these blocks in TOML; a new *kind* of trigger or effect needs code
 (here and in :mod:`tg_feature_cards.domain.combat`). Every block is a validated model, so a
 typo in a card fails at startup.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
@@ -57,6 +62,11 @@ type Trigger = Literal[
 - ``damage_taken``: the owner was hit and survived.
 - ``lethal_damage``: a hit would kill the owner. Effects can still save them (``set_health``).
 """
+
+OWN_ATTACK_TRIGGERS: frozenset[Trigger] = frozenset(
+    {"before_attack", "after_attack", "hit", "miss", "crit"}
+)
+"""The triggers about the owner's own attacks (with one of the owner's weapons)."""
 
 type Target = Literal["self", "enemies", "all"]
 """Who an effect applies to: the trait's owner, every living enemy, or every living fighter."""
@@ -106,6 +116,9 @@ class ModifyEffect(WeaponFilter):
     one effect, limited by ``max_stacks`` and removed together by a ``reset`` effect."""
     max_stacks: int = Field(default=1, ge=1)
     """With ``stack``: at most this many at once; one more replaces the oldest."""
+    any_weapon: bool = False
+    """Only in a weapon's passive: the modifier isn't limited to that weapon. Needed to change
+    ``max_health`` or other fighters."""
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
@@ -115,7 +128,8 @@ class ModifyEffect(WeaponFilter):
 
 
 class ResetEffect(StrictModel):
-    """Removes all stacks of a stacking modifier (see ``ModifyEffect.stack``)."""
+    """Removes all stacks of a stacking modifier (see ``ModifyEffect.stack``). In a weapon's
+    passive: the stacks this weapon added."""
 
     type: Literal["reset"] = "reset"
     stack: str
@@ -154,6 +168,12 @@ class TraitRule(WeaponFilter):
     health_below: float | None = Field(default=None, gt=0, le=100)
     """Only with ``damage_taken``: fires only while the owner's health is below this percentage
     of their max health."""
+    max_fires: int | None = Field(default=None, ge=1)
+    """Fires at most this often per fight, counted per equipped copy. Omitted: no limit. Not
+    for burn traits, which fire only once anyway."""
+    any_weapon: bool = False
+    """Only in a weapon's passive, for the triggers about the owner's own attacks: fires for
+    attacks with any of the owner's weapons, not just this one."""
     effects: tuple[Effect, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -167,3 +187,50 @@ class TraitRule(WeaponFilter):
         ):
             raise ValueError("`block` only works with `incoming_hit` or `incoming_crit`")
         return self
+
+
+class Passive(StrictModel):
+    """What a weapon or character card does in combat besides its stats. Never used up."""
+
+    name: str = Field(min_length=1, max_length=60)
+    """Shown on the card, and in the duel replay when it fires."""
+    description: str = ""
+    """Shown to viewers: what it does."""
+    rules: tuple[TraitRule, ...] = Field(min_length=1)
+    """When it fires and what it does, like the rules of a trait."""
+
+
+def refuse_any_weapon(rules: Iterable[TraitRule]) -> None:
+    """``any_weapon`` widens a weapon's passive; everywhere else it would do nothing."""
+    for rule in rules:
+        if rule.any_weapon or any(
+            isinstance(effect, ModifyEffect) and effect.any_weapon for effect in rule.effects
+        ):
+            raise ValueError("`any_weapon` only works in the passive of a weapon")
+
+
+def check_weapon_passive(passive: Passive, weapon_type: str, action_type: str) -> None:
+    """Raises ``ValueError`` for rules and effects that could never do anything on a weapon
+    of these types."""
+    for rule in passive.rules:
+        own_attack = rule.on in OWN_ATTACK_TRIGGERS
+        if rule.any_weapon and not own_attack:
+            raise ValueError(f"`any_weapon` on a rule doesn't work with `{rule.on}`")
+        if own_attack and not rule.any_weapon and not rule.matches(weapon_type, action_type):
+            raise ValueError(
+                f"a `{rule.on}` rule filters out its own weapon, so it never fires "
+                "(`any_weapon = true` makes it react to all your weapons)"
+            )
+        for effect in rule.effects:
+            if not isinstance(effect, ModifyEffect) or effect.any_weapon:
+                continue
+            if effect.stat == "max_health" or effect.target != "self":
+                raise ValueError(
+                    "a weapon's passive changes only that weapon; `max_health` and other "
+                    "targets need `any_weapon = true` on the effect"
+                )
+            if not effect.matches(weapon_type, action_type):
+                raise ValueError(
+                    "a modify effect filters out its own weapon, so it never counts "
+                    "(`any_weapon = true` applies it to all matching weapons)"
+                )

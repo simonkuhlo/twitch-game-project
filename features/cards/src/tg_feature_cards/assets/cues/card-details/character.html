@@ -1,4 +1,5 @@
-<!-- Details of a character card (in card-detailed.html): stats on the left, slot groups on the right. -->
+<!-- Details of a character card (in card-detailed.html): stats on the left, slot groups on the right,
+     then its passive. -->
 <div class="cards-columns">
   <table class="cards-stats">
     <tr><th>Health</th><td>{{ character.stats.max_health }}</td></tr>
@@ -12,3 +13,4 @@
     {{/each}}
   </table>
 </div>
+{{> cues/card-details/passive.html }}

@@ -8,7 +8,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.cards import Card, Character, Rarity, TraitCard, WeaponCard
+from tg_feature_cards.domain.cards import Card, Character, Rarity, WeaponCard, rules_of
 from tg_feature_cards.domain.packs import Pack, problems
 from tg_feature_cards.domain.traits import WeaponFilter
 
@@ -47,8 +47,7 @@ class Catalog(StrictModel):
                     found.append(f"card {card.id!r}: unknown weapon_type {card.weapon_type!r}")
                 if card.action_type not in self.action_types:
                     found.append(f"card {card.id!r}: unknown action_type {card.action_type!r}")
-            if isinstance(card, TraitCard):
-                found.extend(self._filter_problems(card))
+            found.extend(self._filter_problems(card))
         for character in self.characters:
             slot_ids = [group.id for group in character.slots]
             if duplicates := sorted(i for i, n in Counter(slot_ids).items() if n > 1):
@@ -66,12 +65,13 @@ class Catalog(StrictModel):
             raise ValueError("; ".join(found))
         return self
 
-    def _filter_problems(self, card: TraitCard) -> list[str]:
-        """Weapon filters in a trait's rules and effects must name known types."""
+    def _filter_problems(self, card: Card) -> list[str]:
+        """Weapon filters in a card's rules and effects must name known types."""
         found: list[str] = []
-        effects = [effect for rule in card.rules for effect in rule.effects]
+        rules = rules_of(card)
+        effects = [effect for rule in rules for effect in rule.effects]
         filters: list[WeaponFilter] = [
-            *card.rules,
+            *rules,
             *(effect for effect in effects if isinstance(effect, WeaponFilter)),
         ]
         for item in filters:

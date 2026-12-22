@@ -68,6 +68,11 @@ class CharacterCardInfo(BaseModel):
     slots: list[SlotInfo]
 
 
+class PassiveInfo(BaseModel):
+    name: str
+    description: str
+
+
 class CardInfo(BaseModel):
     id: str
     kind: CardKind
@@ -83,6 +88,8 @@ class CardInfo(BaseModel):
     """URL of the card's image."""
     weapon: WeaponInfo | None = None
     character: CharacterCardInfo | None = None
+    passive: PassiveInfo | None = None
+    """The passive of a weapon or character that has one."""
 
 
 class CharacterInfo(BaseModel):
@@ -90,6 +97,7 @@ class CharacterInfo(BaseModel):
     name: str
     stats: BaseStats
     slots: list[SlotInfo]
+    passive: PassiveInfo | None
 
 
 class DuelInfo(BaseModel):
@@ -161,7 +169,14 @@ def _card_info(settings: CardsSettings, card: Card) -> CardInfo:
         image=f"/f/cards/assets/{settings.image_of(card)}",
         weapon=weapon,
         character=character,
+        passive=_passive_info(card),
     )
+
+
+def _passive_info(card: Card) -> PassiveInfo | None:
+    if not isinstance(card, WeaponCard | Character) or card.passive is None:
+        return None
+    return PassiveInfo(name=card.passive.name, description=card.passive.description)
 
 
 def _slot_infos(character: Character) -> list[SlotInfo]:
@@ -221,6 +236,7 @@ def player_data(db: sqlite3.Connection, settings: CardsSettings, viewer: Viewer)
                 name=character.name,
                 stats=character.stats,
                 slots=_slot_infos(character),
+                passive=_passive_info(character),
             )
             for character in playable
         ],

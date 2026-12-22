@@ -11,7 +11,7 @@ The card game. Viewers open **packs** with channel points, collect **cards** (ch
 
 ## Concepts
 
-- **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable.
+- **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable. Weapons and characters can have a [passive](#passives): an effect that comes with the card.
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. Every pack gets its own channel point reward.
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
 - **Inventory**: per player, a count per card.
@@ -143,7 +143,7 @@ Fights are **simulated instantly** on a virtual clock and produce a **timeline**
 ### How a fight runs
 
 1. **Initiative**: a random order of all fighters, rolled once per fight. Whenever several things happen at the same moment, it decides who goes first, so no side has a built-in advantage.
-2. **Combat start**: every `combat_start` trait fires, in initiative order. Then every fighter starts with their max health.
+2. **Combat start**: every `combat_start` rule (of traits and [passives](#passives)) fires, in initiative order. Then every fighter starts with their max health.
 3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#the-shipped-traits) speeds up revolvers). Everyone's first action comes after one wait.
 4. **Targets**: an attack hits the first living enemy.
 5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds is a **draw** (`time_limit`), e.g. when nobody has a weapon.
@@ -201,6 +201,8 @@ A rule, an entry of `rules`:
 | `weapon_types` | list of `weapon_types` | `[]` | Only for attacks with such weapons: the owner's own weapon, or for `incoming_hit` / `incoming_crit` / `damage_taken` / `lethal_damage` the attacker's. Not allowed with `combat_start` |
 | `action_types` | list of `action_types` | `[]` | Same, by action type |
 | `health_below` | percent (above 0, up to 100) | not set | Only with `damage_taken`: fires only while the owner's health is below this percentage of their max health |
+| `max_fires` | number ≥ 1 | not set | At most this often per fight, counted for each rule and each equipped copy. Not allowed on burn traits, which fire only once anyway |
+| `any_weapon` | `true` / `false` | `false` | Only in a weapon's [passive](#passives) |
 | `effects` | list of effects, at least 1 | required | What happens, in order |
 
 Triggers (`on`):
@@ -222,12 +224,37 @@ Effects, told apart by `type`:
 
 | `type` | Keys | Effect |
 |--------|------|--------|
-| `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `enemies` and `all` mean the living fighters at that moment |
+| `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `any_weapon` (only in a weapon's [passive](#passives)). `enemies` and `all` mean the living fighters at that moment |
 | `"reset"` | `stack`, `target` (default `"self"`) | Removes all stacks with that name |
 | `"set_health"` | `health` (> 0) | Sets the owner's health, at most their max health. On `lethal_damage` it saves them |
 | `"block"` | | Only with `incoming_hit` / `incoming_crit`: stops that hit, so it deals no damage |
 
 **Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels), one copy each is then removed from the inventory). Each equipped copy fires on its own.
+
+### Passives
+
+Weapon and character cards can have one `passive`: a name, a description and `rules`, which work like a trait's (same triggers and effects). A passive comes with the card, takes no slot and is never used up.
+
+```toml
+[settings.cards.passive]
+name = "Zeroed In"
+description = "Every hit with this rifle adds 4 damage to it, up to 5 times. A miss resets it."
+rules = [
+  { on = "hit", effects = [{ type = "modify", stat = "damage", add = 4, stack = "zeroed_in", max_stacks = 5 }] },
+  { on = "miss", effects = [{ type = "reset", stack = "zeroed_in" }] },
+]
+```
+
+- **A character's passive** works for the whole fighter, like an extra trait.
+- **A weapon's passive** works while the weapon is equipped and concerns **only that weapon**: rules about the owner's attacks (`before_attack`, `after_attack`, `hit`, `crit`, `miss`) react to attacks with it, and `modify` effects count only for it. `any_weapon = true` opts out, separately for what it reacts to and what it changes:
+  - on a **rule**: it reacts to attacks with any of the owner's weapons;
+  - on a **`modify` effect**: the modifier counts for the whole fighter. Needed for `max_health` and for `target = "enemies"` or `"all"`.
+- **Two copies of a weapon** work separately: each has its own `max_fires` count and its own stacks, and `reset` removes only the stacks its own copy added. Stacks of traits and characters are shared by name.
+- **Order**: when several rules fire on the same trigger, the character's passive comes first, then the weapons' passives in slot order, then the traits. So a passive that saves its owner fires before a burn trait is used up.
+- An own-weapon `action_rate` modifier counts for the wait after an attack with that weapon, like a modifier with a weapon filter.
+- Without `max_fires`, a character with a `lethal_damage` → `set_health` rule can't be killed.
+
+Settings that could never work fail at startup, e.g. a weapon's passive that changes `max_health` without `any_weapon`, or whose weapon filter leaves out its own weapon.
 
 Cards are checked at startup: an unknown trigger, stat, effect type, weapon type or action type fails with a message naming the card.
 
@@ -239,8 +266,21 @@ Cards are checked at startup: an unknown trigger, stat, effect type, weapon type
 | Scoped Weapon | `combat_start`: `accuracy` + 10 and `crit_chance` + 15 for rifles; `action_rate` × 1.15 |
 | Fanning | `combat_start`, for double action revolvers: `action_rate` × 0.5, `cycle_time` × 0.5, `weapon_accuracy` × 0.7 |
 | Unnamed | `hit`: `crit_chance` + 4, stacking up to 10 times; `miss`: reset the stacks |
+| Thick Skull | `incoming_crit`, `max_fires` 1: block |
 | Smoke Bomb (burn) | `combat_start`: enemies' `accuracy` × 0.6 for 3 seconds |
 | Resilience (burn) | `lethal_damage`: health set to 1 |
+
+### The shipped passives
+
+Examples of what passives can do:
+
+| Card | Passive | Rules | Shows |
+|------|---------|-------|-------|
+| Heirloom Rifle | Zeroed In | `hit`: `damage` + 4, stacking up to 5 times; `miss`: reset the stacks | Only its own weapon, stacks |
+| Parade Sabre | Hand Guard | `combat_start`: `max_health` + 20 with `any_weapon` | An effect beyond the weapon |
+| Backup Derringer | Covering Fire | `hit` with `any_weapon`: its own `reload_time` × 0.85, stacking up to 4 times | A rule reacting to all weapons |
+| Survivor (character) | Not Today | `lethal_damage`, `max_fires` 1: health set to 1 | A limit per fight |
+| Duelist (character) | Adrenaline Rush | `crit`: `action_rate` × 0.6 for 2 seconds; another critical hit starts the 2 seconds anew | A character passive without a limit |
 
 ### Timeline
 
@@ -249,7 +289,7 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 | `type` | Fields | When |
 |--------|--------|------|
 | `combat_started` | `fighters` (per fighter: `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
-| `trait_fired` | `fighter`, `card`, `trigger` | A rule fired; its effects follow |
+| `trait_fired` | `fighter`, `card`, `trigger` | A rule of a trait or a passive fired (`card`: the trait, or the weapon or character with the passive); its effects follow |
 | `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `until` (or `null`), `stacks` | A `modify` effect |
 | `modifier_ended` | `fighter`, `card`, `stat`, `reason` (`expired` or `reset`), `count` | A modifier ran out or was reset |
 | `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `blocked` (a trait stopped the hit; `damage` is then 0), `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
@@ -305,7 +345,7 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `owned` (card id → copies), `characters` the player may play (stats and slot groups), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
@@ -326,9 +366,9 @@ The details depend on the kind:
 
 | Kind | Details |
 |------|---------|
-| `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier |
+| `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier; below it the [passive](#passives)'s name and description, if it has one |
 | `trait`, `burn_trait` | The description |
-| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right |
+| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right; below them the passive, if it has one |
 
 The overlay's compact card has one line under the name, in the theme's accent colour, also by kind:
 
@@ -338,7 +378,7 @@ The overlay's compact card has one line under the name, in the theme's accent co
 | `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
 | `character` | Health (*100 HP*) |
 
-The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `Passive` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
 ## Admin panel
 
@@ -381,7 +421,7 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 ### Card catalog editor
 
-The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list, characters included, more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. A trait's `rules` and a character's `slots` are edited as JSON (the manager's settings form has a structured form for them).
+The admin area's **Card catalog** page (title `catalog_title`) edits the `cards` list, characters included, more comfortably than the manager's settings form: search and filter by kind, rarity colours, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON (the manager's settings form has a structured form for them).
 
 *Save* goes through the manager over the bus (`ctx.save_settings`), which writes `config/features/cards.toml` exactly like its settings page: only the `cards` list changes, comments elsewhere are kept, and the whole system is checked first; problems come back next to the card. The new catalog is used **after a system restart** (the page says so while the saved cards differ from the running ones). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
 
@@ -452,6 +492,8 @@ Weapon cards (`kind = "weapon"`) also have, all required:
 | `max_loaded_ammo` | number ≥ 0 | Shots per reload; `0` never reloads (e.g. melee) |
 | `crit_multiplier` | number ≥ 1 | Damage multiplier of a critical hit |
 
+and optionally a `passive`, see below.
+
 Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
 
 Character cards (`kind = "character"`) have no `size` and also have, both required:
@@ -460,6 +502,16 @@ Character cards (`kind = "character"`) have no `size` and also have, both requir
 |-----|------|---------|
 | `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
 | `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
+
+and optionally a `passive`.
+
+A `passive` (weapons and characters, see [Passives](#passives)):
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `name` | text | required | Shown on the card, and in the duel replay when it fires |
+| `description` | text | `""` | Shown on the card: what it does |
+| `rules` | list of rules, at least 1 | required | When it fires and what it does, see [Traits](#traits) |
 
 Their `id` is also stored with players (the chosen character) and loadouts.
 
@@ -596,14 +648,14 @@ Template data:
 | `{{ count }}` | Number of cards |
 | `{{ page_ms }}`, `{{ page_count }}` | Page timing; the template uses them for its CSS animation delays |
 | `{{ variant }}` | `reveal.card_variant` (`compact` or `detailed`); the template includes `cues/card-{variant}.html` per card and sizes its grid by it |
-| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (the key: `weapon`, `trait`, `burn_trait`, `character`), `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` (empty for characters), `{{ weapon }}` (object with `weapon_type`, `action_type`, `damage`, `accuracy`, `cycle_time`, `reload_time`, `max_loaded_ammo`, `crit_multiplier`, or null) and `{{ character }}` (object with `stats`: `max_health`, `accuracy`, `crit_chance`, `action_rate`, and `slots`: list of `name`, `amount`; or null) |
+| `{{#each pages}}` | One entry per page, with `{{#each cards}}` inside: per card `{{ name }}`, `{{ kind }}` (the key: `weapon`, `trait`, `burn_trait`, `character`), `{{ kind_name }}` (from `texts.kinds`), `{{ rarity }}` (its name), `{{ color }}`, `{{ image }}`, `{{ description }}`, `{{ size }}` (empty for characters), `{{ weapon }}` (object with `weapon_type`, `action_type`, `damage`, `accuracy`, `cycle_time`, `reload_time`, `max_loaded_ammo`, `crit_multiplier`, or null) and `{{ character }}` (object with `stats`: `max_health`, `accuracy`, `crit_chance`, `action_rate`, and `slots`: list of `name`, `amount`; or null) and `{{ passive }}` (object with `name` and `description`, or null) |
 | `{{ $assets }}` | Asset folder URL |
 
 The cue is markup in [`assets/cues/pack_opened.html`](src/tg_feature_cards/assets/cues/pack_opened.html) and look and animation in [`pack_opened-style.html`](src/tg_feature_cards/assets/cues/pack_opened-style.html) (included by it; no placeholders, the timing arrives as CSS variables on the root element). To customize either, copy it to `assets/cards/cues/` in the project folder and edit the copy; see [Overlay → Overriding assets](../../docs/guide/overlay.md#overriding-assets). The [card face](#card-face) itself lives in [`assets/cues/card-compact.html`](src/tg_feature_cards/assets/cues/card-compact.html) and [`card-detailed.html`](src/tg_feature_cards/assets/cues/card-detailed.html), its look in [`card-style.html`](src/tg_feature_cards/assets/cues/card-style.html) and the parts per kind in [`card-compact/`](src/tg_feature_cards/assets/cues/card-compact/) and [`card-details/`](src/tg_feature_cards/assets/cues/card-details/) (all included by the cue); each can be overridden the same way. The default images can be replaced the same way, e.g. `assets/cards/images/weapon.svg`.
 
 ### `cards.duel`
 
-Replays a duel: both fighters with name, character, image, health bar and equipped cards; over each fighter, popups for misses, damage, crits, traits, reloads and the knock-out; at the end the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
+Replays a duel: both fighters with name, character, image, health bar and equipped cards; over each fighter, popups for misses, damage, crits, traits, passives (by the passive's name), reloads and the knock-out; at the end the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
 
 | Config (`[cues.duel]`) | Default |
 |------------------------|---------|

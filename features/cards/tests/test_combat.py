@@ -3,6 +3,7 @@
 import itertools
 import random
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from tg_feature_cards.domain.combat import (
     CombatEnded,
     CombatResult,
     CombatRules,
+    CombatStarted,
     Died,
     HealthSet,
     Modifier,
@@ -570,6 +572,248 @@ def test_resilience_burns_only_one_copy_per_killing_blow(shipped: CardsSettings)
     assert result.burned["Foe"] == ("resilience",)
     assert result.health["Foe"] == 1
     assert result.winner is None
+
+
+# --- Passives ------------------------------------------------------------------------------
+
+
+def passive(*rules: dict[str, Any], name: str = "Knack") -> dict[str, Any]:
+    return {"name": name, "rules": rules}
+
+
+def modify(stat: str, **fields: Any) -> dict[str, Any]:
+    return {"type": "modify", "stat": stat} | fields
+
+
+def with_passive(who: Combatant, *rules: dict[str, Any]) -> Combatant:
+    hero = Character.model_validate(who.character.model_dump() | {"passive": passive(*rules)})
+    return replace(who, character=hero)
+
+
+def test_a_weapons_passive_reacts_to_and_changes_only_that_weapon():
+    keen = passive({"on": "hit", "effects": [modify("damage", add=5)]})
+    # Same type and even the same card: only the slot tells the two apart.
+    for other in (weapon("other"), weapon("keen", passive=keen)):
+        hero = fighter("Hero", (weapon("keen", passive=keen, cycle_time=1.5), other))
+        shots = attacks(duel(hero, target(), rules=CombatRules(time_limit=4)))
+        assert [shot.slot for shot in shots] == [0, 1, 0, 1]
+        second = 15 if other.passive else 10
+        assert [shot.damage for shot in shots] == [10, 10, 15, second]
+
+
+def test_any_weapon_on_a_rule_reacts_to_all_the_owners_weapons():
+    keen = passive({"on": "hit", "any_weapon": True, "effects": [modify("damage", add=5)]})
+    hero = fighter("Hero", (weapon("keen", passive=keen, cycle_time=1.5), weapon("other")))
+    shots = attacks(duel(hero, target(), rules=CombatRules(time_limit=4)))
+    # Every hit counts, but only the weapon with the passive gets stronger.
+    assert [(shot.weapon, shot.damage) for shot in shots] == [
+        ("keen", 10),
+        ("other", 10),
+        ("keen", 20),
+        ("other", 10),
+    ]
+
+
+def test_any_weapon_on_an_effect_applies_beyond_the_weapon():
+    guard = passive(
+        {
+            "on": "combat_start",
+            "effects": [
+                modify("max_health", add=20, any_weapon=True),
+                modify("damage", add=1, any_weapon=True),
+                modify("accuracy", multiply=0.5, target="enemies", any_weapon=True),
+            ],
+        }
+    )
+    hero = fighter("Hero", (weapon("guard", passive=guard, cycle_time=9), weapon("other")))
+    foe = fighter("Foe", (weapon(),), max_health=1000)
+    result = duel(hero, foe, rules=CombatRules(time_limit=2))
+    [started] = of_type(result, CombatStarted)
+    assert started.fighters[0].max_health == 120
+    assert [shot.damage for shot in attacks(result)] == [11, 11]
+    assert attacks(result, "Foe")[0].hit_chance == 50
+
+
+def test_copies_of_a_weapon_have_their_own_stacks_and_limits():
+    # Slot 0 always hits, slot 1 always misses and resets: that must not touch slot 0's stacks.
+    rules = (
+        {"on": "hit", "effects": [modify("damage", add=5, stack="s", max_stacks=3)]},
+        {"on": "miss", "effects": [{"type": "reset", "stack": "s"}]},
+    )
+    good = weapon("good", passive=passive(*rules), cycle_time=1.5)
+    bad = weapon("bad", passive=passive(*rules), accuracy=0)
+    result = duel(fighter("Hero", (good, bad)), target(), rules=CombatRules(time_limit=5))
+    assert [s.damage for s in attacks(result) if s.weapon == "good"] == [10, 15, 20]
+    assert not of_type(result, ModifierEnded)
+
+    once = passive({"on": "hit", "max_fires": 1, "effects": [modify("damage", add=5)]})
+    gun = weapon("gun", passive=once, cycle_time=1.5)
+    result = duel(fighter("Hero", (gun, gun)), target(), rules=CombatRules(time_limit=6))
+    assert len(of_type(result, TraitFired)) == 2
+    assert [shot.damage for shot in attacks(result)] == [10, 10, 15, 15, 15, 15]
+
+
+def test_max_fires_limits_a_characters_passive_per_fight():
+    save = {"on": "lethal_damage", "effects": [{"type": "set_health", "health": 1}]}
+    hero = fighter("Hero", (weapon(damage=500),))
+    rules = CombatRules(time_limit=10)
+    foe = fighter("Foe", max_health=50)
+
+    result = duel(hero, with_passive(foe, save | {"max_fires": 2}), rules=rules)
+    assert len(of_type(result, HealthSet)) == 2
+    assert result.winner == 0
+    assert result.burned["Foe"] == ()
+    # Every fight starts counting anew.
+    again = duel(hero, with_passive(foe, save | {"max_fires": 2}), rules=rules)
+    assert again == result
+
+
+def test_max_fires_counts_each_rule_and_each_copy_of_a_trait():
+    skull = trait(
+        "skull",
+        {"on": "incoming_hit", "max_fires": 1, "effects": [{"type": "block"}]},
+        {"on": "damage_taken", "effects": [modify("damage", add=1)]},
+    )
+    result = duel(
+        fighter("Hero", (weapon(max_loaded_ammo=0),)),
+        fighter("Foe", traits=(skull, skull)),
+        rules=CombatRules(time_limit=4),
+    )
+    assert [shot.blocked for shot in attacks(result)] == [True, True, False, False]
+    assert result.burned["Foe"] == ()
+
+
+def test_rules_fire_in_the_order_character_weapons_traits():
+    start = {"on": "combat_start", "effects": [modify("crit_chance", add=1)]}
+    hero = with_passive(
+        fighter(
+            "Hero",
+            (weapon("one", passive=passive(start)), weapon("two", passive=passive(start))),
+            (trait("last", start),),
+        ),
+        start,
+    )
+    fired = of_type(duel(hero, target()), TraitFired)
+    assert [event.card for event in fired] == ["hero", "one", "two", "last"]
+
+
+def test_a_saving_passive_spares_the_burn_trait():
+    save = {"on": "lethal_damage", "effects": [{"type": "set_health", "health": 1}]}
+    foe = with_passive(
+        fighter("Foe", traits=(trait("burn", save, kind="burn_trait"),)), save | {"max_fires": 1}
+    )
+    hero = fighter("Hero", (weapon(damage=500),))
+    assert duel(hero, foe, rules=CombatRules(time_limit=1)).burned["Foe"] == ()
+    assert duel(hero, foe, rules=CombatRules(time_limit=2)).burned["Foe"] == ("burn",)
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ({"on": "combat_start", "effects": [modify("max_health", add=5)]}, "any_weapon"),
+        ({"on": "hit", "effects": [modify("accuracy", add=-5, target="enemies")]}, "any_weapon"),
+        ({"on": "hit", "effects": [modify("damage", add=5, weapon_types=["melee"])]}, "filters"),
+        ({"on": "hit", "weapon_types": ["melee"], "effects": [modify("damage", add=5)]}, "filters"),
+        (
+            {"on": "damage_taken", "any_weapon": True, "effects": [modify("damage", add=5)]},
+            "damage_taken",
+        ),
+        ({"on": "hit", "max_fires": 0, "effects": [modify("damage", add=5)]}, "max_fires"),
+    ],
+)
+def test_weapon_passives_that_could_never_work_are_refused(rule: dict[str, Any], message: str):
+    with pytest.raises(ValidationError, match=message):
+        weapon(passive=passive(rule))
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"on": "hit", "any_weapon": True, "effects": [modify("damage", add=5)]},
+        {"on": "hit", "effects": [modify("damage", add=5, any_weapon=True)]},
+    ],
+)
+def test_any_weapon_is_only_for_weapon_passives(rule: dict[str, Any]):
+    with pytest.raises(ValidationError, match="only works in the passive of a weapon"):
+        trait("t", rule)
+    with pytest.raises(ValidationError, match="only works in the passive of a weapon"):
+        with_passive(fighter("Hero"), rule)
+
+
+def test_burn_traits_cant_have_max_fires():
+    rule = {"on": "hit", "max_fires": 1, "effects": [modify("damage", add=5)]}
+    trait("fine", rule)
+    with pytest.raises(ValidationError, match="fires only once"):
+        trait("burn", rule, kind="burn_trait")
+
+
+@pytest.mark.parametrize("card_id", ["parade_sabre", "survivor"])
+def test_catalog_checks_weapon_types_in_passive_filters(shipped: CardsSettings, card_id: str):
+    data = shipped.model_dump()
+    card = next(card for card in data["cards"] if card["id"] == card_id)
+    card["passive"]["rules"] = [
+        {"on": "damage_taken", "weapon_types": ["laser"], "effects": [modify("damage", add=1)]}
+    ]
+    with pytest.raises(ValidationError, match="unknown weapon_types laser"):
+        CardsSettings.model_validate(data)
+
+
+# --- The shipped passives and max_fires ----------------------------------------------------
+
+
+def shipped_weapon(settings: CardsSettings, card_id: str, **fields: Any) -> WeaponCard:
+    card = settings.card_by_id[card_id]
+    return WeaponCard.model_validate(card.model_dump() | {"accuracy": 100} | fields)
+
+
+def test_zeroed_in_adds_damage_up_to_five_times(shipped: CardsSettings):
+    rifle = shipped_weapon(shipped, "heirloom_rifle", cycle_time=0, max_loaded_ammo=0)
+    shots = attacks(duel(fighter("Hero", (rifle,)), target(), rules=CombatRules(time_limit=8)))
+    assert [shot.damage for shot in shots[:7]] == [24, 28, 32, 36, 40, 44, 44]
+    # A miss ends all of it.
+    unsure = shipped_weapon(shipped, "heirloom_rifle", accuracy=50, max_loaded_ammo=0)
+    result = duel(fighter("Hero", (unsure,)), target(max_health=100_000))
+    for before, after in itertools.pairwise(attacks(result)):
+        if after.hit:
+            assert after.damage == (min(before.damage + 4, 44) if before.hit else 24)
+
+
+def test_hand_guard_raises_max_health(shipped: CardsSettings):
+    sabre = shipped_weapon(shipped, "parade_sabre")
+    [started] = of_type(duel(fighter("Hero", (sabre,)), target()), CombatStarted)
+    assert started.fighters[0].max_health == 120
+
+
+def test_covering_fire_speeds_up_only_the_derringers_reload(shipped: CardsSettings):
+    derringer = shipped_weapon(shipped, "backup_derringer", cycle_time=5)
+    other = weapon("other", cycle_time=0, max_loaded_ammo=1, reload_time=1)
+    hero = fighter("Hero", (derringer, other))
+    reloads = of_type(duel(hero, target()), Reloading)
+    first = next(r for r in reloads if r.weapon == "backup_derringer")
+    assert first.until - first.t == pytest.approx(4 * 0.85**4, abs=1e-3)
+    assert {round(r.until - r.t, 6) for r in reloads if r.weapon == "other"} == {1}
+
+
+def test_not_today_saves_once_and_adrenaline_rush_follows_crits(shipped: CardsSettings):
+    survivor = Combatant(name="Foe", character=shipped.character_by_id["survivor"])
+    result = duel(fighter("Hero", (weapon(damage=500),)), survivor)
+    assert [event.health for event in of_type(result, HealthSet)] == [1]
+    assert result.winner == 0
+
+    duelist = shipped.character_by_id["duelist"]
+    hero = Combatant(name="Hero", character=duelist, weapons=(weapon(max_loaded_ammo=0),))
+    result = duel(hero, target(), rules=CombatRules(time_limit=60))
+    crits = [shot.t for shot in attacks(result) if shot.crit]
+    assert crits
+    assert [event.t for event in of_type(result, TraitFired)] == crits
+
+
+def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsSettings):
+    hero = fighter("Hero", (weapon(max_loaded_ammo=0),), crit_chance=100)
+    foe = fighter("Foe", traits=(shipped_trait(shipped, "thick_skull"),))
+    result = duel(hero, foe, rules=CombatRules(time_limit=3))
+    assert [shot.blocked for shot in attacks(result)] == [True, False, False]
+    assert result.burned["Foe"] == ()
 
 
 # --- The dev command ---------------------------------------------------------------------

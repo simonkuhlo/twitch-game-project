@@ -38,7 +38,9 @@ def write_config(root: Path) -> Path:
         f'[features]\nenabled = ["cards"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
     )
     (config / "overlay.toml").write_text("port = 0\n", encoding="utf-8")
-    (config / "web.toml").write_text("port = 0\ndev_login = true\n", encoding="utf-8")
+    (config / "web.toml").write_text(
+        'port = 0\ndev_login = true\nadmins = ["dev-tester"]\n', encoding="utf-8"
+    )
     (config / "obs.toml").write_text("enabled = false\nport = 4455\n", encoding="utf-8")
     (config / "scenarios.toml").write_text(
         'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
@@ -288,6 +290,33 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
     # A new player only has the default character, so there is no character choice yet.
     expect(page.get_by_role("heading", name="Gunslinger's loadout")).to_be_visible()
     expect(page.get_by_role("heading", name="Character")).to_have_count(0)
+
+
+def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
+    page.goto(live.player_url)
+    page.get_by_placeholder("Viewer name").fill("tester")
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator(".who")).to_have_text("tester")
+    page.goto(f"{live.player_url}/admin")
+    page.get_by_role("button", name="Card catalog").click()
+
+    page.get_by_role("button", name="Pocket Pistol").click()
+    page.get_by_role("button", name="Add a passive").click()
+    page.get_by_label("Passive name").fill("Quick Draw")
+    page.get_by_label("Passive text").fill("Hits make it stronger.")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved. Restart the system")).to_be_visible()
+    saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
+    assert 'name = "Quick Draw"' in saved
+
+    page.get_by_role("button", name="Pocket Pistol").click()
+    expect(page.get_by_label("Passive name")).to_have_value("Quick Draw")
+    page.get_by_role("button", name="Remove", exact=True).click()
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_role("button", name="Add a passive")).to_be_visible()
+    expect(page.get_by_text("Unsaved changes")).to_have_count(0)
+    saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
+    assert "Quick Draw" not in saved
 
 
 def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):

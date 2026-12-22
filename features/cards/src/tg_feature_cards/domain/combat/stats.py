@@ -3,7 +3,8 @@
 A stat's value is ``(base + sum of adds) * product of multiplies``, using every modifier
 of that stat the fighter has right now, then kept within its limits (percentages 0-100,
 times and damage not negative, max health at least 1). Modifiers with a weapon filter only
-count when the stat is used for a matching weapon.
+count when the stat is used for a matching weapon, and modifiers with ``only_slot`` (from a
+weapon's own passive) only for the weapon in that slot.
 """
 
 from collections.abc import Iterable
@@ -25,9 +26,14 @@ class Modifier:
     multiply: float = 1
     only: WeaponFilter = field(default_factory=WeaponFilter)
     """The weapons it counts for. Empty: always."""
+    only_slot: int | None = None
+    """Counts only for the fighter's weapon in this slot. ``None``: for all."""
     card: str = ""
-    """The trait card that caused it."""
+    """The card that caused it."""
     stack: str | None = None
+    stack_source: tuple[str, int] | None = None
+    """The weapon copy (fighter name, slot) whose passive added it. Each copy has stacks of its
+    own; those of traits and characters (``None``) are shared by name."""
     until: float | None = None
     """Combat time it ends at; ``None``: end of fight."""
 
@@ -58,15 +64,22 @@ def base_value(stat: Stat, stats: BaseStats, weapon: WeaponCard | None) -> float
 
 
 def evaluate(
-    stat: Stat, base: float, modifiers: Iterable[Modifier], weapon: WeaponCard | None
+    stat: Stat,
+    base: float,
+    modifiers: Iterable[Modifier],
+    weapon: WeaponCard | None,
+    slot: int | None = None,
 ) -> float:
-    """``(base + adds) * multiplies`` of the modifiers that apply, within the stat's limits."""
+    """``(base + adds) * multiplies`` of the modifiers that apply, within the stat's limits.
+    ``slot``: which of the fighter's weapons ``weapon`` is."""
     weapon_type = weapon.weapon_type if weapon else None
     action_type = weapon.action_type if weapon else None
     applying = [
         modifier
         for modifier in modifiers
-        if modifier.stat == stat and modifier.only.matches(weapon_type, action_type)
+        if modifier.stat == stat
+        and modifier.only.matches(weapon_type, action_type)
+        and modifier.only_slot in (None, slot)
     ]
     value = (base + sum(m.add for m in applying)) * prod(m.multiply for m in applying)
     if stat in PERCENT_STATS:

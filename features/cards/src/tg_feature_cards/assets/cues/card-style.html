@@ -8,7 +8,7 @@
 <style>
   :root {
     --cards-detailed-w: 180px;
-    --cards-detailed-h: 300px;
+    --cards-detailed-h: 392px;
     --cards-compact-w: 150px;
     --cards-compact-h: 175px;
   }
@@ -146,6 +146,34 @@
     text-align: right;
     font-weight: 700;
     white-space: nowrap;
+  }
+
+  .cards-card .cards-passive {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px solid var(--tg-border);
+  }
+
+  .cards-card .cards-passive:has(b:empty) {
+    display: none;
+  }
+
+  .cards-card .cards-passive b {
+    display: block;
+    color: var(--tg-accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cards-card .cards-passive p {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--tg-muted);
+    line-height: 1.25;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
   }
 
   /* Compact cards: image, name, and one line. */

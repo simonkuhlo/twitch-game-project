@@ -136,6 +136,11 @@ def reveal_data(
             "color": settings.rarities[card.rarity].color,
             "image": settings.image_of(card),
             "description": card.description,
+            "passive": (
+                {"name": card.passive.name, "description": card.passive.description}
+                if isinstance(card, WeaponCard | Character) and card.passive
+                else None
+            ),
             "size": card.size if is_equipable(card) else None,
             "weapon": (
                 {

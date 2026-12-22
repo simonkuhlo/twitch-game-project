@@ -42,8 +42,9 @@ class CombatStarted(_Event):
 class TraitFired(_Event):
     type: Literal["trait_fired"] = "trait_fired"
     fighter: str
-    """The trait's owner."""
+    """The owner of the trait, or of the weapon or character with the passive."""
     card: str
+    """The trait card, or the weapon or character card whose passive fired."""
     trigger: Trigger
 
 
@@ -52,7 +53,7 @@ class ModifierAdded(_Event):
     fighter: str
     """Who the modifier applies to."""
     source: str
-    """Who caused it (the trait's owner)."""
+    """Who caused it (the card's owner)."""
     card: str
     stat: Stat
     add: float
@@ -60,6 +61,8 @@ class ModifierAdded(_Event):
     weapon_types: tuple[str, ...]
     action_types: tuple[str, ...]
     """With these: only counts for such weapons."""
+    only_slot: int | None = None
+    """Set: only counts for the fighter's weapon in this slot (a weapon's own passive)."""
     until: float | None
     """When it ends; ``None``: at the end of the fight."""
     stacks: int

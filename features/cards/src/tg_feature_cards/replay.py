@@ -12,7 +12,7 @@ from typing import Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
-from tg_feature_cards.domain import Card, Character, StrictModel
+from tg_feature_cards.domain import Card, Character, StrictModel, effect_name
 from tg_feature_cards.domain.combat import (
     Attack,
     Combatant,
@@ -96,9 +96,9 @@ def replay_data(
     def at(t: float) -> int:
         return replay.intro_ms + round(t * scale)
 
-    def card_name(card_id: str) -> str:
+    def effect_of(card_id: str) -> str:
         card = cards.get(card_id)
-        return card.name if card else card_id
+        return effect_name(card) if card else card_id
 
     max_health = {f.name: f.character.stats.max_health for f in fighters}
     started = result.timeline[0]
@@ -125,9 +125,9 @@ def replay_data(
             case TraitFired():
                 card = cards.get(event.card)
                 kind: PopupKind = "burn" if card and card.kind == "burn_trait" else "trait"
-                popups[event.fighter].append((at(event.t), card_name(event.card), kind))
+                popups[event.fighter].append((at(event.t), effect_of(event.card), kind))
             case ModifierAdded() if event.fighter != event.source:
-                popups[event.fighter].append((at(event.t), card_name(event.card), "debuff"))
+                popups[event.fighter].append((at(event.t), effect_of(event.card), "debuff"))
             case Reloading():
                 popups[event.fighter].append((at(event.t), texts.reloading, "reload"))
             case HealthSet():

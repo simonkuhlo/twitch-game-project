@@ -172,6 +172,7 @@ function Characters({ data, onChoose, locked }) {
               acts every ${c.stats.action_rate}s
             </span>
             <span class="muted small">${c.slots.map((s) => `${s.name} ${s.amount}`).join(" · ")}</span>
+            ${c.passive && html`<span class="muted small"><b>${c.passive.name}</b>: ${c.passive.description}</span>`}
             ${c.id === data.active_character
               ? html`<span class="badge">Active</span>`
               : html`<button class="small" disabled=${locked} title=${locked ? "Save or undo your changes first" : ""}
