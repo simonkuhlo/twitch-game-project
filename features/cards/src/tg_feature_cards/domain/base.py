@@ -16,4 +16,6 @@ def collection_of(item_id: str) -> str:
 class StrictModel(BaseModel):
     """Immutable, rejects unknown keys (typos in config), field docstrings as help texts."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", use_attribute_docstrings=True, allow_inf_nan=False
+    )

@@ -309,7 +309,7 @@ import { html, render, useState, api, useSocket, ActionButton } from "/static/co
 |------|----------|
 | `kit.js` | The entry point: re-exports everything below plus `html`, `render` and the hooks |
 | `vendor/htm-preact.js` | htm + Preact, vendored (versions, licenses and how to update in `vendor/README.md`) |
-| `api.js` | `api(method, path, body)` with the `X-Tgame` header; throws `ApiError` (`.status`, `.detail` as the server sent it, `.errors` from the manager's error shape, `.body`) |
+| `api.js` | `api(method, path, body)` with the `X-Tgame` header; the body is sent as JSON, a `File` or `Blob` as it is; throws `ApiError` (`.status`, `.detail` as the server sent it, `.errors` from the manager's error shape, `.body`) |
 | `socket.js` | `useSocket(path, onMessage)`: a WebSocket to the page's own server as a hook, reconnecting with a growing pause (0.5 s up to 8 s); returns whether it is connected |
 | `components.js` | `ActionButton` (runs an async action, disabled meanwhile, optional `confirm`), `StatusPill`, `Banner`, `loadStyles(href)`. They render class names only; each UI's stylesheet styles them |
 | `form/` | The [schema form](#the-schema-form) |

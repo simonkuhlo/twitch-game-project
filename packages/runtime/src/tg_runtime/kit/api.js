@@ -14,11 +14,15 @@ export class ApiError extends Error {
   }
 }
 
-// api(method, path, body?): the parsed JSON response, or throws ApiError.
+// api(method, path, body?): the parsed JSON response, or throws ApiError. The body is sent as
+// JSON; a File or Blob is sent as it is.
 // Sends the X-Tgame header our servers require on changes (see tg_runtime.webserver).
 export async function api(method, path, body) {
   const init = { method, headers: { "X-Tgame": "1" } };
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.headers["Content-Type"] = "application/octet-stream";
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }

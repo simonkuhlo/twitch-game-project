@@ -38,6 +38,7 @@ from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble, load_enabled
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import character_images, replay_data
+from tg_feature_cards.sharing import CollectionLimits
 from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,7 @@ class CardsSettings(CardsRules):
     """Card ids new players receive once (card id -> number of copies). Character cards
     included."""
     new_collection: NewCollection = NewCollection()
+    collection_limits: CollectionLimits = CollectionLimits()
 
     @model_validator(mode="before")
     @classmethod

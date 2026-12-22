@@ -20,7 +20,7 @@ The game ships without cards. Until an enabled [collection](#collections) has at
 4. Restart the system in the manager.
 5. Give each pack a reward: see [`cards.open_pack`](#cardsopen_pack).
 
-If someone gave you a collection's folder, put it into `data/cards/collections/`, add its folder name to `collections` in the manager's settings of this feature, and restart.
+If someone gave you an exported collection, use **Import a collection** instead of steps 2 and 3, see [Sharing collections](#sharing-collections).
 
 ## Concepts
 
@@ -45,7 +45,7 @@ data/cards/collections/western/
 
 The [Card catalog page](#card-catalog-editor) creates and edits it; you can also write it by hand. `data/` is not in git: **keep a copy of the folder**.
 
-- **Enabled** collections are listed in the setting `collections`. Others are ignored. Changes to a collection apply after a system restart.
+- **Enabled** collections are listed in the setting `collections`; the Card catalog page has a button for it. Others are ignored. Changes to a collection apply after a system restart.
 - **Ids are prefixed.** Inside a collection, cards and packs have short ids (`colt`). Everywhere else (settings, trigger args, the dev console, players' inventories) they are `<collection>/<id>`, e.g. `western/colt`, so two collections can both have a `colt`. Renaming the folder therefore orphans the copies players own.
 - **Rarities and types are shared.** Two collections with the rarity `rare` mean the same one; name and color of the collection listed first in `collections` count. The order is merged: `common, rare` and `common, uncommon, rare` give `common, uncommon, rare`.
 - **A missing or disabled collection is only a warning.** Whatever refers to it (default character, starter cards, a pack's reward) is ignored; redeeming such a pack is refunded. Players keep their copies, unused, until it is back. An unknown id in a collection that *is* enabled is an error, as is an invalid `collection.toml`: `tgame check` names the file and the key.
@@ -196,6 +196,20 @@ A pack, `[[packs]]`:
 | `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
 | `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop, e.g. `["character"]` for a character pack. With `cards` empty too, every card of the collection can drop, characters included |
 | `image` | path, or omit | `images.pack` | Overlay image of the pack |
+
+### Sharing collections
+
+On the [Card catalog page](#card-catalog-editor), **Export** downloads a collection as one zip file, and **Import a collection** installs such a file.
+
+**The file** contains `collection.toml`, the images its cards and packs use, and `export.toml` (`format`, the version of the file format, and `id`, the collection's id). Rewards, commands, settings, player data, comments and other files in the folder are not in it. Before the download, the page points out missing credits, missing images, and images an import would refuse (those are left out).
+
+**Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: see [`cards.open_pack`](#cardsopen_pack).
+
+- **You already have a collection with this id:** either *update* it, after seeing which cards are new, changed and removed and how many copies players own, or install the file under another id. Updating replaces the whole collection, your own changes included. Players keep their copies; those of cards that still exist stay usable.
+- **Updates that don't fit are refused**, e.g. if a reward opens a pack the new version doesn't have. Change the reward in the manager and restart first.
+- **Files from others are not trusted.** Refused are: names leading out of the folder, links, anything but PNG, JPG and WebP images (SVG can contain scripts), images whose content is something else, packs with more than `max_pack_cards` cards, and everything over the [limits](#settings).
+
+**Nothing is deleted.** *Remove collection*, and updating one, move the old folder to `data/cards/removed/<id>-<date>/`. To get it back, move it to `data/cards/collections/<id>/`. Delete what you don't need any more yourself.
 
 ### Moving an old card list
 
@@ -597,12 +611,20 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `enabled`, `cards` and `packs` (counts), `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
+| `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `author`, `license`, `version`, `enabled`, `cards` and `packs` (counts), `restart_needed`, `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
-| `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `folder`, `restart_needed` (the file differs from what runs) |
+| `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `images` (paths of those there), `image_types`, `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
 | `PUT /collections/<id>` | `{"collection": {...}, "version": "<from GET>"}` | Writes the whole file: `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` inside the collection, e.g. `["cards", 3, "damage"]`, and `message`). Refused too if the enabled collections no longer fit the settings, e.g. a reward opens a deleted pack |
 
-Code: `admin_api.py` and `collections_api.py` (routes), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` (the tool pages), `pages/admin-tools.css`.
+| `PUT /collections/<id>/enabled` | `{"enabled": true}` | Changes `collections` through the manager. `409` if the settings can't be saved, `503` while no manager runs |
+| `DELETE /collections/<id>` | | Disables it and moves its folder; `folder`: where to |
+| `POST /collections/<id>/images?name=<file name>` | the image | Stores it under `images/`, never over another one; answers `image` (the path) and `images`. `413` / `422` if it is too big or not an allowed image |
+| `GET /collections/<id>/export/check` | | `warnings`: what the file will lack |
+| `GET /collections/<id>/export` | | The zip file |
+| `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
+| `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
+
+Code: `admin_api.py`, `collections_api.py` and `sharing_api.py` (routes), `sharing.py` (the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/sharing.js` (the tool pages), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -619,14 +641,14 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 ### Card catalog editor
 
-The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). Pick one at the top (or **New collection**), then:
+The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). Pick one at the top (or **New collection**, or **Import a collection**). **Enable** / **Disable**, **Export** and **Remove collection** concern the whole collection (see [Sharing collections](#sharing-collections)); disabling and removing first say what is affected: copies players own, rewards, default character, starter cards. Below:
 
-- **Cards**: search and filter by kind, rarity colours, *New card*, *Duplicate* and *Delete*, image previews, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON.
-- **Packs, rarities and credits**: a form for everything else in the collection, and buttons to put the rarities in order.
+- **Cards**: search and filter by kind, rarity colours, *New card*, *Duplicate* and *Delete*, an image chosen from the collection's or uploaded, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON.
+- **Packs, rarities and credits**: images of the packs, a form for everything else in the collection, and buttons to put the rarities in order.
 
-*Save* checks the collection and writes its `collection.toml`; problems come back next to the card or field. Comments in the file are lost. Images are not uploaded here: put them into the collection's folder, which the page shows. Changes are used **after a system restart** (the page says so while the file differs from what runs). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
+*Save* checks the collection and writes its `collection.toml`; problems come back next to the card or field. Comments in the file are lost. Uploaded images are stored in the folder at once; one no card uses does no harm and isn't exported. You can also put images into the folder yourself, which the page shows. Changes are used **after a system restart** (the page says so while the file differs from what runs). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
 
-Creating a collection needs the manager (`tgame run` or `tgame dev`), because it changes the setting `collections`; editing doesn't.
+Creating, enabling, disabling and removing need the manager (`tgame run` or `tgame dev`), because they change the setting `collections`; editing doesn't.
 
 ## Settings
 
@@ -637,6 +659,7 @@ Creating a collection needs the manager (`tgame run` or `tgame dev`), because it
 | `collections` | list of collection ids | `[]` | The enabled [collections](#collections), folders in `data/cards/collections/`. The first one's name and color count for a rarity several define |
 | `default_character` | id of a character card, or omit | the first character of the enabled collections | Every player can play it without owning it; the character of players who haven't chosen one. E.g. `"western/drifter"` |
 | `new_collection` | table | Common, Uncommon, Rare, Epic and the types `rifle`, `revolver`, `pistol`, `shotgun`, `arrow`, `melee`; `single`, `double`, `triple` | The `rarities`, `weapon_types` and `action_types` a collection created on the Card catalog page starts with |
+| `collection_limits` | table | see below | How big imported collections and uploaded images may be |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ "western/colt" = 1 }` (the quotes are needed because of the `/`) |
 | `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_collection` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
@@ -651,6 +674,17 @@ Creating a collection needs the manager (`tgame run` or `tgame dev`), because it
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
+
+`[settings.collection_limits]`, for [imports](#sharing-collections) and uploaded images:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `max_packed_mb` | `50` | Size of an imported file |
+| `max_unpacked_mb` | `200` | Size of everything in it, or of a collection's images together |
+| `max_file_mb` | `10` | Size of one image (or of the `collection.toml`) |
+| `max_files` | `1000` | Images in a collection |
+| `max_pack_cards` | `100` | Cards one opening of an imported pack may give |
+| `preview_images` | `12` | Images shown before importing |
 
 `[settings.combat]`:
 
@@ -800,7 +834,9 @@ src/tg_feature_cards/
   replay.py       a fight's timeline → the data of the `cards.duel` cue
   chat.py         chat replies from configured texts
   store.py        the database (see Data)
-  player_api.py   player page API; admin_api.py, collections_api.py: admin area APIs
+  sharing.py      a collection as one file: packing, unpacking, its checks
+  player_api.py   player page API; admin_api.py, collections_api.py, sharing_api.py: admin area APIs
+                  (collection_admin.py: what the last two share)
   simulate.py     the `tgame-duel` dev command
   pages/          player page and admin modules; assets/: cue templates and card images
 ```
