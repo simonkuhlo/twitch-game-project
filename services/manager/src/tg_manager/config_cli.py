@@ -45,7 +45,7 @@ def config_parser(config_option: argparse.ArgumentParser) -> argparse.ArgumentPa
     export = actions.add_parser(
         "export", parents=[config_option], help="write a settings page (or all) to a file"
     )
-    export.add_argument("section", nargs="?", help="e.g. obs or features/cards")
+    export.add_argument("section", nargs="?", help="e.g. obs or features/<name>")
     export.add_argument("--all", action="store_true", help="every settings page in one file")
     export.add_argument(
         "--full", action="store_true", help="all values, not only those that differ from defaults"

@@ -1,10 +1,10 @@
 # Checklist: structure
 
-The design rules from [CLAUDE.md](../../CLAUDE.md) and [Design principles](../dev/architecture.md#design-principles) that no tool checks yet. `lint-imports` already enforces who may import whom, `pyright` strict the types, `test_boundaries.py` that every feature is listed for import-linter.
+The design rules from [CLAUDE.md](../../CLAUDE.md) and [Design principles](../dev/architecture.md#design-principles) that no tool checks yet. `lint-imports` already enforces who may import whom, `pyright` strict the types, `test_boundaries.py` that every feature is listed for import-linter and that `packages/` and `services/` name no installed feature outside comments and docstrings.
 
 Each item says how to look, and whether a tool could take it over (*automatable*).
 
-- [ ] **Infrastructure is feature-agnostic.** `packages/` and `services/` don't name a feature: no feature key, action name (`cards.`), cue name or feature-specific word in code, text users see, templates or default config. Examples in docstrings and comments (``cards.open_pack``) are fine. Look: `rg -n "cards" packages services --glob "!**/tests/**"` and skip the docstring hits. *Automatable:* a test that greps infrastructure for every installed feature key.
+- [ ] **Infrastructure is feature-agnostic.** `test_infrastructure_names_no_feature` in `test_boundaries.py` searches for the feature keys (`cards`); what it can't know is a feature's vocabulary. Look for feature-specific words in code, text users see, templates or default config added since the last session, e.g. `rg -n -i -w "packs?|duels?|weapons?|traits?" packages services --glob "!**/tests/**"`. Examples in docstrings and comments are fine.
 - [ ] **Configuration over code.** No tunable values as literals in logic: texts shown to viewers, costs, cooldowns, timings, pools, mappings. Look at code added since the last session for string literals that reach chat or the overlay and for magic numbers.
 - [ ] **Presentation is swappable.** No asset paths, colors, sizes or markup in Python; overlay templates, images and sounds are referenced by key or path through config. Look: `rg -n "\.(png|svg|webp|mp3|css)\b|#[0-9a-fA-F]{6}" --type py`. *Automatable:* the same search as a test.
 - [ ] **Features are self-contained.** Everything of a feature lives in `features/<key>/` (actions, handlers, settings, defaults, cue templates, assets, storage, pages). A change for a feature that touched `packages/` or `services/` extended the *generic* API instead of adding a special case.
