@@ -30,8 +30,8 @@ logger = logging.getLogger("tgame")
 DEV_HELP = """\
 Commands:
   <action> [viewer] [key=value...] [input...]
-                                 trigger an action, e.g. "cards.open_pack alice pack=starter"
-                                 (a unique suffix like "open_pack" works too; without
+                                 trigger an action, e.g. "<feature>.<name> alice key=value"
+                                 (its name alone works too if it is unique; without
                                  key=value, the args of the action's first trigger are used)
   scene <name...>                pretend OBS switched to scene <name>
   status                         show the active scenario and its actions
