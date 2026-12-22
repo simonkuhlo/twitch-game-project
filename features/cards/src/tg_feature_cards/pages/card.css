@@ -3,7 +3,7 @@
 
 :root {
   --card-detailed-w: 200px;
-  --card-detailed-h: 310px;
+  --card-detailed-h: 402px;
   --card-compact-w: 120px;
   --card-compact-h: 110px;
 }
@@ -46,6 +46,15 @@
 .card-stats { width: 100%; border-collapse: collapse; }
 .card-stats th { text-align: left; font-weight: 400; padding: 0 4px 0 0; white-space: nowrap; }
 .card-stats td { text-align: right; color: var(--text); padding: 0; white-space: nowrap; }
+
+/* the passive of a weapon or character, below its stats */
+.card-passive { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); }
+.card-passive b {
+  display: block; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-passive p {
+  margin: 0; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
 
 /* compact: image, name */
 .card-face.compact { width: var(--card-compact-w); height: var(--card-compact-h); }

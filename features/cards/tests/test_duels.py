@@ -11,7 +11,7 @@ import pytest
 
 from tg_contracts import ActionTriggered, Message, PlayCue, SendChatMessage, Viewer
 from tg_feature_cards import CardsSettings, feature, store
-from tg_feature_cards.domain import Character, TraitCard, WeaponCard
+from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
 from tg_feature_cards.duels import target_login
@@ -258,6 +258,29 @@ def test_replay_shows_traits_and_draws(tmp_path: Path):
     assert data["result"] == "Draw!"
     assert [(p["text"], p["kind"]) for p in fighters[0]["popups"]] == [("Smoke Bomb", "burn")]
     assert [(p["text"], p["kind"]) for p in fighters[1]["popups"]] == [("Smoke Bomb", "debuff")]
+
+
+def test_replay_names_the_passive_not_the_card():
+    gun = GUN.model_copy(
+        update={
+            "passive": Passive.model_validate(
+                {
+                    "name": "Warmed Up",
+                    "rules": [
+                        {"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}
+                    ],
+                }
+            )
+        }
+    )
+    a = Combatant(name="Alice", character=character(), weapons=(gun,))
+    b = Combatant(name="Bob", character=character())
+    result = simulate([[a], [b]], CombatRules(time_limit=1), random.Random(1))
+    data, _ = replay_data(
+        result, (a, b), replay=ReplaySettings(), cards={"gun": gun}, character_image={}
+    )
+    fighters: Any = data["fighters"]
+    assert [(p["text"], p["kind"]) for p in fighters[0]["popups"]] == [("Warmed Up", "trait")]
 
 
 def test_replay_shows_a_blocked_hit_without_a_health_change():

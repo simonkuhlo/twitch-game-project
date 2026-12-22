@@ -18,6 +18,7 @@ from tg_feature_cards.domain.cards import (
     SlotGroup,
     TraitCard,
     WeaponCard,
+    effect_name,
     is_equipable,
 )
 from tg_feature_cards.domain.catalog import Catalog
@@ -28,6 +29,7 @@ from tg_feature_cards.domain.characters import (
     loadout_problems,
 )
 from tg_feature_cards.domain.packs import Pack, roll_pack
+from tg_feature_cards.domain.traits import Passive
 
 __all__ = [
     "CARD_KINDS",
@@ -42,6 +44,7 @@ __all__ = [
     "EquipableKind",
     "Loadout",
     "Pack",
+    "Passive",
     "Rarity",
     "SlotGroup",
     "StrictModel",
@@ -49,6 +52,7 @@ __all__ = [
     "WeaponCard",
     "auto_equip",
     "clean_loadout",
+    "effect_name",
     "is_equipable",
     "loadout_problems",
     "roll_pack",

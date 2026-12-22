@@ -2,8 +2,8 @@
 // config/features/cards.toml. The manager saves them (keeping comments and checking them like
 // its settings page does); they apply when the system restarts.
 //
-// Common fields, weapon stats and character stats have their own inputs; a trait's rules
-// (triggers and effects) and a character's slot groups are edited as JSON. The manager's
+// Common fields, weapon stats and character stats have their own inputs, and so do the name and
+// description of a passive; rules (triggers and effects) of traits and passives and a character's slot groups are edited as JSON. The manager's
 // settings page offers a form for those too.
 
 import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
@@ -25,6 +25,8 @@ const STAT_FIELDS = [
   ["crit_chance", "Crit chance %", "Chance that a hit is critical (0–100)"],
   ["action_rate", "Action rate (s)", "Seconds between two actions (> 0)"],
 ];
+// What a new passive starts with: valid, so the card can be saved right away.
+const BLANK_RULES = [{ on: "hit", effects: [{ type: "modify", stat: "crit_chance", add: 1 }] }];
 const KINDS = ["weapon", "trait", "burn_trait", "character"];
 
 export function AdminPage() {
@@ -119,7 +121,7 @@ function Editor({ loaded, reload }) {
         <section class="card">
           <${CardForm} key=${selected} card=${card} loaded=${loaded} update=${update}
             problems=${problemsAt(selected)}
-            setJsonError=${(message) => setJsonErrors(withError(jsonErrors, selected, message))} />
+            setJsonError=${(field) => (message) => setJsonErrors((errors) => withError(errors, `${selected}.${field}`, message))} />
           <div class="row">
             <button class="ghost" onClick=${() => add({ ...clone(card), id: freshId(card.id, ids), name: `${card.name} (copy)` })}>Duplicate</button>
             <button class="danger" onClick=${remove}>Delete</button>
@@ -193,18 +195,43 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
           <label title=${hint}>${label}</label>
           <${NumberField} value=${card[key]} onChange=${num(key)} title=${hint} />`)}
         <label>≈ Damage/second</label>
-        <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits and traits)</span>`}
+        <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits, traits and passives)</span>`}
       ${trait && html`
         <label>Rules (JSON)</label>
-        <${JsonListEditor} value=${card.rules || []} onChange=${(rules) => update({ rules })} setError=${setJsonError} />`}
+        <${JsonListEditor} value=${card.rules || []} onChange=${(rules) => update({ rules })} setError=${setJsonError("rules")} />`}
       ${character && html`
         ${STAT_FIELDS.map(([key, label, hint]) => html`
           <label title=${hint}>${label}</label>
           <${NumberField} value=${card.stats?.[key]} onChange=${stat(key)} title=${hint} />`)}
         <label>Slot groups (JSON)</label>
-        <${JsonListEditor} value=${card.slots || []} onChange=${(slots) => update({ slots })} setError=${setJsonError} />
+        <${JsonListEditor} value=${card.slots || []} onChange=${(slots) => update({ slots })} setError=${setJsonError("slots")} />
         <span class="hint">Each { "id", "name", "amount", "kinds" }; kinds empty: any weapon or trait</span>`}
+      ${(weapon || character) && html`
+        <${PassiveFields} passive=${card.passive} weapon=${weapon} setError=${setJsonError("passive")}
+          onChange=${(passive) => update({ passive })} />`}
     </div>`;
+}
+
+function PassiveFields({ passive, weapon, onChange, setError }) {
+  if (!passive) {
+    const add = () => onChange({ name: "New passive", description: "", rules: BLANK_RULES });
+    return html`
+      <label>Passive</label>
+      <span><button class="ghost" onClick=${add}>Add a passive</button></span>`;
+  }
+  const remove = () => { setError(null); onChange(null); };
+  const text = (key) => (e) => onChange({ ...passive, [key]: e.target.value });
+  return html`
+    <label>Passive</label>
+    <span class="row">
+      <input class="grow" aria-label="Passive name" value=${passive.name} onInput=${text("name")} />
+      <button class="ghost" onClick=${remove}>Remove</button>
+    </span>
+    <label>Passive text</label>
+    <textarea rows="2" aria-label="Passive text" value=${passive.description} onInput=${text("description")}></textarea>
+    <label>Passive rules (JSON)</label>
+    <${JsonListEditor} value=${passive.rules} onChange=${(rules) => onChange({ ...passive, rules })} setError=${setError} />
+    <span class="hint">Like a trait's rules; "max_fires" limits a rule per fight.${weapon && " Only for this weapon, unless a rule or effect has \"any_weapon\": true."}</span>`;
 }
 
 // A number box that keeps the text as typed: writing the parsed number back on every keystroke

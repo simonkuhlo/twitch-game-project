@@ -65,7 +65,8 @@ function WeaponDetails({ card }) {
       ["Reload", `${w.reload_time}s`],
       ["Ammo", w.max_loaded_ammo],
       ["Crit", `×${w.crit_multiplier}`],
-    ]} />`;
+    ]} />
+    <${Passive} passive=${card.passive} />`;
 }
 
 function CharacterDetails({ card }) {
@@ -80,6 +81,17 @@ function CharacterDetails({ card }) {
         ["Acts", `${c.stats.action_rate}s`],
       ]} />
       <${StatTable} rows=${c.slots.map((s) => [s.name, s.amount])} />
+    </div>
+    <${Passive} passive=${card.passive} />`;
+}
+
+// A weapon's or character's passive. The text is cut off when long; hovering shows all of it.
+function Passive({ passive }) {
+  if (!passive) return null;
+  return html`
+    <div class="card-passive" title=${`${passive.name}: ${passive.description}`}>
+      <b>${passive.name}</b>
+      <p>${passive.description}</p>
     </div>`;
 }
 

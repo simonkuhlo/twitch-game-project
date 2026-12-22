@@ -10,14 +10,21 @@ Every card has the base attributes (``id``, ``name``, ``rarity``, ``weight``, ..
 
 Weapons and traits are **equipable**: they go into a character's slot groups and take up
 their ``size`` there. Characters are not equipable: a player owning one can choose it.
+
+Weapons and characters can have a ``passive``: rules like a trait's that come with the card.
 """
 
-from typing import Annotated, Literal, TypeIs
+from typing import Annotated, Literal, Self, TypeIs
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import ID_PATTERN, StrictModel
-from tg_feature_cards.domain.traits import TraitRule
+from tg_feature_cards.domain.traits import (
+    Passive,
+    TraitRule,
+    check_weapon_passive,
+    refuse_any_weapon,
+)
 
 type EquipableKind = Literal["weapon", "trait", "burn_trait"]
 type CardKind = Literal["weapon", "trait", "burn_trait", "character"]
@@ -71,6 +78,15 @@ class WeaponCard(EquipableCard):
     """Shots before a reload. 0: never needs reloading (e.g. melee)."""
     crit_multiplier: float = Field(ge=1)
     """Damage multiplier of a critical hit."""
+    passive: Passive | None = None
+    """Works while the weapon is equipped, and only for this weapon unless its rules say
+    otherwise (``any_weapon``)."""
+
+    @model_validator(mode="after")
+    def _passive_can_work(self) -> Self:
+        if self.passive is not None:
+            check_weapon_passive(self.passive, self.weapon_type, self.action_type)
+        return self
 
 
 class TraitCard(EquipableCard):
@@ -78,6 +94,13 @@ class TraitCard(EquipableCard):
     """``burn_trait``: used up when its effect activates."""
     rules: tuple[TraitRule, ...] = ()
     """What the trait does in combat (see :mod:`tg_feature_cards.domain.traits`)."""
+
+    @model_validator(mode="after")
+    def _rules_fit_the_kind(self) -> Self:
+        refuse_any_weapon(self.rules)
+        if self.kind == "burn_trait" and any(rule.max_fires is not None for rule in self.rules):
+            raise ValueError("a burn trait fires only once, so it can't have `max_fires`")
+        return self
 
 
 class BaseStats(StrictModel):
@@ -110,6 +133,14 @@ class Character(_CardBase):
     stats: BaseStats
     slots: tuple[SlotGroup, ...] = Field(min_length=1)
     """Slot groups in order. Auto-equip fills the first group that fits."""
+    passive: Passive | None = None
+    """What the character does in combat by itself, whatever is equipped."""
+
+    @model_validator(mode="after")
+    def _passive_can_work(self) -> Self:
+        if self.passive is not None:
+            refuse_any_weapon(self.passive.rules)
+        return self
 
 
 type Card = Annotated[WeaponCard | TraitCard | Character, Field(discriminator="kind")]
@@ -119,3 +150,17 @@ type Card = Annotated[WeaponCard | TraitCard | Character, Field(discriminator="k
 def is_equipable(card: Card) -> TypeIs[WeaponCard | TraitCard]:
     """Whether the card goes into slot groups (a weapon or a trait, not a character)."""
     return isinstance(card, EquipableCard)
+
+
+def rules_of(card: Card) -> tuple[TraitRule, ...]:
+    """What the card does in combat besides its stats: a trait's rules or the passive's."""
+    if isinstance(card, TraitCard):
+        return card.rules
+    return card.passive.rules if card.passive else ()
+
+
+def effect_name(card: Card) -> str:
+    """What to call the card's rules when they fire: the passive's name, or the trait's."""
+    if isinstance(card, TraitCard) or card.passive is None:
+        return card.name
+    return card.passive.name

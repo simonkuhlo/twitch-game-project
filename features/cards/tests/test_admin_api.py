@@ -213,7 +213,7 @@ async def test_character_and_loadout(
     assert data["active_character"] == settings.default_character
     assert data["chosen_character"] == "sharpshooter"
     playable = {c["id"]: c["playable"] for c in data["characters"]}
-    assert playable == {"gunslinger": True, "sharpshooter": False}
+    assert {id for id, can in playable.items() if can} == {"gunslinger"}
 
     await give(storage, settings, "longbow")
     response = await client.put(f"{URL}/loadout/gunslinger", json={"slots": {"weapons": []}})
@@ -340,6 +340,11 @@ async def test_catalog_editor_loads_and_saves_through_the_manager(
     cards = data["cards"]
     first_weapon = next(i for i, card in enumerate(cards) if card["kind"] == "weapon")
     cards[first_weapon]["damage"] = 99
+    cards[first_weapon]["passive"] = {
+        "name": "Lucky",
+        "description": "",
+        "rules": [{"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}],
+    }
 
     saved = (await client.put("/admin/catalog/edit", json={"cards": cards, "version": "v1"})).json()
     assert saved["outcome"] == "saved"

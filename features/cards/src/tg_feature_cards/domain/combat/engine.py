@@ -10,7 +10,7 @@ How a fight runs:
 
 1. Initiative: a random order of all fighters, rolled once. It breaks ties whenever things
    happen at the same time, so no side has a built-in advantage.
-2. ``combat_start`` traits fire, in initiative order. Then every fighter's health is set to
+2. ``combat_start`` rules fire, in initiative order. Then every fighter's health is set to
    their max health.
 3. Every fighter loops: wait for the action rate, then act. The action is *Use weapon* with
    the first ready weapon in slot order; without one, the fighter does nothing and waits
@@ -20,10 +20,15 @@ How a fight runs:
 
 At the same moment, weapon timers and expiring modifiers come before actions, so a weapon
 that gets ready at 2.0 s can be used by an action at 2.0 s.
+
+Rules come from the character's passive, the weapons' passives (in slot order) and the
+traits (in slot order), and fire in that order: a passive that saves its owner fires before a
+burn trait is used up.
 """
 
 import heapq
 import random
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -31,7 +36,7 @@ from typing import Literal
 from pydantic import Field
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.cards import Card, Character, TraitCard, WeaponCard
+from tg_feature_cards.domain.cards import Card, Character, TraitCard, WeaponCard, rules_of
 from tg_feature_cards.domain.characters import clean_loadout
 from tg_feature_cards.domain.combat.stats import Modifier, base_value, evaluate
 from tg_feature_cards.domain.combat.timeline import (
@@ -51,6 +56,7 @@ from tg_feature_cards.domain.combat.timeline import (
     TraitFired,
 )
 from tg_feature_cards.domain.traits import (
+    OWN_ATTACK_TRIGGERS,
     BlockEffect,
     Effect,
     ModifyEffect,
@@ -58,6 +64,7 @@ from tg_feature_cards.domain.traits import (
     SetHealthEffect,
     Stat,
     Target,
+    TraitRule,
     Trigger,
     WeaponFilter,
 )
@@ -130,9 +137,16 @@ class _Weapon:
 
 
 @dataclass(eq=False, kw_only=True)
-class _Trait:
-    card: TraitCard
+class _Source:
+    """A card whose rules can fire: a trait, or a weapon or character with a passive."""
+
+    card: Card
+    rules: tuple[TraitRule, ...]
+    weapon: _Weapon | None = None
+    """Set for a weapon's passive: that weapon."""
     burned: bool = False
+    fires: Counter[int] = field(default_factory=Counter[int])
+    """Rule index → how often it fired, for ``max_fires``."""
 
 
 @dataclass(eq=False, kw_only=True)
@@ -141,7 +155,8 @@ class _Fighter:
     side: int
     character: Character
     weapons: list[_Weapon]
-    traits: list[_Trait]
+    sources: list[_Source]
+    """In firing order: character, weapons, traits."""
     rank: int = 0
     """Position in the initiative order."""
     health: float = 0
@@ -150,6 +165,19 @@ class _Fighter:
     """A ``block`` effect stops the hit being resolved right now."""
     modifiers: list[Modifier] = field(default_factory=list[Modifier])
     burned: list[str] = field(default_factory=list[str])
+
+
+def _fighter(c: Combatant, side: int) -> _Fighter:
+    weapons = [
+        _Weapon(card=card, slot=slot, ammo=card.max_loaded_ammo or None)
+        for slot, card in enumerate(c.weapons)
+    ]
+    sources = [
+        _Source(card=c.character, rules=rules_of(c.character)),
+        *(_Source(card=w.card, rules=rules_of(w.card), weapon=w) for w in weapons),
+        *(_Source(card=card, rules=card.rules) for card in c.traits),
+    ]
+    return _Fighter(name=c.name, side=side, character=c.character, weapons=weapons, sources=sources)
 
 
 _TIMERS = 0  # phase of weapon timers and expiring modifiers: before actions at the same time
@@ -169,18 +197,7 @@ class _Combat:
         self.winner: int | None = None
         self.ended = False
         self.fighters = [
-            _Fighter(
-                name=c.name,
-                side=side_index,
-                character=c.character,
-                weapons=[
-                    _Weapon(card=card, slot=slot, ammo=card.max_loaded_ammo or None)
-                    for slot, card in enumerate(c.weapons)
-                ],
-                traits=[_Trait(card=card) for card in c.traits],
-            )
-            for side_index, side in enumerate(sides)
-            for c in side
+            _fighter(c, side_index) for side_index, side in enumerate(sides) for c in side
         ]
 
     # --- Main loop ---
@@ -236,7 +253,7 @@ class _Combat:
     def stat(self, fighter: _Fighter, stat: Stat, weapon: _Weapon | None = None) -> float:
         card = weapon.card if weapon else None
         base = base_value(stat, fighter.character.stats, card)
-        value = evaluate(stat, base, fighter.modifiers, card)
+        value = evaluate(stat, base, fighter.modifiers, card, weapon.slot if weapon else None)
         if stat == "action_rate":
             return max(value, self.rules.min_action_rate)
         return value
@@ -248,7 +265,9 @@ class _Combat:
             character=fighter.character.id,
             max_health=self.stat(fighter, "max_health"),
             weapons=tuple(weapon.card.id for weapon in fighter.weapons),
-            traits=tuple(trait.card.id for trait in fighter.traits),
+            traits=tuple(
+                source.card.id for source in fighter.sources if isinstance(source.card, TraitCard)
+            ),
         )
 
     # --- The character loop ---
@@ -275,7 +294,7 @@ class _Combat:
         if target is None:
             return
         card = weapon.card
-        self.fire(fighter, "before_attack", card)
+        self.fire(fighter, "before_attack", weapon)
         # 1. Check prerequisites: no ammo → straight to the end (reload).
         if weapon.ammo is not None and weapon.ammo <= 0:
             self.end_action(fighter, weapon)
@@ -298,7 +317,7 @@ class _Combat:
                 damage *= self.stat(fighter, "crit_multiplier", weapon)
             # The target's traits may block the hit.
             target.blocking = False
-            self.fire(target, "incoming_crit" if crit else "incoming_hit", card)
+            self.fire(target, "incoming_crit" if crit else "incoming_hit", weapon)
         blocked = hit and target.blocking
         if blocked:
             damage = 0.0
@@ -322,19 +341,19 @@ class _Combat:
             pass  # neither a hit nor a miss for anybody's traits
         elif hit:
             # 6. Apply damage.
-            self.damage(target, damage, weapon=card)
+            self.damage(target, damage, weapon=weapon)
             if self.ended:
                 return
-            self.fire(fighter, "hit", card)
+            self.fire(fighter, "hit", weapon)
             if crit:
-                self.fire(fighter, "crit", card)
+                self.fire(fighter, "crit", weapon)
         else:
-            self.fire(fighter, "miss", card)
+            self.fire(fighter, "miss", weapon)
         # 7. End action: cycle, or reload when out of ammo.
         self.end_action(fighter, weapon)
-        self.fire(fighter, "after_attack", card)
+        self.fire(fighter, "after_attack", weapon)
 
-    def damage(self, target: _Fighter, amount: float, *, weapon: WeaponCard) -> None:
+    def damage(self, target: _Fighter, amount: float, *, weapon: _Weapon) -> None:
         target.health -= amount
         if target.health > 0:
             self.fire(target, "damage_taken", weapon)
@@ -388,35 +407,46 @@ class _Combat:
 
         self.schedule(self.stat(fighter, "cycle_time", weapon), _TIMERS, fighter, ready)
 
-    # --- Traits ---
+    # --- Traits and passives ---
 
-    def fire(self, owner: _Fighter, trigger: Trigger, weapon: WeaponCard | None = None) -> None:
-        """Run the owner's rules for ``trigger``, in slot order."""
-        weapon_type = weapon.weapon_type if weapon else None
-        action_type = weapon.action_type if weapon else None
-        for trait in owner.traits:
-            if trait.burned:
+    def fire(self, owner: _Fighter, trigger: Trigger, weapon: _Weapon | None = None) -> None:
+        """Run the owner's rules for ``trigger``, in the order of ``owner.sources``.
+        ``weapon``: the one attacking, the owner's or the one the owner is attacked with."""
+        weapon_type = weapon.card.weapon_type if weapon else None
+        action_type = weapon.card.action_type if weapon else None
+        for source in owner.sources:
+            card = source.card
+            if source.burned:
                 continue
             if trigger == "lethal_damage" and owner.health > 0:
-                break  # already saved by an earlier trait: don't use up more
+                break  # already saved by an earlier card: don't use up more
             if trigger in ("incoming_hit", "incoming_crit") and owner.blocking:
-                break  # already blocked by an earlier trait
-            for rule in trait.card.rules:
+                break  # already blocked by an earlier card
+            # A weapon's passive reacts to attacks with that weapon only, unless a rule opts out.
+            other_weapon = (
+                source.weapon is not None
+                and trigger in OWN_ATTACK_TRIGGERS
+                and weapon is not source.weapon
+            )
+            for index, rule in enumerate(source.rules):
                 if rule.on != trigger or not rule.matches(weapon_type, action_type):
+                    continue
+                if other_weapon and not rule.any_weapon:
+                    continue
+                if rule.max_fires is not None and source.fires[index] >= rule.max_fires:
                     continue
                 if rule.health_below is not None and (
                     owner.health >= self.stat(owner, "max_health") * rule.health_below / 100
                 ):
                     continue
-                self.emit(
-                    TraitFired(t=self.now, fighter=owner.name, card=trait.card.id, trigger=trigger)
-                )
+                source.fires[index] += 1
+                self.emit(TraitFired(t=self.now, fighter=owner.name, card=card.id, trigger=trigger))
                 for effect in rule.effects:
-                    self.apply(owner, trait.card, effect)
-                if trait.card.kind == "burn_trait":
-                    trait.burned = True
-                    owner.burned.append(trait.card.id)
-                    self.emit(CardBurned(t=self.now, fighter=owner.name, card=trait.card.id))
+                    self.apply(owner, source, effect)
+                if card.kind == "burn_trait":
+                    source.burned = True
+                    owner.burned.append(card.id)
+                    self.emit(CardBurned(t=self.now, fighter=owner.name, card=card.id))
                     break
 
     def targets(self, owner: _Fighter, target: Target) -> list[_Fighter]:
@@ -428,14 +458,19 @@ class _Combat:
             case "all":
                 return [f for f in self.fighters if f.alive]
 
-    def apply(self, owner: _Fighter, card: TraitCard, effect: Effect) -> None:
+    def apply(self, owner: _Fighter, source: _Source, effect: Effect) -> None:
+        stack_source = (owner.name, source.weapon.slot) if source.weapon else None
         match effect:
             case ModifyEffect():
                 for target in self.targets(owner, effect.target):
-                    self.add_modifier(owner, target, card, effect)
+                    self.add_modifier(owner, target, source, effect)
             case ResetEffect():
                 for target in self.targets(owner, effect.target):
-                    removed = [m for m in target.modifiers if m.stack == effect.stack]
+                    removed = [
+                        m
+                        for m in target.modifiers
+                        if m.stack == effect.stack and m.stack_source == stack_source
+                    ]
                     if removed:
                         target.modifiers = [m for m in target.modifiers if m not in removed]
                         self.emit(
@@ -453,15 +488,25 @@ class _Combat:
             case SetHealthEffect():
                 owner.health = min(effect.health, self.stat(owner, "max_health"))
                 self.emit(
-                    HealthSet(t=self.now, fighter=owner.name, card=card.id, health=owner.health)
+                    HealthSet(
+                        t=self.now, fighter=owner.name, card=source.card.id, health=owner.health
+                    )
                 )
 
     def add_modifier(
-        self, owner: _Fighter, target: _Fighter, card: TraitCard, effect: ModifyEffect
+        self, owner: _Fighter, target: _Fighter, source: _Source, effect: ModifyEffect
     ) -> None:
+        card = source.card
+        slot = source.weapon.slot if source.weapon else None
+        stack_source = (owner.name, slot) if slot is not None else None
+        only_slot = None if effect.any_weapon else slot
         stacks = 1
         if effect.stack is not None:
-            same = [m for m in target.modifiers if m.stack == effect.stack]
+            same = [
+                m
+                for m in target.modifiers
+                if m.stack == effect.stack and m.stack_source == stack_source
+            ]
             if len(same) >= effect.max_stacks:
                 target.modifiers.remove(same[0])  # the oldest one makes room
                 same = same[1:]
@@ -472,8 +517,10 @@ class _Combat:
             add=effect.add,
             multiply=effect.multiply,
             only=WeaponFilter(weapon_types=effect.weapon_types, action_types=effect.action_types),
+            only_slot=only_slot,
             card=card.id,
             stack=effect.stack,
+            stack_source=stack_source,
             until=until,
         )
         target.modifiers.append(modifier)
@@ -488,6 +535,7 @@ class _Combat:
                 multiply=effect.multiply,
                 weapon_types=effect.weapon_types,
                 action_types=effect.action_types,
+                only_slot=only_slot,
                 until=until,
                 stacks=stacks,
             )
