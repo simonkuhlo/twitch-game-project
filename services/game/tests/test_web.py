@@ -44,6 +44,8 @@ class FakeTwitch:
         self.token_client_id = "cid"
         self.revoked: list[str] = []
         self.device_scopes: list[str] = []
+        self.failures: dict[str, int | None] = {}
+        """Path → HTTP status it answers with (``None``: the network is down)."""
 
     @property
     def transport(self) -> httpx2.MockTransport:
@@ -53,6 +55,11 @@ class FakeTwitch:
         form = {
             k: v[0] for k, v in parse_qs(request.content.decode(), keep_blank_values=True).items()
         }
+        if request.url.path in self.failures:
+            status = self.failures[request.url.path]
+            if status is None:
+                raise httpx2.ConnectError("network is down", request=request)
+            return httpx2.Response(status, text="Service Unavailable")
         match request.url.path:
             case "/oauth2/device":
                 self.device_scopes.append(form["scopes"])
@@ -221,6 +228,61 @@ async def test_device_login(client: httpx2.AsyncClient, twitch: FakeTwitch):
     assert twitch.revoked == ["viewer-token"], "the token is thrown away right after"
     gone = await client.post(f"/api/login/device/{started['id']}", headers=HEADERS)
     assert gone.json()["status"] == "failed"
+
+
+@pytest.mark.parametrize("failure", [503, 429, None])
+async def test_device_login_can_be_retried_when_twitch_fails(
+    client: httpx2.AsyncClient, twitch: FakeTwitch, failure: int | None
+):
+    twitch.failures["/oauth2/device"] = failure
+    response = await client.post("/api/login/device", headers=HEADERS)
+    assert response.status_code == 502
+    assert "Try again" in response.json()["detail"]
+
+    twitch.failures.clear()
+    assert (await client.post("/api/login/device", headers=HEADERS)).status_code == 200
+
+
+@pytest.mark.parametrize("failure", [503, 429, None])
+@pytest.mark.parametrize("path", ["/oauth2/token", "/oauth2/validate"])
+async def test_device_login_survives_a_failing_poll(
+    client: httpx2.AsyncClient, twitch: FakeTwitch, path: str, failure: int | None
+):
+    twitch.polls_until_confirmed = 0
+    started = (await client.post("/api/login/device", headers=HEADERS)).json()
+    url = f"/api/login/device/{started['id']}"
+
+    twitch.failures[path] = failure
+    status = (await client.post(url, headers=HEADERS)).json()
+    assert status["status"] == "pending"
+    assert "isn't answering" in status["message"]
+    assert twitch.revoked == []
+
+    if path == "/oauth2/validate":
+        twitch.failures = {"/oauth2/token": 400}  # Twitch gives out the token only once
+    else:
+        twitch.failures.clear()
+    assert (await client.post(url, headers=HEADERS)).json()["status"] == "done"
+    assert twitch.revoked == ["viewer-token"]
+
+
+async def test_login_works_without_the_display_name(client: httpx2.AsyncClient, twitch: FakeTwitch):
+    twitch.polls_until_confirmed = 0
+    twitch.failures["/helix/users"] = None
+    started = (await client.post("/api/login/device", headers=HEADERS)).json()
+    status = (await client.post(f"/api/login/device/{started['id']}", headers=HEADERS)).json()
+    assert status["viewer"]["display_name"] == "alice"
+
+
+async def test_redirect_login_says_try_again_when_twitch_fails(tmp_path: Path, twitch: FakeTwitch):
+    twitch.failures["/oauth2/validate"] = 503
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        await client.get("/login/twitch")
+        body = {"access_token": "implicit-token", "state": client.cookies[STATE_COOKIE]}
+        response = await client.post("/api/login/token", json=body, headers=HEADERS)
+        assert response.status_code == 502
+        assert "Try again" in response.json()["detail"]
+        assert twitch.revoked == ["implicit-token"]
 
 
 async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch):

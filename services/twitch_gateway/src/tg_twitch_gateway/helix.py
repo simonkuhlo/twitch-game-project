@@ -13,7 +13,7 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, ConfigDict
 
-from tg_twitch_gateway.auth import UNAUTHORIZED, TwitchAuth, error_message
+from tg_twitch_gateway.auth import UNAUTHORIZED, TwitchAuth, error_message, is_temporary
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,11 @@ class TwitchApiError(Exception):
         super().__init__(f"{status}: {message}")
         self.status = status
         self.message = message
+
+    @property
+    def temporary(self) -> bool:
+        """Whether the same request can succeed later."""
+        return is_temporary(self.status)
 
 
 class GlobalCooldown(BaseModel):
@@ -104,7 +109,13 @@ class Helix:
                 headers={"Client-Id": self._auth.client_id, "Authorization": f"Bearer {token}"},
             )
             if response.status_code == UNAUTHORIZED and attempt == 0:
-                await self._auth.refresh(token)
+                try:
+                    await self._auth.refresh(token)
+                except httpx2.HTTPStatusError as error:
+                    raise TwitchApiError(
+                        error.response.status_code,
+                        f"can't renew the login: {error_message(error.response)}",
+                    ) from error
                 continue
             if not response.is_success:
                 raise TwitchApiError(response.status_code, error_message(response))

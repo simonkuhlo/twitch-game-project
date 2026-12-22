@@ -69,7 +69,9 @@ def states(manager: Manager) -> dict[str, str]:
 
 async def test_starts_and_stops_the_system(manager: Manager):
     await manager.start_system()
-    await asyncio.sleep(0.1)
+    async with asyncio.timeout(30):  # only against hangs: a slow CI runner takes a while
+        while manager.snapshot().scenario is None:  # noqa: ASYNC110 - simplest in tests
+            await asyncio.sleep(0.01)
     assert states(manager) == {"game": "running", "overlay": "running"}
     assert manager.snapshot().scenario == ScenarioInfo(
         name="all",

@@ -42,7 +42,7 @@ from tg_contracts import (
     Viewer,
 )
 from tg_runtime import Backoff, ConnectionMonitor, EventBus, log_context
-from tg_twitch_gateway.auth import TwitchAuth, TwitchUser
+from tg_twitch_gateway.auth import TwitchAuth, TwitchAuthError, TwitchUser, is_temporary
 from tg_twitch_gateway.eventsub import EventSubClosed, Notification, run_session
 from tg_twitch_gateway.helix import Helix, Redemption, TwitchApiError
 from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome, RewardTarget
@@ -128,6 +128,7 @@ class TwitchGateway:
         self._reward_targets: dict[str, RewardTarget] = {}
         self._ledger: Ledger | None = None
         self._sync_lock = asyncio.Lock()
+        self._sync_retry: asyncio.Task[None] | None = None
         self._catch_up_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
         self._monitor = ConnectionMonitor(
@@ -210,7 +211,9 @@ class TwitchGateway:
                 finally:
                     await self._bus.publish(OperatorPromptCleared(key=LOGIN_PROMPT))
             except (httpx2.TransportError, httpx2.HTTPStatusError) as error:
-                if isinstance(error, httpx2.HTTPStatusError) and error.response.status_code < 500:
+                if isinstance(error, httpx2.HTTPStatusError) and not is_temporary(
+                    error.response.status_code
+                ):
                     raise
                 await self._monitor.failed(f"can't sign in: {error}")
 
@@ -224,7 +227,7 @@ class TwitchGateway:
                 )
                 detail = "EventSub session ended"
             except TwitchApiError as error:
-                if error.status < 500:
+                if not error.temporary:
                     raise  # e.g. a missing permission: reconnecting won't help
                 detail = str(error)
             except NETWORK_ERRORS as error:
@@ -251,6 +254,8 @@ class TwitchGateway:
                     conditions[event_type],
                 )
             except TwitchApiError as error:
+                if error.temporary:
+                    raise  # reconnect and subscribe to everything again
                 # One missing event type (e.g. the Twitch CLI mock server doesn't know
                 # channel.chat.message) shouldn't take the other one down with it.
                 logger.error("Can't subscribe to %s, %s won't work: %s", event_type, purpose, error)
@@ -271,10 +276,11 @@ class TwitchGateway:
         # or Twitch's keepalive deadline could pass.
         self._spawn(self._handle(notification))
 
-    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> None:
+    def _spawn(self, coroutine: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def _handle(self, notification: Notification) -> None:
         try:
@@ -358,8 +364,33 @@ class TwitchGateway:
         await self._sync_rewards()
 
     async def _sync_rewards(self) -> None:
+        """Bring the rewards on Twitch in line with the bindings; if a temporary error gets in
+        the way, keep trying in the background."""
+        if await self._try_sync_rewards():
+            self._cancel_sync_retry()
+        elif self._sync_retry is None or self._sync_retry.done():
+            self._sync_retry = self._spawn(self._retry_sync_rewards())
+
+    async def _retry_sync_rewards(self) -> None:
+        backoff = Backoff(self._settings.reconnect_seconds, self._settings.reconnect_max_seconds)
+        try:
+            while True:
+                await asyncio.sleep(backoff.next_delay())
+                if await self._try_sync_rewards():
+                    logger.info("Channel point rewards are up to date again")
+                    return
+        except TwitchAuthError as error:
+            logger.error("Can't sync rewards: %s", error)  # the validation ends the service
+
+    def _cancel_sync_retry(self) -> None:
+        if self._sync_retry is not None:
+            self._sync_retry.cancel()
+            self._sync_retry = None
+
+    async def _try_sync_rewards(self) -> bool:
+        """Sync once; ``False`` if a temporary error left something to do."""
         if self._helix is None or self._bindings is None:
-            return  # not signed in yet, or no scenario known yet: sync later
+            return True  # not signed in yet, or no scenario known yet: sync later
         helix, user = self._require()
         async with self._sync_lock:
             wanted: list[tuple[str, ChannelPointTrigger]] = []
@@ -379,21 +410,29 @@ class TwitchGateway:
             try:
                 existing = await helix.get_manageable_rewards(user.user_id)
             except TwitchApiError as error:
+                if error.temporary:
+                    logger.warning("Can't sync rewards now (%s); retrying", error)
+                    return False
                 logger.error("Can't read channel point rewards (%s)%s", error, _hint(error))
-                return
-
+                return True
             except httpx2.TransportError as error:
-                logger.warning("Can't reach Twitch to sync rewards (%s); retrying later", error)
-                return
+                logger.warning("Can't reach Twitch to sync rewards (%s); retrying", error)
+                return False
 
+            complete = True
             for step in plan_sync(wanted, existing):
                 try:
                     await self._apply(helix, user.user_id, step)
                 except TwitchApiError as error:
+                    if error.temporary:
+                        logger.warning("Reward sync step %s failed (%s); retrying", step, error)
+                        complete = False
+                        continue
                     logger.error("Reward sync step %s failed: %s%s", step, error, _hint(error))
                 except httpx2.TransportError as error:
-                    logger.warning("Reward sync interrupted (%s); retrying later", error)
-                    return
+                    logger.warning("Reward sync interrupted (%s); retrying", error)
+                    return False
+            return complete
 
     async def _apply(self, helix: Helix, broadcaster_id: str, step: Step) -> None:
         match step:
@@ -421,6 +460,7 @@ class TwitchGateway:
 
     async def _disable_rewards_on_exit(self) -> None:
         """Best effort: rewards redeemed while the game isn't running would just pile up."""
+        self._cancel_sync_retry()  # or it could enable them again
         if self._helix is None or self._user is None:
             return
         try:
@@ -470,7 +510,7 @@ class TwitchGateway:
             logger.warning("Can't reach Twitch (%s); %s is sent later", error, entry.redemption_id)
             return
         except TwitchApiError as error:
-            if error.status >= 500 or error.status == 429:
+            if error.temporary:
                 logger.warning("Twitch is busy (%s); %s is sent later", error, entry.redemption_id)
                 return
             # e.g. someone fulfilled or refunded it by hand meanwhile: retrying won't help

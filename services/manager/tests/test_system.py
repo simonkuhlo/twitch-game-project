@@ -115,8 +115,14 @@ async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
     # Subscribing to the base type observes it without competing.
     system.bus.subscribe(Command, record)
     await system.supervisor.start_all()
-    await asyncio.sleep(0.2)  # let services subscribe and the overlay bind
     try:
+        # Until the game has a scenario it ignores actions. It gets one last while starting, after
+        # opening its database and the player page, which can take long on a CI runner. The
+        # timeout only guards against a hang.
+        async with asyncio.timeout(30):
+            await system.overlay.listening.wait()
+            while system.game.scenario is None:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
         assert system.supervisor.state("overlay") == "running"
         await system.bus.publish(
             ActionTriggered(

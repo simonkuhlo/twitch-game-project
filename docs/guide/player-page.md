@@ -96,6 +96,7 @@ The page changes player data, so it has the same protections as the [manager UI]
 | Problem | Cause and fix |
 |---------|---------------|
 | *Twitch logins aren't set up yet* | No `client_id` in `config/twitch.toml` / `twitch.local.toml` |
+| *Twitch isn't answering right now* | Network trouble or an error on Twitch's side. While the page shows a code it keeps trying by itself and the code stays valid; otherwise log in again in a moment |
 | Redirect login: Twitch shows *redirect_mismatch* | `redirect_url` isn't registered in the Twitch app, or differs (port, `localhost` vs `127.0.0.1`, trailing `/`) |
 | *Invalid host header* (400) | The page is bound to `127.0.0.1` but opened through another name. Use `localhost`, or set `host` |
 | The page isn't reachable from a phone | `host` is `127.0.0.1`; set `"0.0.0.0"` and open `http://<this computer's LAN IP>:8092/`. A firewall may also block the port |

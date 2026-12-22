@@ -14,6 +14,7 @@ display name once, and revoke the token right away. Nothing is stored but the se
 
 import contextlib
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 from urllib.parse import urlencode
@@ -22,7 +23,10 @@ import httpx2
 
 from tg_contracts import Viewer
 
+logger = logging.getLogger(__name__)
+
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+TOO_MANY_REQUESTS = 429
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,13 @@ class LoginFailedError(Exception):
     """Twitch said no (denied, expired, wrong app); the message is for the viewer."""
 
 
+class LoginUnavailableError(LoginFailedError):
+    """Twitch didn't answer properly (network trouble, 5xx, rate limit); asking again can work."""
+
+    def __init__(self) -> None:
+        super().__init__("Twitch isn't answering right now. Try again in a moment.")
+
+
 @dataclass(frozen=True)
 class DeviceLogin:
     device_code: str
@@ -45,6 +56,13 @@ class DeviceLogin:
     verification_uri: str
     expires_in: float
     interval: float
+
+
+@dataclass(frozen=True)
+class DeviceConfirmed:
+    """The viewer confirmed the code. Twitch hands out this token only once."""
+
+    access_token: str
 
 
 type DevicePending = Literal["pending", "slow_down"]
@@ -71,12 +89,13 @@ class TwitchLogin:
         return f"{self._app.auth_url}/authorize?{query}"
 
     async def start_device(self) -> DeviceLogin:
-        response = await self._http.post(
-            f"{self._app.auth_url}/device", data={"client_id": self._client_id, "scopes": ""}
+        response = await self._ask(
+            "POST",
+            f"{self._app.auth_url}/device",
+            data={"client_id": self._client_id, "scopes": ""},
         )
-        if response.is_client_error:
+        if not response.is_success:
             raise LoginFailedError(f"Twitch refused to start the login: {_message(response)}")
-        response.raise_for_status()
         data: dict[str, Any] = response.json()
         return DeviceLogin(
             device_code=data["device_code"],
@@ -86,9 +105,10 @@ class TwitchLogin:
             interval=float(data.get("interval", 5)),
         )
 
-    async def poll_device(self, device_code: str) -> Viewer | DevicePending:
+    async def poll_device(self, device_code: str) -> DeviceConfirmed | DevicePending:
         """Ask once whether the viewer confirmed the code."""
-        response = await self._http.post(
+        response = await self._ask(
+            "POST",
             f"{self._app.auth_url}/token",
             data={
                 "client_id": self._client_id,
@@ -98,7 +118,7 @@ class TwitchLogin:
             },
         )
         if response.is_success:
-            return await self.viewer_from_token(response.json()["access_token"])
+            return DeviceConfirmed(response.json()["access_token"])
         match _message(response):
             case "authorization_pending":
                 return "pending"
@@ -112,12 +132,17 @@ class TwitchLogin:
                 raise LoginFailedError(f"Twitch login failed: {message}")
 
     async def viewer_from_token(self, access_token: str) -> Viewer:
-        """Who the token belongs to; checks it was issued to our app, then revokes it."""
+        """Who the token belongs to; checks it was issued to our app, then revokes it.
+
+        Only :class:`LoginUnavailableError` leaves the token valid: ask again with it, or
+        :meth:`revoke` it.
+        """
+        response = await self._ask(
+            "GET",
+            f"{self._app.auth_url}/validate",
+            headers={"Authorization": f"OAuth {access_token}"},
+        )
         try:
-            response = await self._http.get(
-                f"{self._app.auth_url}/validate",
-                headers={"Authorization": f"OAuth {access_token}"},
-            )
             if not response.is_success:
                 raise LoginFailedError("Twitch didn't accept the login. Try again.")
             identity: dict[str, Any] = response.json()
@@ -126,20 +151,48 @@ class TwitchLogin:
                 raise LoginFailedError("That login is not for this app.")
             user_id = str(identity["user_id"])
             login = str(identity["login"])
-            response = await self._http.get(
+            display_name = await self._display_name(user_id, access_token) or login
+            return Viewer(id=user_id, login=login, display_name=display_name)
+        finally:
+            await self.revoke(access_token)
+
+    async def _display_name(self, user_id: str, access_token: str) -> str | None:
+        """``None`` if Twitch doesn't tell: no reason to fail a login."""
+        try:
+            response = await self._ask(
+                "GET",
                 f"{self._app.api_url}/users",
                 params={"id": user_id},
                 headers={"Authorization": f"Bearer {access_token}", "Client-Id": self._client_id},
             )
-            users: list[dict[str, Any]] = []
-            if response.is_success:
-                users = response.json().get("data", [])
-            display_name = str(users[0].get("display_name") or login) if users else login
-            return Viewer(id=user_id, login=login, display_name=display_name)
-        finally:
-            await self._revoke(access_token)
+        except LoginUnavailableError:
+            return None
+        users: list[dict[str, Any]] = response.json().get("data", []) if response.is_success else []
+        return str(users[0].get("display_name") or "") if users else None
 
-    async def _revoke(self, access_token: str) -> None:
+    async def _ask(
+        self,
+        method: str,
+        url: str,
+        *,
+        data: dict[str, str] | None = None,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx2.Response:
+        """Send a request; raises :class:`LoginUnavailableError` if a retry could help."""
+        try:
+            response = await self._http.request(
+                method, url, data=data, params=params, headers=headers
+            )
+        except httpx2.TransportError as error:
+            logger.warning("Player login: can't reach Twitch (%s)", error or type(error).__name__)
+            raise LoginUnavailableError from error
+        if response.is_server_error or response.status_code == TOO_MANY_REQUESTS:
+            logger.warning("Player login: Twitch answered %s", response.status_code)
+            raise LoginUnavailableError
+        return response
+
+    async def revoke(self, access_token: str) -> None:
         with contextlib.suppress(httpx2.HTTPError):  # it expires anyway; we never stored it
             await self._http.post(
                 f"{self._app.auth_url}/revoke",
