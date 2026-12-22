@@ -48,7 +48,13 @@ from tg_contracts import Viewer
 from tg_game.web.admins import DEV_ID_PREFIX, AdminPolicy
 from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
-from tg_game.web.twitch_login import LoginFailedError, TwitchApp, TwitchLogin
+from tg_game.web.twitch_login import (
+    DeviceConfirmed,
+    LoginFailedError,
+    LoginUnavailableError,
+    TwitchApp,
+    TwitchLogin,
+)
 from tg_runtime import (
     NO_STORE,
     AdminContribution,
@@ -133,6 +139,8 @@ class _PendingDevice:
     expires_at: float
     interval: float
     next_poll: float = field(default=0.0)
+    access_token: str | None = None
+    """Set once the viewer confirmed, until Twitch told us who they are."""
 
 
 def create_app(
@@ -258,18 +266,26 @@ def create_app(
         if now < entry.next_poll:  # never ask Twitch more often than it allows
             return DeviceStatus(status="pending")
         try:
-            result = await login.poll_device(entry.device_code)
+            if entry.access_token is None:
+                result = await login.poll_device(entry.device_code)
+                if not isinstance(result, DeviceConfirmed):
+                    if result == "slow_down":
+                        entry.interval += 5
+                    entry.next_poll = now + entry.interval
+                    return DeviceStatus(status="pending")
+                entry.access_token = result.access_token
+            viewer = await login.viewer_from_token(entry.access_token)
+        except LoginUnavailableError:
+            entry.next_poll = now + entry.interval
+            return DeviceStatus(
+                status="pending", message="Twitch isn't answering right now. Still trying…"
+            )
         except LoginFailedError as error:
             del pending[key]
             return DeviceStatus(status="failed", message=str(error))
-        if result == "slow_down":
-            entry.interval += 5
-        if isinstance(result, str):
-            entry.next_poll = now + entry.interval
-            return DeviceStatus(status="pending")
         del pending[key]
-        await log_in(result, response)
-        return DeviceStatus(status="done", viewer=result)
+        await log_in(viewer, response)
+        return DeviceStatus(status="done", viewer=viewer)
 
     @app.post("/api/login/token")
     async def token_login(body: TokenLogin, request: Request, response: Response) -> Viewer:  # pyright: ignore[reportUnusedFunction]
@@ -280,6 +296,9 @@ def create_app(
             raise HTTPException(400, "This login wasn't started here. Try again.")
         try:
             viewer = await login.viewer_from_token(body.access_token)
+        except LoginUnavailableError as error:
+            await login.revoke(body.access_token)  # the viewer starts over with a new one
+            raise HTTPException(502, str(error)) from None
         except LoginFailedError as error:
             raise HTTPException(400, str(error)) from None
         await log_in(viewer, response)

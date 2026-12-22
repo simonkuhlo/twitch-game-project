@@ -32,9 +32,16 @@ DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 VALIDATE_INTERVAL_SECONDS = 3600
 VALIDATE_RETRY_SECONDS = 60
 UNAUTHORIZED = 401
+TOO_MANY_REQUESTS = 429
 
 type LoginNeeded = Callable[[str, str], Awaitable[None]]
 """Called with the verification URL and the user code when the streamer has to log in."""
+
+
+def is_temporary(status: int) -> bool:
+    """Whether an HTTP error is Twitch's trouble of the moment (5xx) or a rate limit (429),
+    so the same request can succeed later."""
+    return status >= 500 or status == TOO_MANY_REQUESTS
 
 
 class TwitchAuthError(Exception):
@@ -147,6 +154,10 @@ class TwitchAuth:
 
         Several requests can hit an expired token at once. The lock and the check make
         sure only one of them refreshes, since each refresh token works only once.
+
+        Raises :class:`TwitchAuthError` if Twitch refuses, which needs a new login. Temporary
+        errors raise ``httpx2.HTTPStatusError`` or ``httpx2.TransportError`` and keep the
+        stored login, so the refresh can be tried again.
         """
         async with self._refresh_lock:
             if self._token is None or self._token.access_token != stale_access_token:
@@ -159,7 +170,7 @@ class TwitchAuth:
                     "client_id": self.client_id,
                 },
             )
-            if response.is_client_error:
+            if response.is_client_error and not is_temporary(response.status_code):
                 self._store.clear()
                 raise TwitchAuthError(
                     f"Twitch refused to renew the login ({error_message(response)}). "
@@ -192,7 +203,7 @@ class TwitchAuth:
         response = await self._http.post(
             f"{self._url}/device", data={"client_id": self.client_id, "scopes": " ".join(SCOPES)}
         )
-        if response.is_client_error:
+        if response.is_client_error and not is_temporary(response.status_code):
             raise TwitchAuthError(
                 f"Twitch refused to start the login ({error_message(response)}). "
                 "Is client_id right, and is the app's client type 'Public'?"
@@ -222,6 +233,9 @@ class TwitchAuth:
             if response.is_success:
                 logger.info("Twitch login confirmed")
                 return _token(response.json())
+            if is_temporary(response.status_code):
+                logger.debug("Twitch is busy (%s); asking again", response.status_code)
+                continue  # the code stays valid
             match error_message(response):
                 case "authorization_pending":
                     continue

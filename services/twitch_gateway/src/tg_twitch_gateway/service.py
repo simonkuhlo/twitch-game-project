@@ -42,7 +42,7 @@ from tg_contracts import (
     Viewer,
 )
 from tg_runtime import Backoff, ConnectionMonitor, EventBus, log_context
-from tg_twitch_gateway.auth import TwitchAuth, TwitchUser
+from tg_twitch_gateway.auth import TwitchAuth, TwitchUser, is_temporary
 from tg_twitch_gateway.eventsub import EventSubClosed, Notification, run_session
 from tg_twitch_gateway.helix import Helix, Redemption, TwitchApiError
 from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome, RewardTarget
@@ -210,7 +210,9 @@ class TwitchGateway:
                 finally:
                     await self._bus.publish(OperatorPromptCleared(key=LOGIN_PROMPT))
             except (httpx2.TransportError, httpx2.HTTPStatusError) as error:
-                if isinstance(error, httpx2.HTTPStatusError) and error.response.status_code < 500:
+                if isinstance(error, httpx2.HTTPStatusError) and not is_temporary(
+                    error.response.status_code
+                ):
                     raise
                 await self._monitor.failed(f"can't sign in: {error}")
 
@@ -224,7 +226,7 @@ class TwitchGateway:
                 )
                 detail = "EventSub session ended"
             except TwitchApiError as error:
-                if error.status < 500:
+                if not error.temporary:
                     raise  # e.g. a missing permission: reconnecting won't help
                 detail = str(error)
             except NETWORK_ERRORS as error:
@@ -251,6 +253,8 @@ class TwitchGateway:
                     conditions[event_type],
                 )
             except TwitchApiError as error:
+                if error.temporary:
+                    raise  # reconnect and subscribe to everything again
                 # One missing event type (e.g. the Twitch CLI mock server doesn't know
                 # channel.chat.message) shouldn't take the other one down with it.
                 logger.error("Can't subscribe to %s, %s won't work: %s", event_type, purpose, error)
@@ -470,7 +474,7 @@ class TwitchGateway:
             logger.warning("Can't reach Twitch (%s); %s is sent later", error, entry.redemption_id)
             return
         except TwitchApiError as error:
-            if error.status >= 500 or error.status == 429:
+            if error.temporary:
                 logger.warning("Twitch is busy (%s); %s is sent later", error, entry.redemption_id)
                 return
             # e.g. someone fulfilled or refunded it by hand meanwhile: retrying won't help

@@ -86,7 +86,7 @@ Missed **chat commands** are not caught up: chat is live, a reply minutes later 
 
 ## Connection problems
 
-The gateway survives network outages and Twitch hiccups without a restart. It reconnects with backoff (first after `reconnect_seconds`, doubling up to `reconnect_max_seconds`), subscribes again, re-syncs the rewards and catches up on redemptions as described above. This also applies when Twitch can't be reached at start: the service keeps trying instead of failing. The [manager UI](manager.md#services-and-scenario) shows the connection under the `twitch` service.
+The gateway survives network outages and Twitch hiccups without a restart. It reconnects with backoff (first after `reconnect_seconds`, doubling up to `reconnect_max_seconds`), subscribes again, re-syncs the rewards and catches up on redemptions as described above. The same goes for errors on Twitch's side (HTTP 5xx) and rate limits (429), also while renewing the login or subscribing. If only one of the two event types (redemptions, chat) hits such an error, the gateway reconnects rather than run without it. This also applies when Twitch can't be reached at start: the service keeps trying instead of failing. The [manager UI](manager.md#services-and-scenario) shows the connection under the `twitch` service.
 
 ## Testing without the real channel: Twitch CLI
 
@@ -129,7 +129,7 @@ Remove the two `eventsub_*` lines again to go back to the real channel.
 | `Can't read channel point rewards (403 ...)` | Channel points need an Affiliate or Partner channel |
 | `... wasn't created by this app` | A reward with the same title already exists, created by hand or by another app. Rename or delete it, or change the `title` in the config |
 | `Can't subscribe to <type>, ... won't work` | Twitch (or the mock server) rejected one event type. The rest keeps working. On the real channel, a missing permission is the usual cause: delete `data/twitch-token.json` and log in again |
-| `Lost connection to Twitch ...` / `Can't connect to Twitch ...` | Network problem. The gateway retries with backoff; see [Connection problems](#connection-problems) |
+| `Lost connection to Twitch ...` / `Can't connect to Twitch ...` | Network problem, or an error on Twitch's side (the message shows its status, e.g. `503`). The gateway retries with backoff; see [Connection problems](#connection-problems) |
 | `Found redemption ... in the queue: ...` | A redemption that was missed while the game was away; handled as `pending_redemptions` says |
 | `Can't reach Twitch ...; ... is sent later` | The outcome of a redemption couldn't be sent; it is sent after the next reconnect |
 | `Unknown redemption ...` | A completion for a redemption the gateway never saw (or forgot after `redemption_history_days`). Nothing to do |

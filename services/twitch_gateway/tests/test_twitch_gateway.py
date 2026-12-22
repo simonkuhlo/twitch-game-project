@@ -33,7 +33,7 @@ from tg_contracts import (
 )
 from tg_runtime import InMemoryBus, Supervisor
 from tg_twitch_gateway import TwitchGateway, TwitchSettings
-from tg_twitch_gateway.auth import Token, TokenStore, TwitchAuth, TwitchUser
+from tg_twitch_gateway.auth import Token, TokenStore, TwitchAuth, TwitchAuthError, TwitchUser
 from tg_twitch_gateway.helix import Helix
 from tg_twitch_gateway.ledger import Ledger, RewardTarget
 from tg_twitch_gateway.service import CHAT_MESSAGE, REDEMPTION_ADDED
@@ -58,6 +58,8 @@ class FakeTwitchApi:
         """Unfulfilled redemptions, as Helix lists them."""
         self.offline = False
         """Every request fails as if the network were down."""
+        self.failures: dict[str, list[int]] = {}
+        """Path → HTTP statuses of the next requests to it (0: answer normally)."""
         self.chat_messages: list[dict[str, Any]] = []
         self.subscriptions: list[dict[str, Any]] = []
         self.calls: list[str] = []
@@ -73,6 +75,8 @@ class FakeTwitchApi:
         if self.offline:
             raise httpx2.ConnectError("network is down", request=request)
         self.calls.append(f"{request.method} {path}")
+        if self.failures.get(path) and (status := self.failures[path].pop(0)):
+            return httpx2.Response(status, json={"status": status, "message": "try later"})
         if path.startswith("/oauth2/"):
             return self._oauth(path, request)
         if (
@@ -716,6 +720,65 @@ async def test_retries_sign_in_until_twitch_is_reachable(tmp_path: Path):
     assert states[-1].state == "connected"
 
 
+SUBSCRIBE = "/helix/eventsub/subscriptions"
+
+
+@pytest.mark.parametrize(
+    "failures", [[503, 503], [503], [0, 503], [429]], ids=["all", "first", "second", "rate limit"]
+)
+async def test_temporary_subscribe_errors_are_retried(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, failures: list[int]
+):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (_, eventsub, triggered):
+        api.subscriptions.clear()
+        api.failures[SUBSCRIBE] = failures
+        await eventsub.clients[0].close()
+
+        def subscribed_to_both() -> bool:
+            sessions = [s["transport"]["session_id"] for s in api.subscriptions]
+            return any(sessions.count(session) == 2 for session in sessions)
+
+        await wait_for(lambda: subscribed_to_both() and len(eventsub.clients) == 1)
+        # The fake sends no keepalives, so a gateway that went on without one subscription
+        # would reconnect too, only later: check that it never settled for less.
+        assert "won't work" not in caplog.text
+        await eventsub.notify(CHAT_MESSAGE, chat_message("!inventory"))
+        await wait_for(lambda: triggered)
+
+
+async def test_temporary_token_refresh_errors_are_retried(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (_, eventsub, triggered):
+        api.subscriptions.clear()
+        api.valid_tokens.discard("good")  # expires during the outage
+        api.failures["/oauth2/token"] = [503, 429]
+        await eventsub.clients[0].close()
+        await wait_for(lambda: len(api.subscriptions) == 2 and len(eventsub.clients) == 1)
+        assert api.failures["/oauth2/token"] == []
+        await eventsub.notify(CHAT_MESSAGE, chat_message("!inventory"))
+        await wait_for(lambda: triggered)
+
+
+async def test_a_refused_token_refresh_ends_the_service(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with eventsub_server() as eventsub:
+        gateway = TwitchGateway(
+            InMemoryBus(), settings(tmp_path, eventsub.url), transport=api.transport
+        )
+        run = asyncio.create_task(gateway.run())
+        async with asyncio.timeout(HANG_GUARD):
+            await gateway.listening.wait()
+            api.valid_tokens.clear()
+            api.refresh_tokens.clear()  # the streamer disconnected the app
+            await eventsub.clients[0].close()
+            with pytest.raises(TwitchAuthError, match="refused to renew"):
+                await run
+
+
 # --- Authentication ----------------------------------------------------------------
 
 
@@ -755,6 +818,14 @@ async def test_without_token_runs_device_code_flow(
     assert auth.access_token == "from-device"
     assert "ABCD1234" in caplog.text
     assert (tmp_path / "token.json").is_file()
+
+
+async def test_temporary_errors_do_not_end_the_device_login(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.failures["/oauth2/token"] = [503]
+    _, auth = await sign_in(tmp_path, api)
+    assert auth.access_token == "from-device"
+    assert api.calls.count("POST /oauth2/device") == 1, "the code stays the same"
 
 
 async def test_device_code_is_reported_to_the_callback(tmp_path: Path):

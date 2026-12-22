@@ -72,6 +72,7 @@ export function Login({ session, onLogin }) {
 function DeviceLogin({ onLogin }) {
   const [device, setDevice] = useState(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -81,6 +82,7 @@ function DeviceLogin({ onLogin }) {
         const result = await api("POST", `/api/login/device/${started.id}`);
         if (result.status === "done") return onLogin();
         if (result.status === "failed") { setDevice(null); setError(result.message); return; }
+        setNotice(result.message);
         poll(started);
       } catch (e) {
         setDevice(null);
@@ -90,6 +92,7 @@ function DeviceLogin({ onLogin }) {
   };
   const start = async () => {
     setError("");
+    setNotice("");
     try {
       const started = await api("POST", "/api/login/device");
       setDevice(started);
@@ -109,7 +112,7 @@ function DeviceLogin({ onLogin }) {
       <p>Open <a href=${device.verification_uri} target="_blank" rel="noopener">twitch.tv/activate</a>
         (on any device) and confirm this code:</p>
       <p class="code">${device.user_code}</p>
-      <p class="muted">Waiting for Twitch… This page continues by itself.</p>
+      <p class="muted">${notice || "Waiting for Twitch… This page continues by itself."}</p>
     </div>`;
 }
 
