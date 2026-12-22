@@ -8,24 +8,31 @@ enabled is the setting ``collections``.
 import hashlib
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import tomlkit
 from pydantic import ValidationError
 
 from tg_contracts import TriggerSpec
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
+from tg_feature_cards.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_runtime import ConfigError
 from tg_runtime.settings import RawConfig, format_validation_error, read_toml, validate
 
 if TYPE_CHECKING:  # feature.py imports this module
     from tg_feature_cards.feature import CardsGame, CardsSettings
 
-FILE_NAME = "collection.toml"
+FILE_NAME = COLLECTION_FILE
+REMOVED_FOLDER = "removed"
+"""Next to the collections folder: removed and replaced collections, kept for the streamer."""
+STAGING_FOLDER = "staging"
+"""Next to the collections folder: imports before they are complete."""
 
 
 class CollectionLibrary:
@@ -33,6 +40,7 @@ class CollectionLibrary:
     ``None``: there is none, so no collections."""
 
     def __init__(self, files_dir: Path | None) -> None:
+        self.files_dir = files_dir
         self.root = None if files_dir is None else files_dir / COLLECTIONS_FOLDER
 
     def folder(self, collection_id: str) -> Path:
@@ -72,11 +80,93 @@ class CollectionLibrary:
         file, never half of one."""
         file = self.file(collection_id)
         file.parent.mkdir(parents=True, exist_ok=True)
-        # Only what was set: defaults stay out of the file, tags like `kind` stay in.
-        content = collection.model_dump(mode="json", exclude_unset=True, exclude_none=True)
         temporary = file.with_suffix(".tmp")
-        temporary.write_text(tomlkit.dumps(content), encoding="utf-8", newline="\n")
+        temporary.write_text(collection_toml(collection), encoding="utf-8", newline="\n")
         os.replace(temporary, file)
+
+    # Images
+
+    def images(self, collection_id: str) -> dict[str, int]:
+        """Every image in the folder that could be shared: path → size in bytes."""
+        folder = self.folder(collection_id)
+        return {
+            path.relative_to(folder).as_posix(): path.stat().st_size
+            for path in sorted(folder.rglob("*"))
+            if allowed_image(path.name) and path.is_file()
+        }
+
+    def read_image(self, collection_id: str, path: str) -> bytes | None:
+        """``None`` if there is no such file inside the folder."""
+        folder = self.folder(collection_id).resolve()
+        file = (folder / path).resolve()  # follows links, so none can lead outside
+        return file.read_bytes() if file.is_relative_to(folder) and file.is_file() else None
+
+    def add_image(self, collection_id: str, name: str, content: bytes) -> str:
+        """Store an image under a free name like ``name`` and return its path. The same image
+        is stored only once."""
+        folder = self.folder(collection_id) / "images"
+        folder.mkdir(exist_ok=True)
+        wanted = Path(name)
+        number = 1
+        while True:
+            file = folder / (name if number == 1 else f"{wanted.stem}_{number}{wanted.suffix}")
+            if not file.exists():
+                file.write_bytes(content)
+            elif file.read_bytes() != content:
+                number += 1
+                continue
+            return f"images/{file.name}"
+
+    # Whole collections
+
+    def stage(self, collection: Collection, images: Mapping[str, bytes]) -> Path:
+        """Write a complete collection folder aside, to :meth:`install` or :meth:`discard`."""
+        staging = self._aside(STAGING_FOLDER)
+        folder = Path(tempfile.mkdtemp(dir=staging))
+        try:
+            text = collection_toml(collection)
+            (folder / FILE_NAME).write_text(text, encoding="utf-8", newline="\n")
+            for path, content in images.items():
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                (folder / path).write_bytes(content)
+        except OSError:
+            self.discard(folder)
+            raise
+        return folder
+
+    def discard(self, staged: Path) -> None:
+        shutil.rmtree(staged, ignore_errors=True)
+
+    def install(self, collection_id: str, staged: Path) -> Path | None:
+        """Make a staged folder the collection, completely or not at all. A collection that is
+        there is moved aside first; returns where to."""
+        folder = self.folder(collection_id)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        old = self.remove(collection_id) if folder.exists() else None
+        try:
+            staged.rename(folder)
+        except OSError:
+            if old is not None:
+                old.rename(folder)
+            raise
+        return old
+
+    def remove(self, collection_id: str) -> Path:
+        """Move the folder to the removed ones and return where it is now."""
+        name = f"{collection_id}-{datetime.now():%Y%m%d-%H%M%S}"
+        target = self._aside(REMOVED_FOLDER) / name
+        number = 2
+        while target.exists():
+            target = target.with_name(f"{name}-{number}")
+            number += 1
+        return self.folder(collection_id).rename(target)
+
+    def _aside(self, name: str) -> Path:
+        if self.files_dir is None:
+            raise ConfigError("There is no data folder for collections")
+        folder = self.files_dir / name
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
 
 
 @dataclass(frozen=True)

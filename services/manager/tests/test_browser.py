@@ -9,7 +9,9 @@ import logging
 import re
 import shutil
 import threading
+import time
 import tomllib
+from base64 import b64decode
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -370,6 +372,65 @@ def test_the_card_catalog_edits_packs_rarities_and_credits(live: LiveSystem, pag
     assert tomllib.loads(collection_file(live, "demo")) == saved
 
 
+def test_a_collection_is_exported_imported_and_removed(live: LiveSystem, page: Page):
+    log_in(live, page)
+    open_catalog(live, page)
+    status = page.get_by_role("status")
+
+    # An uploaded image shows on the card.
+    pixel = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    page.get_by_role("button", name="Pocket Pistol").click()
+    page.get_by_label("Upload: Image").set_input_files(
+        {"name": "Pistol.png", "mimeType": "image/png", "buffer": pixel}
+    )
+    preview = page.locator(".fields img.preview")
+    expect(preview).to_have_attribute("src", re.compile(r"/demo/images/pistol\.png$"))
+    assert preview.evaluate("image => image.decode().then(() => image.naturalWidth)") == 1
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_text("Saved changes aren't running yet")).to_be_visible()
+
+    # The demo has no credits: the page says so before the download.
+    page.get_by_role("button", name="Export", exact=True).click()
+    expect(page.get_by_text("No license")).to_be_visible()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Download anyway").click()
+    file = live.config.parent / "demo.zip"
+    download.value.save_as(file)
+
+    page.get_by_text("Import a collection").click()
+    page.get_by_label("Collection file").set_input_files(file)
+    shown = page.get_by_role("region", name="Import preview")
+    expect(shown.get_by_text("You already have a collection demo")).to_be_visible()
+    expect(shown.get_by_text("The cards are the same.")).to_be_visible()
+    shown.get_by_label("Other id").fill("copy")
+    shown.get_by_role("button", name="Use this id instead").click()
+    expect(shown.locator("img.preview")).to_have_count(1)
+    shown.get_by_role("button", name="Install as copy").click()
+    expect(status).to_contain_text("was installed")
+    settings = live.config / "features" / "cards.toml"
+    assert tomllib.loads(settings.read_text("utf-8"))["settings"]["collections"] == ["demo", "copy"]
+
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Disable", exact=True).click()
+    expect(page.get_by_text("Not enabled: its cards")).to_be_visible()
+    assert tomllib.loads(settings.read_text("utf-8"))["settings"]["collections"] == ["demo"]
+
+    messages: list[str] = []
+
+    def accept(dialog: Dialog) -> None:
+        messages.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", accept)
+    page.get_by_role("button", name="Remove collection").click()
+    expect(status).to_contain_text("was removed")
+    assert "not deleted" in messages[0]
+    collections = live.config.parent / "data" / "cards" / "collections"
+    assert [folder.name for folder in collections.iterdir()] == ["demo"]
+
+
 @pytest.mark.parametrize("live", ["no cards"], indirect=True)
 def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
     log_in(live, page)
@@ -393,9 +454,15 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
     link = page.get_by_role("link", name="Open Player page")
     before = link.get_attribute("href") or ""
     page.get_by_role("button", name="Restart").first.click()
-    # Restarted once the link has a new port (0 until the server has bound one).
-    expect(link).to_have_attribute("href", re.compile(rf"^(?!{re.escape(before)}).*:[1-9]\d*/"))
-    player_url = link.get_attribute("href")
+    # Restarted once the link has a new port. It is 0 until the server has bound one, and an
+    # open page only hears of that with the next update.
+    player_url = before
+    deadline = time.monotonic() + TIMEOUT_S
+    while player_url == before or ":0/" in player_url:
+        assert time.monotonic() < deadline, "the system didn't restart"
+        page.wait_for_timeout(100)
+        page.reload()
+        player_url = link.get_attribute("href") or before
     page.goto(f"{player_url}f/cards/")
     expect(page.get_by_role("heading", name="Rookie's loadout")).to_be_visible()
 

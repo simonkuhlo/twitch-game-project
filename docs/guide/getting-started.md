@@ -58,7 +58,7 @@ uv run tgame dev
 
 ### Your first cards
 
-The game ships without cards, so make a **collection** (or copy one you got from someone into `data/cards/collections/`; see the [cards README](../../features/cards/README.md#before-anyone-can-play)):
+The game ships without cards, so make a **collection** (or import one you got from someone in step 3; see [Sharing collections](../../features/cards/README.md#sharing-collections)):
 
 1. Create `config/web.local.toml` with `dev_login = true` and `admins = ["dev-Tester"]`, and restart. This lets you log in without Twitch; details in [Player page](player-page.md).
 2. Open http://localhost:8092/, log in as `Tester`, then open **Admin** → **Card catalog**.

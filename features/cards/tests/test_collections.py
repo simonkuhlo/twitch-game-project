@@ -1,6 +1,9 @@
 """Collections: the file format, merging, the folder, and starting with any or none of them."""
 
+import io
 import sqlite3
+import stat
+import zipfile
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -24,6 +27,12 @@ from tg_feature_cards.collections_api import collections_router
 from tg_feature_cards.domain import Collection
 from tg_feature_cards.domain.collections import merge
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble, load_enabled
+from tg_feature_cards.sharing import (
+    CollectionLimits,
+    RefusedError,
+    collection_toml,
+    unpack,
+)
 from tg_runtime import (
     ConfigError,
     ConfigStore,
@@ -332,12 +341,19 @@ class FakeManager:
         self.saved: dict[str, JsonValue] = settings.model_dump(mode="json")
         self.present = True
         self.refuses = False
+        self.locked: tuple[tuple[str, ...], ...] = ()
 
     async def read_settings(self) -> FeatureSettingsReported:
         if not self.present:
             raise NoReplyError("nobody")
         return FeatureSettingsReported.model_validate(
-            {"request_id": ID, "feature": "cards", "settings": self.saved, "version": "v1"}
+            {
+                "request_id": ID,
+                "feature": "cards",
+                "settings": self.saved,
+                "version": "v1",
+                "locked": self.locked,
+            }
         )
 
     async def save_settings(
@@ -485,3 +501,339 @@ async def test_a_broken_collection_is_listed_and_can_be_repaired(
     data["collection"]["rarities"]["common"]["color"] = "#222222"
     body = {"collection": data["collection"], "version": data["version"]}
     assert (await client.put(f"{URL}/a", json=body)).json()["outcome"] == "saved"
+
+
+# --- Enable, disable, remove -------------------------------------------------------------------
+
+
+async def test_disabling_and_enabling_again_gives_players_their_cards_back(
+    client: httpx2.AsyncClient, tmp_path: Path, manager: FakeManager
+):
+    usage = (await client.get(f"{URL}/a")).json()["usage"]
+    assert usage == {"owned": 2, "used_by": ["the command !o"], "needed": True}
+
+    assert (await client.put(f"{URL}/a/enabled", json={"enabled": False})).status_code == 200
+    assert manager.saved["collections"] == []
+    [listed] = (await client.get(URL)).json()["collections"]
+    assert (listed["enabled"], listed["restart_needed"]) == (False, True)
+    assert assembled(load(tmp_path, TRIGGER.format('pack = "a/all"'))).game is None
+
+    assert (await client.put(f"{URL}/a/enabled", json={"enabled": True})).status_code == 200
+    data = (await client.get(f"{URL}/a")).json()
+    assert (data["enabled"], data["restart_needed"], data["owned"]) == (True, False, {"luck": 2})
+
+
+async def test_enabling_puts_a_collection_last(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager
+):
+    library.save("b", collection())
+    await client.put(f"{URL}/b/enabled", json={"enabled": True})
+    assert manager.saved["collections"] == ["a", "b"]
+    await client.put(f"{URL}/a/enabled", json={"enabled": False})
+    await client.put(f"{URL}/a/enabled", json={"enabled": True})
+    assert manager.saved["collections"] == ["b", "a"]
+
+
+async def test_a_refused_setting_changes_nothing(client: httpx2.AsyncClient, manager: FakeManager):
+    manager.locked = (("collections",),)
+    answer = await client.put(f"{URL}/a/enabled", json={"enabled": False})
+    assert answer.status_code == 409
+    assert "environment variable" in answer.json()["detail"]
+    manager.locked = ()
+    manager.refuses = True
+    answer = await client.delete(f"{URL}/a")
+    assert answer.status_code == 409
+    assert "can't be disabled: no way" in answer.json()["detail"]
+    assert (await client.get(f"{URL}/a")).json()["enabled"] is True
+
+
+async def test_removing_keeps_the_folder_elsewhere(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager
+):
+    (library.folder("a") / "sketch.psd").write_bytes(b"my work")
+    folder = Path((await client.delete(f"{URL}/a")).json()["folder"])
+    assert manager.saved["collections"] == []
+    assert library.ids() == []
+    assert (folder / "sketch.psd").read_bytes() == b"my work"
+    assert (folder / "collection.toml").is_file()
+    assert (await client.delete(f"{URL}/a")).status_code == 404
+
+
+async def test_a_broken_collection_can_be_disabled(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager
+):
+    library.file("a").write_text('nonsense = "yes"', encoding="utf-8")
+    assert (await client.put(f"{URL}/a/enabled", json={"enabled": False})).status_code == 200
+    assert manager.saved["collections"] == []
+
+
+# --- Images ------------------------------------------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(16)
+JPG = b"\xff\xd8\xff\xe0" + bytes(16)
+WEBP = b"RIFF\x10\x00\x00\x00WEBPVP8 " + bytes(8)
+
+
+async def upload(client: httpx2.AsyncClient, name: str, content: bytes) -> httpx2.Response:
+    return await client.post(f"{URL}/a/images", params={"name": name}, content=content)
+
+
+async def test_uploading_images(client: httpx2.AsyncClient, library: CollectionLibrary):
+    assert (await upload(client, "My Colt.PNG", PNG)).json() == {
+        "image": "images/my_colt.png",
+        "images": ["images/my_colt.png"],
+    }
+    # The same again is stored once, another one of that name gets its own.
+    assert (await upload(client, "my_colt.png", PNG)).json()["image"] == "images/my_colt.png"
+    other = await upload(client, "my_colt.png", PNG + b"2")
+    assert other.json()["image"] == "images/my_colt_2.png"
+    # What counts is the content, and no name leads out of the folder.
+    assert (await upload(client, "../../up.png", JPG)).json()["image"] == "images/up.jpg"
+    assert (await upload(client, "con.webp", WEBP)).json()["image"] == "images/image_con.webp"
+    assert (await upload(client, "🤠.png", PNG)).json()["image"] == "images/image.png"
+    assert (await client.get(f"{URL}/a")).json()["images"] == sorted(library.images("a"))
+
+
+async def test_refused_uploads_say_why(client: httpx2.AsyncClient, library: CollectionLibrary):
+    svg = await upload(client, "a.png", b"<svg onload='alert(1)'/>")
+    assert (svg.status_code, svg.json()["detail"]) == (
+        422,
+        "Only PNG, JPG and WebP images are allowed",
+    )
+    big = await upload(client, "a.png", PNG + bytes(11 * 1024 * 1024))
+    assert (big.status_code, big.json()["detail"]) == (413, "The file is bigger than 10 MB.")
+    assert library.images("a") == {}
+
+
+# --- Export and import --------------------------------------------------------------------------
+
+
+def zipped(files: Mapping[str, bytes | str]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            info = zipfile.ZipInfo("placeholder")
+            info.filename = name  # as it is, also on Windows
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, content)
+    return buffer.getvalue()
+
+
+def export_of(changed: Mapping[str, bytes | str] | None = None, **fields: Any) -> bytes:
+    """An exported file with some files added or replaced."""
+    content = collection_toml(collection(**fields))
+    files = {"export.toml": 'format = 1\nid = "shared"\n', "collection.toml": content}
+    return zipped(files | dict(changed or {}))
+
+
+async def look(client: httpx2.AsyncClient, content: bytes, **params: str) -> Any:
+    answer = await client.post("/admin/import/preview", params=params, content=content)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+async def install(client: httpx2.AsyncClient, content: bytes, **params: str) -> httpx2.Response:
+    return await client.post("/admin/import", params=params, content=content)
+
+
+def everything_in(folder: Path) -> dict[str, bytes]:
+    files = (path for path in folder.rglob("*") if path.is_file())
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in files}
+
+
+async def test_an_export_can_be_imported_and_played(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager, tmp_path: Path
+):
+    luck = LUCK | {"image": "images/luck.png"}
+    library.save("a", collection(cards=[HERO, luck], author="Ann", license="CC0"))
+    images = library.folder("a") / "images"
+    images.mkdir()
+    (images / "luck.png").write_bytes(PNG)
+    (images / "unused.png").write_bytes(PNG)
+    (library.folder("a") / "notes.txt").write_text("private", encoding="utf-8")
+
+    assert (await client.get(f"{URL}/a/export/check")).json() == {"warnings": []}
+    exported = await client.get(f"{URL}/a/export")
+    assert 'filename="a.zip"' in exported.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        assert sorted(archive.namelist()) == ["collection.toml", "export.toml", "images/luck.png"]
+        texts = archive.read("collection.toml") + archive.read("export.toml")
+    assert b"command" not in texts, "no rewards or commands"
+
+    preview = await look(client, exported.content, id="b")
+    assert (preview["name"], preview["author"], preview["exists"]) == ("Test", "Ann", False)
+    assert preview["cards"] == {"Character": 1, "Trait": 1}
+    assert preview["packs"] == ["Everything"]
+    assert preview["images"][0]["url"].startswith("data:image/png;base64,")
+    assert (preview["warnings"], preview["problems"]) == ([], [])
+    assert library.ids() == ["a"], "a preview installs nothing"
+
+    done = await install(client, exported.content, id="b")
+    assert (done.status_code, done.json()) == (201, {"id": "b", "enabled": True, "replaced": None})
+    assert manager.saved["collections"] == ["a", "b"]
+    assert library.load("b") == library.load("a")
+    played = game(load(tmp_path, '[settings]\ncollections = ["b"]\n'))
+    assert played.card_by_id["b/luck"].image == "collections/b/images/luck.png"
+
+
+async def test_the_export_points_out_what_is_missing(
+    client: httpx2.AsyncClient, library: CollectionLibrary
+):
+    pack = PACK | {"image": "images/none.png"}
+    cards = [HERO | {"image": "hero.svg"}, LUCK | {"image": "images/fake.png"}]
+    library.save("a", collection(cards=cards, packs=[pack]))
+    (library.folder("a") / "hero.svg").write_text("<svg/>", encoding="utf-8")
+    (library.folder("a") / "images").mkdir()
+    (library.folder("a") / "images" / "fake.png").write_text("text", encoding="utf-8")
+    warnings = (await client.get(f"{URL}/a/export/check")).json()["warnings"]
+    for expected in ("No author", "No license", "hero.svg: only PNG", "fake.png: the content"):
+        assert any(expected in warning for warning in warnings)
+    assert any("none.png: there is no such file" in warning for warning in warnings)
+
+    exported = (await client.get(f"{URL}/a/export")).content
+    preview = await look(client, exported, id="b")
+    assert preview["image_count"] == 0
+    assert len(preview["warnings"]) == 3
+
+
+async def test_updating_keeps_what_players_own(
+    client: httpx2.AsyncClient, library: CollectionLibrary
+):
+    (library.folder("a") / "sketch.psd").write_bytes(b"my work")
+    newer = [HERO | {"name": "Heroine"}, {**LUCK, "id": "skill", "name": "Skill"}]
+    content = export_of(cards=newer)
+
+    preview = await look(client, content, id="a")
+    assert preview["exists"] is True
+    assert preview["changes"] == {
+        "added": [{"id": "skill", "name": "Skill", "owned": 0}],
+        "changed": [{"id": "hero", "name": "Heroine", "owned": 0}],
+        "removed": [{"id": "luck", "name": "Luck", "owned": 2}],
+    }
+
+    unseen = await install(client, content, id="a")
+    assert unseen.status_code == 409, "never replaced without having seen it"
+    assert library.load("a") == collection()
+
+    done = await install(client, content, id="a", expected=preview["version"])
+    replaced = Path(done.json()["replaced"])
+    assert library.load("a").cards[0].name == "Heroine"
+    assert everything_in(replaced)["sketch.psd"] == b"my work"
+    # The card is gone, the copies aren't; the old version brings it back.
+    assert (await client.get(f"{URL}/a")).json()["owned"] == {"luck": 2}
+
+
+async def test_an_import_that_does_not_fit_is_refused(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager
+):
+    before = everything_in(library.folder("a"))
+    content = export_of(packs=[])  # a command opens a/all
+    preview = await look(client, content, id="a")
+    assert "has: none" in preview["problems"][0]
+    refused = await install(client, content, id="a", expected=preview["version"])
+    assert refused.status_code == 422
+
+    manager.refuses = True
+    assert (await install(client, export_of(), id="b")).status_code == 409
+    assert (await install(client, export_of(), id="../b")).status_code == 422
+    assert library.ids() == ["a"]
+    assert everything_in(library.folder("a")) == before
+    assert library.files_dir is not None
+    assert not list((library.files_dir / "staging").iterdir()), "nothing is left behind"
+
+
+async def test_a_failing_replacement_puts_the_old_one_back(
+    client: httpx2.AsyncClient, library: CollectionLibrary, monkeypatch: pytest.MonkeyPatch
+):
+    before = everything_in(library.folder("a"))
+    rename = Path.rename
+
+    def fail_for_staged(self: Path, target: Path) -> Path:
+        if self.parent.name == "staging":
+            raise PermissionError("in use")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_for_staged)
+    answer = await install(client, export_of(), id="a", expected=library.version("a"))
+    assert answer.status_code == 409
+    assert "Nothing was changed" in answer.json()["detail"]
+    assert everything_in(library.folder("a")) == before
+
+
+async def test_importing_without_enabling(
+    client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager
+):
+    done = await install(client, export_of(), id="shared", enable="false")
+    assert done.json()["enabled"] is False
+    assert manager.saved["collections"] == ["a"]
+    assert library.ids() == ["a", "shared"]
+
+
+HUGE = PACK | {"amounts": {"1000000000": 1}}
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        (b"not a zip", "not a readable zip"),
+        (export_of()[:-30], "not a readable zip"),
+        (zipped({"readme.png": PNG}), "not an exported collection"),
+        (export_of({"export.toml": 'format = 2\nid = "x"\n'}), "newer version"),
+        (export_of({"export.toml": 'format = 1\nid = "../x"\n'}), "export.toml"),
+        (export_of({"collection.toml": "name ="}), "not valid TOML"),
+        (export_of({"collection.toml": b"\xff\xfe"}), "not valid TOML"),
+        (export_of({"collection.toml": 'name = "X"\ntypo = 1\n'}), "typo"),
+        (export_of({"collection.toml": 'name = "X"\nweird = inf\n'}), "weird"),
+        (export_of({"../up.png": PNG}), "not an allowed file name"),
+        (export_of({"/root.png": PNG}), "not an allowed file name"),
+        (export_of({"C:/x.png": PNG}), "not an allowed file name"),
+        (export_of({"images\\x.png": PNG}), "not an allowed file name"),
+        (export_of({"images/con.png": PNG}), "not an allowed file name"),
+        (export_of({"images/A.png": PNG, "images/a.png": PNG}), "twice"),
+        (export_of({"images/x.svg": "<svg/>"}), "only PNG, JPG and WebP"),
+        (export_of({"run.exe": b"MZ"}), "only PNG, JPG and WebP"),
+        (export_of({"images/x.png": "<html>"}), "not a PNG image"),
+        (export_of({"images/x.jpg": PNG}), "not a JPG image"),
+        (export_of({"images/x.png": PNG + bytes(11 * 1024 * 1024)}), "bigger than 10 MB"),
+        (export_of(packs=[HUGE]), "1000000000 cards at once"),
+    ],
+)
+async def test_bad_files_are_refused(
+    client: httpx2.AsyncClient, library: CollectionLibrary, content: bytes, problem: str
+):
+    for path, params in (("/admin/import/preview", {}), ("/admin/import", {"id": "shared"})):
+        answer = await client.post(path, params=params, content=content)
+        assert answer.status_code == 422
+        assert problem in answer.json()["detail"]
+    assert library.ids() == ["a"]
+
+
+def test_links_in_a_file_are_refused():
+    buffer = io.BytesIO(export_of())
+    with zipfile.ZipFile(buffer, "a") as archive:
+        link = zipfile.ZipInfo("images/link.png")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(link, "/etc/passwd")
+    with pytest.raises(RefusedError, match="is a link"):
+        unpack(buffer.getvalue(), CollectionLimits())
+
+
+@pytest.mark.parametrize(
+    ("limits", "problem"),
+    [
+        ({"max_packed_mb": 0.0001}, "The file is bigger"),
+        ({"max_unpacked_mb": 0.0002}, "Unpacked, it is bigger"),
+        ({"max_files": 1}, "more than 1 files"),
+    ],
+)
+def test_import_limits_are_configurable(limits: dict[str, float], problem: str):
+    images = {f"images/{i}.png": PNG + bytes(200) for i in range(4)}
+    content = export_of(images)
+    assert len(unpack(content, CollectionLimits()).images) == 4
+    with pytest.raises(RefusedError, match=problem):
+        unpack(content, CollectionLimits.model_validate(limits))
+
+
+def test_numbers_must_be_finite():
+    with pytest.raises(ValidationError, match="finite"):
+        collection(cards=[HERO, LUCK | {"weight": float("inf")}])

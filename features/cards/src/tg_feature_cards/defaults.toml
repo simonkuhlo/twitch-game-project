@@ -31,6 +31,15 @@ cards_per_page = 6
 page_ms = 6000
 card_variant = "compact"  # or "detailed"
 
+# How big imported collections and uploaded images may be.
+[settings.collection_limits]
+max_packed_mb = 50     # an imported file
+max_unpacked_mb = 200  # everything in a collection together
+max_file_mb = 10       # one image
+max_files = 1000
+max_pack_cards = 100   # cards one opening of an imported pack may give
+preview_images = 12    # images shown before importing
+
 # What a collection created on the Card catalog page starts with.
 [settings.new_collection]
 weapon_types = ["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]

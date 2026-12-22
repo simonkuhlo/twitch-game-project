@@ -9,10 +9,10 @@
 
 import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
 import { SchemaForm, firstUnreadable } from "/static/common/form/form.js";
+import { API, CollectionActions, ImageField, ImportCollection, errorText } from "./sharing.js";
 
 loadStyles("/f/cards/admin-tools.css");
 
-const API = "/f/cards/api/admin/collections";
 const WEAPON_FIELDS = [
   ["damage", "Damage", "Base damage of a hit"],
   ["accuracy", "Accuracy %", "Part of the hit chance (0–100)"],
@@ -31,12 +31,12 @@ const STAT_FIELDS = [
 const BLANK_RULES = [{ on: "hit", effects: [{ type: "modify", stat: "crit_chance", add: 1 }] }];
 const KINDS = ["weapon", "trait", "burn_trait", "character"];
 
-const errorText = (e) => (Array.isArray(e.detail) ? e.detail.map((d) => d.msg || d).join(" ") : e.message);
-
 export function AdminPage() {
   const [list, setList] = useState(null);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [revision, setRevision] = useState(0); // loads the open collection afresh with each
   const reload = () => api("GET", API).then((data) => { setList(data); setError(""); return data; })
     .catch((e) => setError(errorText(e)));
   useEffect(() => {
@@ -44,22 +44,35 @@ export function AdminPage() {
   }, []);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
   if (!list) return html`<p class="muted">Loading…</p>`;
-  const created = async (id) => { await reload(); setSelected(id); };
+  const created = async (id) => { await reload(); setSelected(id); setMessage(""); };
+  const imported = async ({ id, replaced }, name) => {
+    await reload();
+    setSelected(id);
+    setRevision(revision + 1);
+    setMessage(`${name} was ${replaced ? `updated. The old folder is kept in ${replaced}.` : "installed."} Restart the system in the manager.`);
+  };
+  const removed = async (text) => {
+    const data = await reload();
+    setSelected(data?.collections[0]?.id ?? null);
+    setMessage(text);
+  };
   return html`
     <section class="card">
       <h2>Collections</h2>
       ${!list.set_up && html`<p class="notice">Nobody can play yet: the game needs an enabled collection with at least
-        one character. Create a collection, add a character and restart the system in the manager.</p>`}
+        one character. Create, import or enable a collection, then restart the system in the manager.</p>`}
+      ${message && html`<p class="notice" role="status">${message}</p>`}
       <div class="row collections">
         ${list.collections.map((c) => html`
           <button key=${c.id} class=${c.id === selected ? "" : "ghost"} aria-pressed=${c.id === selected}
             onClick=${() => { if (c.id !== selected && mayLeave()) setSelected(c.id); }}>
-            ${c.name} <span class="small">${c.error ? "⚠ invalid" : `${c.cards} cards, ${c.packs} packs`}${!c.enabled && ", not enabled"}</span>
+            ${c.name} <span class="small">${c.error ? "⚠ invalid" : `${c.cards} cards, ${c.packs} packs`}${!c.enabled && ", not enabled"}${c.restart_needed && ", restart needed"}</span>
           </button>`)}
       </div>
       <${NewCollection} onCreated=${created} />
+      <${ImportCollection} mayLeave=${mayLeave} onImported=${imported} />
     </section>
-    ${selected && html`<${CollectionPage} key=${selected} id=${selected} onSaved=${reload} />`}`;
+    ${selected && html`<${CollectionPage} key=${`${selected}:${revision}`} id=${selected} onSaved=${reload} onRemoved=${removed} />`}`;
 }
 
 // Whether the open editor has changes that would be lost; set by Editor.
@@ -94,7 +107,7 @@ function NewCollection({ onCreated }) {
     </details>`;
 }
 
-function CollectionPage({ id, onSaved }) {
+function CollectionPage({ id, onSaved, onRemoved }) {
   const [loaded, setLoaded] = useState(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("cards");
@@ -103,11 +116,12 @@ function CollectionPage({ id, onSaved }) {
   useEffect(() => { reload(); return () => { unsaved = false; }; }, []);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
   if (!loaded) return html`<p class="muted">Loading…</p>`;
-  return html`<${Editor} key=${loaded.version} loaded=${loaded} tab=${tab} setTab=${setTab}
+  return html`<${Editor} key=${loaded.version} loaded=${loaded} tab=${tab} setTab=${setTab} onRemoved=${onRemoved}
     reload=${async () => { await reload(); await onSaved(); }} />`;
 }
 
-function Editor({ loaded, reload, tab, setTab }) {
+function Editor({ loaded, reload, tab, setTab, onRemoved }) {
+  const [images, setImages] = useState(loaded.images);
   const [collection, setCollection] = useState(() => clone(loaded.collection));
   const [generation, setGeneration] = useState(0); // the form starts afresh with each
   const [result, setResult] = useState(null);
@@ -147,12 +161,12 @@ function Editor({ loaded, reload, tab, setTab }) {
         <button class="ghost" disabled=${!changed} onClick=${discard}>Discard</button>
         <${ActionButton} action=${save} disabled=${!changed || unreadable}>Save<//>
       </div>
-      <p class="muted">Stored in <code>${loaded.folder}</code>; put images there too. The game uses changes after a
+      <${CollectionActions} loaded=${loaded} changed=${changed} reload=${reload} onRemoved=${onRemoved} />
+      <p class="muted">Stored in <code>${loaded.folder}</code>. The game uses changes after a
         system restart in the manager. Changing a card's <b>id</b> or deleting it orphans copies players own.</p>
       ${loaded.error && html`<p class="error">The saved collection is invalid right now: ${loaded.error}</p>`}
-      ${loaded.restart_needed && html`<p class="notice">Saved changes aren't running yet: restart the system in the manager.</p>`}
-      ${!loaded.enabled && html`<p class="notice">Not enabled: add <code>${loaded.id}</code> to <code>collections</code> in the
-        manager's settings of this feature to play with it.</p>`}
+      ${loaded.restart_needed && html`<p class="notice">${loaded.enabled ? "Saved changes aren't running yet" : "Still running until the next restart"}: restart the system in the manager.</p>`}
+      ${!loaded.enabled && html`<p class="notice">Not enabled: its cards and packs aren't part of the game.</p>`}
       ${result && html`<${SaveResult} result=${result} other=${formErrors} />`}
       ${removedOwned.length > 0 && html`<p class="notice">Removing ${removedOwned.join(", ")}: players own copies of them.</p>`}
       <div class="row" role="tablist">
@@ -163,10 +177,12 @@ function Editor({ loaded, reload, tab, setTab }) {
       </div>
     </section>
     ${tab === "cards"
-      ? html`<${Cards} key=${generation} cards=${cards} setCards=${setCards} rest=${rest} loaded=${loaded}
+      ? html`<${Cards} key=${generation} cards=${cards} setCards=${setCards} rest=${rest} loaded=${loaded} images=${images} setImages=${setImages}
           problems=${problems.filter(isCardProblem)} setJsonErrors=${setJsonErrors} />`
       : html`
         <section class="card">
+          <${PackImages} packs=${rest.packs || []} loaded=${loaded} images=${images} setImages=${setImages}
+            onChange=${(packs) => { setCollection({ ...collection, packs }); setGeneration(generation + 1); }} />
           <${RarityOrder} rarities=${rest.rarities || {}} onChange=${reorder} />
           <${SchemaForm} key=${generation} schema=${loaded.json_schema} value=${rest} errors=${formErrors}
             onChange=${(next) => setCollection((current) => ({ ...next, ...(current.cards && { cards: current.cards }) }))} />
@@ -197,7 +213,19 @@ function RarityOrder({ rarities, onChange }) {
     </div>`;
 }
 
-function Cards({ cards, setCards, rest, loaded, problems, setJsonErrors }) {
+function PackImages({ packs, onChange, ...field }) {
+  if (!packs.length) return null;
+  const set = (index) => (image) => onChange(packs.map((p, i) => (i === index ? { ...p, image } : p)));
+  return html`
+    <p>Images of the packs:</p>
+    <div class="fields">
+      ${packs.map((pack, i) => html`
+        <label>${pack.name || pack.id}</label>
+        <${ImageField} ...${field} label=${`Image of ${pack.name || pack.id}`} value=${pack.image} onChange=${set(i)} />`)}
+    </div>`;
+}
+
+function Cards({ cards, setCards, rest, loaded, images, setImages, problems, setJsonErrors }) {
   const [selected, setSelected] = useState(0);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
@@ -253,7 +281,7 @@ function Cards({ cards, setCards, rest, loaded, problems, setJsonErrors }) {
       </section>
       ${card ? html`
         <section class="card">
-          <${CardForm} key=${selected} card=${card} loaded=${lists} update=${update}
+          <${CardForm} key=${selected} card=${card} loaded=${lists} images=${images} setImages=${setImages} update=${update}
             problems=${problemsAt(selected)}
             setJsonError=${(field) => (message) => setJsonErrors((errors) => withError(errors, `${selected}.${field}`, message))} />
           <div class="row">
@@ -278,7 +306,7 @@ function SaveResult({ result, other }) {
     ${other.length > 0 && html`<ul class="error">${other.map((p) => html`<li>${p.path.join(".")}: ${p.message}</li>`)}</ul>`}`;
 }
 
-function CardForm({ card, loaded, update, problems, setJsonError }) {
+function CardForm({ card, loaded, images, setImages, update, problems, setJsonError }) {
   const num = (key) => (value) => update({ [key]: value });
   const str = (key) => (e) => update({ [key]: e.target.value });
   const weapon = card.kind === "weapon";
@@ -314,12 +342,8 @@ function CardForm({ card, loaded, update, problems, setJsonError }) {
       <label>Description</label>
       <textarea rows="2" value=${card.description || ""} onInput=${str("description")}></textarea>
       <label>Image</label>
-      <span class="row">
-        <input class="grow" value=${card.image || ""} placeholder="default for the kind"
-          onInput=${(e) => update({ image: e.target.value || null })} />
-        ${card.image && html`<img class="preview" src=${`${loaded.assets}${card.image}`} alt="" />`}
-      </span>
-      <span class="hint">A file in the collection's folder, e.g. images/my_card.png</span>
+      <${ImageField} loaded=${loaded} images=${images} setImages=${setImages} label="Image" value=${card.image}
+        onChange=${(image) => update({ image })} />
       ${weapon && html`
         <label>Weapon type</label>
         <${Choice} value=${card.weapon_type} options=${loaded.weapon_types} onChange=${str("weapon_type")} />

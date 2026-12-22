@@ -29,9 +29,9 @@ table.matrix td.weak { color: var(--error); }
 .catalog .list button.picked { background: var(--accent); }
 .catalog .list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .catalog .list .changed { color: var(--gold); }
-.catalog .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
+.catalog .fields, .admin-tool .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
 .catalog .fields .hint { grid-column: 2; margin-top: -6px; font-size: 12px; color: var(--muted); }
-.catalog .preview { width: 64px; height: 64px; object-fit: contain; }
+img.preview { width: 64px; height: 64px; object-fit: contain; }
 .catalog .fields > label { align-self: start; padding-top: 6px; }
 .catalog .fields > textarea { min-height: 0; }
 .catalog .fields span > textarea { min-height: 260px; }
@@ -40,3 +40,5 @@ table.matrix td.weak { color: var(--error); }
 .collections { flex-wrap: wrap; }
 .new-collection { margin-top: 10px; }
 .new-collection .row { margin: 8px 0; }
+.import-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.import-preview ul { padding-left: 20px; }
