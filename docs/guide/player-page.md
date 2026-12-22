@@ -83,7 +83,7 @@ A login lasts `session_days` (default 30) and survives restarts: sessions are st
 
 The page changes player data, so it has the same protections as the [manager UI](manager.md#security):
 
-- **Bound to this computer** by default (`host = "127.0.0.1"`). `host = "0.0.0.0"` opens it to your network; the log then warns that it is reachable from other devices. The page is plain HTTP: anyone in the same network could read the traffic, including the login cookie.
+- **Bound to this computer** by default (`host = "127.0.0.1"`). `host = "0.0.0.0"` opens it to your network; the log then warns that it is reachable from other devices. Set [`public_url`](configuration.md#webtoml) too, so links in chat lead there. The page is plain HTTP: anyone in the same network could read the traffic, including the login cookie.
 - **Changes need a custom header** (`X-Tgame`), which other websites open in the same browser can't send, so they can't change a viewer's loadout behind their back.
 - **Host names are checked** while bound to `127.0.0.1` (against DNS rebinding).
 - The **login cookie** is `HttpOnly` (scripts can't read it) and `SameSite=Strict`.
@@ -100,6 +100,7 @@ The page changes player data, so it has the same protections as the [manager UI]
 | Redirect login: Twitch shows *redirect_mismatch* | `redirect_url` isn't registered in the Twitch app, or differs (port, `localhost` vs `127.0.0.1`, trailing `/`) |
 | *Invalid host header* (400) | The page is bound to `127.0.0.1` but opened through another name. Use `localhost`, or set `host` |
 | The page isn't reachable from a phone | `host` is `127.0.0.1`; set `"0.0.0.0"` and open `http://<this computer's LAN IP>:8092/`. A firewall may also block the port |
+| The link in chat says `localhost` | The game can't know which address viewers use. Set `public_url` in `web.toml`, e.g. `"http://<this computer's LAN IP>:8092"` |
 | Port 8092 is taken | Change `port` (and `redirect_url`, if you use the redirect login) |
 | New cards don't show | Reload the page; it loads the data once |
 | *Only admins can use this page* as the broadcaster | The Twitch gateway hasn't signed in yet since this was added: start it once (or add your login to `admins`) |

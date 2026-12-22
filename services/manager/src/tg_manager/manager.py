@@ -63,6 +63,7 @@ from tg_runtime import (
     FeatureDefinition,
     Handler,
     discover_features,
+    local_url,
     record_fields,
 )
 
@@ -117,11 +118,6 @@ def manager_section() -> ConfigSection:
     return ConfigSection(
         key="manager", title="Manager", model=ManagerSettings, applies="restart of tgame"
     )
-
-
-def _ui_url(host: str, port: int, bound_port: int | None) -> str:
-    shown = "localhost" if host == "0.0.0.0" else host
-    return f"http://{shown}:{bound_port if bound_port is not None else port}/"
 
 
 class Manager:
@@ -283,17 +279,12 @@ class Manager:
         uis = [
             WebUiInfo(
                 name="Overlay",
-                url=_ui_url(overlay.settings.host, overlay.settings.port, overlay.bound_port),
+                url=local_url(overlay.settings.host, overlay.bound_port or overlay.settings.port),
             )
         ]
         player = self.system.game.web
         if player is not None:
-            uis.append(
-                WebUiInfo(
-                    name="Player page",
-                    url=_ui_url(player.settings.host, player.settings.port, player.bound_port),
-                )
-            )
+            uis.append(WebUiInfo(name="Player page", url=player.local_url))
         return uis
 
     @property

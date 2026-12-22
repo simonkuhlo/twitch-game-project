@@ -281,7 +281,7 @@ Default trigger: chat command **`!duel`**. Dev console: `duel Alice @bob`, `duel
 
 ### `cards.accept_duel`
 
-Accepts the oldest challenge addressed to the viewer, or else the oldest open challenge (not their own). The fight is simulated and stored at once, burn traits are used up, and the replay is queued for the overlay. Refused if there's no challenge for the viewer, if one of the two has no weapon equipped, or if the arena is full (`max_waiting` replays already wait); in that case the challenge stays and can be accepted again.
+Accepts the oldest challenge addressed to the viewer, or else the oldest open challenge (not their own). The fight is simulated and stored at once, burn traits are used up, and the replay is queued for the overlay. Refused if there's no challenge for the viewer, if one of the two has no weapon equipped, or if the arena is full (`max_waiting` replays already wait). A refusal never uses up the challenge: it stays open, for others too, until it times out. If several viewers accept the same challenge at once, one gets the duel and the others get the next challenge open to them, if there is one.
 
 Default trigger: chat command **`!accept`**. Dev console: `accept_duel Bob`.
 
@@ -335,7 +335,7 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 ## Duels
 
 1. **Challenge.** `!duel @bob` challenges Bob, `!duel` challenges anyone. The challenger needs a weapon equipped. A challenge waits `challenge_timeout` seconds; it then expires without a message. Between two challenges, a viewer waits `cooldown` seconds.
-2. **Answer.** Bob types `!accept` or `!decline`; an open challenge is accepted by whoever types `!accept` first. Pending challenges live in memory: a restart forgets them.
+2. **Answer.** Bob types `!accept` or `!decline`; an open challenge is accepted by whoever types `!accept` first with a weapon equipped. Pending challenges live in memory: a restart forgets them.
 3. **Fight.** On accept, both players' **active characters** (see [Concepts](#concepts)) with their current loadouts fight (the challenger is side 0). The fight is [simulated](#combat) right away; its result is stored and used-up burn traits are removed from the inventory (and from loadouts holding more copies than are left), in one transaction.
 4. **Replay.** The [`cards.duel`](#cardsduel) cue replays the fight in the overlay. Replays play **one after another**: at most `max_waiting` wait while one plays; accepting more is refused ("the arena is full"). Chat gets `starting` when a replay begins and the result (`won` or `draw`) when it ends, so chat doesn't spoil the fight. `!duelstats` already counts a duel whose replay is still waiting.
 5. **Glory only.** Duels change no cards except used-up burn traits; they count wins, losses and draws.

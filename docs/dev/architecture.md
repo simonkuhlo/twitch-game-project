@@ -293,7 +293,8 @@ The manager UI, the player page and the overlay are FastAPI apps on uvicorn insi
 | `accept_same_origin(websocket)` | Accepts a WebSocket only if its `Origin` matches `Host` (or there is no `Origin`: not a browser); closes others with `1008`. Browsers don't apply CORS to WebSockets, so this is the only guard |
 | `EmbeddedServer(app, host=, port=, graceful_timeout=)` | `async with` serves the app; it binds the port itself, so a taken port is an `OSError` (a failed service) instead of uvicorn calling `sys.exit()`, and it leaves Ctrl+C to the CLI. `port` is the bound port (useful with `0`); `wait()` blocks until it stops |
 | `mount_kit(app)` | Serves the [frontend kit](#frontend-kit) at `/static/common/`. Mount it before the app's own `/static` |
-| `NO_STORE`, `LOOPBACK_HOSTS`, `CSRF_HEADER`, `is_loopback()` | The constants behind it |
+| `local_url(host, port)` | The URL that opens a server on this computer: loopback and wildcard addresses (`0.0.0.0`) become `localhost`. The only place that turns a bind address into a link; used for log lines, `tgame check`, the manager's links and, without `public_url`, the links viewers get (`PlayerWeb.page_url`) |
+| `NO_STORE`, `LOOPBACK_HOSTS`, `WILDCARD_HOSTS`, `CSRF_HEADER`, `is_loopback()`, `is_wildcard()` | The constants behind it |
 
 `packages/runtime/tests/test_webserver.py` covers the hardening once; each server's tests check it is applied.
 

@@ -91,7 +91,8 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
             # The game host binds it while starting; PlayerWeb has no event to wait for.
             while player.bound_port is None:  # noqa: ASYNC110
                 await asyncio.sleep(0.05)
-            urls = (f"http://127.0.0.1:{web.bound_port}", f"http://127.0.0.1:{player.bound_port}")
+            # The player page at localhost, like the links to it: a login belongs to one host name.
+            urls = (f"http://127.0.0.1:{web.bound_port}", f"http://localhost:{player.bound_port}")
             running.append(
                 _Running(asyncio.get_running_loop(), stop, LiveSystem(*urls, config=config))
             )
@@ -473,5 +474,5 @@ def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):
     player = page.get_by_role("link", name="Open Player page")
     expect(overlay).to_be_visible()
     expect(player).to_be_visible()
-    expect(overlay).to_have_attribute("href", re.compile(r"http://127\.0\.0\.1:\d+/$"))
-    expect(player).to_have_attribute("href", re.compile(r"http://(localhost|127\.0\.0\.1):\d+/$"))
+    expect(overlay).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))
+    expect(player).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))

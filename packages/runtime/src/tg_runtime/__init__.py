@@ -56,6 +56,8 @@ from tg_runtime.webserver import (
     accept_same_origin,
     harden,
     is_loopback,
+    is_wildcard,
+    local_url,
     mount_kit,
     origin_allowed,
 )
@@ -104,7 +106,9 @@ __all__ = [
     "harden",
     "is_admin",
     "is_loopback",
+    "is_wildcard",
     "load_features",
+    "local_url",
     "log_context",
     "log_fields",
     "mount_kit",

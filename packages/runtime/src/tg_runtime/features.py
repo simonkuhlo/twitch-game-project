@@ -224,9 +224,9 @@ class FeatureContext[S: BaseModel]:
     def page_url(self) -> str | None:
         """URL of this feature's player page, or ``None`` when the player page is not served.
 
-        Built from the web server's address (``config/web.toml``), so it follows port and host
-        changes. Features that post a link to their page should use this instead of a hardcoded
-        URL.
+        Built from the address viewers use (``public_url`` in ``config/web.toml``, else the web
+        server's own address), so it follows changes there. Features that post a
+        link to their page should use this instead of a hardcoded URL.
         """
         return None if self._page_url is None else self._page_url()
 

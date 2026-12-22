@@ -3,6 +3,10 @@
 host = "127.0.0.1"          # "0.0.0.0" opens it to other devices in your network (plain HTTP)
 port = 8092
 
+# The address viewers open the page at; links in chat (!inventory) start with it. Without it
+# they say localhost, which only works on this computer. Set it when host is "0.0.0.0".
+# public_url = "http://192.168.1.5:8092"
+
 # How viewers log in: "device_code" (confirm a code on twitch.tv/activate, works from any
 # device) or "redirect" (classic Twitch login, works on this computer only; register
 # redirect_url in your Twitch application first).

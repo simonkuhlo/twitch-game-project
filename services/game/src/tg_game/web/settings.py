@@ -2,8 +2,11 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from tg_runtime import is_wildcard
 
 
 class WebSettings(BaseModel):
@@ -17,6 +20,11 @@ class WebSettings(BaseModel):
     """Address to listen on. ``127.0.0.1``: this computer only. ``0.0.0.0``: also other
     devices in your network (LAN); the page is plain HTTP, so only do this at home."""
     port: int = Field(default=8092, ge=0, le=65535)
+    public_url: str | None = None
+    """The address viewers open the page at, e.g. ``http://192.168.1.5:8092``: links in chat
+    start with it. When not set, they are built from ``host`` and ``port``, with ``localhost``
+    for ``127.0.0.1`` and ``0.0.0.0``, which only works on this computer. It only changes
+    links: ``host`` decides who can reach the page."""
     login: Literal["device_code", "redirect"] = "device_code"
     """How viewers log in with Twitch. ``device_code``: the page shows a code the viewer
     confirms on twitch.tv/activate; works from any address. ``redirect``: a classic "Log in
@@ -38,3 +46,17 @@ class WebSettings(BaseModel):
     """Twitch logins (any case) who may use the admin area, besides the broadcaster, who
     always may. Dev logins count only when listed as ``dev-<name>``. A login that is renamed
     on Twitch loses access until it is updated here."""
+
+    @field_validator("public_url")
+    @classmethod
+    def _is_a_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be a full address like http://192.168.1.5:8092")
+        if is_wildcard(parts.hostname):
+            raise ValueError(f"no browser can open {parts.hostname}; use this computer's address")
+        if parts.path not in ("", "/") or parts.query or parts.fragment:
+            raise ValueError("must end after the host and port, without a path")
+        return value.rstrip("/")

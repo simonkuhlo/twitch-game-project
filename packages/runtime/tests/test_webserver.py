@@ -15,6 +15,8 @@ from tg_runtime import (
     accept_same_origin,
     harden,
     is_loopback,
+    is_wildcard,
+    local_url,
     mount_kit,
 )
 
@@ -93,6 +95,26 @@ def test_websockets_from_other_origins_are_closed(client: TestClient):
 def test_is_loopback():
     assert is_loopback("127.0.0.1")
     assert not is_loopback("0.0.0.0")
+
+
+def test_is_wildcard():
+    assert is_wildcard("0.0.0.0")
+    assert not is_wildcard("127.0.0.1")
+    assert not is_wildcard("192.168.1.5")
+
+
+@pytest.mark.parametrize(
+    ("host", "url"),
+    [
+        ("127.0.0.1", "http://localhost:8092/"),
+        ("localhost", "http://localhost:8092/"),
+        ("0.0.0.0", "http://localhost:8092/"),
+        ("::", "http://localhost:8092/"),
+        ("192.168.1.5", "http://192.168.1.5:8092/"),
+    ],
+)
+def test_local_url_can_be_opened_on_this_machine(host: str, url: str):
+    assert local_url(host, 8092) == url
 
 
 async def test_embedded_server_serves_on_a_free_port(tmp_path_factory: pytest.TempPathFactory):
