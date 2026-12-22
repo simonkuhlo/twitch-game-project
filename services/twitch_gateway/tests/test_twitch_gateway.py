@@ -762,6 +762,31 @@ async def test_temporary_token_refresh_errors_are_retried(tmp_path: Path):
         await wait_for(lambda: triggered)
 
 
+@pytest.mark.parametrize("failures", [[503, 503], [0, 503]], ids=["reading", "changing"])
+async def test_a_failed_reward_sync_is_retried(tmp_path: Path, failures: list[int]):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (bus, eventsub, _):
+        await bus.publish(NOTHING)
+        api.failures["/helix/channel_points/custom_rewards"] = failures
+        await bus.publish(LOBBY)
+        assert api.enabled_titles() == []
+        await wait_for(lambda: api.enabled_titles() == ["Open chest"])
+        assert eventsub.sessions == 1, "no reconnect needed"
+
+
+async def test_a_reward_sync_retry_uses_the_latest_scenario(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (bus, _, _):
+        api.failures["/helix/channel_points/custom_rewards"] = [503]
+        await bus.publish(NOTHING)
+        assert api.enabled_titles() == ["Open chest"]
+        await bus.publish(LOBBY)  # back before the retry
+        await asyncio.sleep(0.3)  # longer than the retry's wait
+        assert api.enabled_titles() == ["Open chest"]
+
+
 async def test_a_refused_token_refresh_ends_the_service(tmp_path: Path):
     api = FakeTwitchApi()
     store_token(tmp_path)
