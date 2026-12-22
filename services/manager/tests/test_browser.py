@@ -305,7 +305,10 @@ def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
     page.get_by_label("Passive name").fill("Quick Draw")
     page.get_by_label("Passive text").fill("Hits make it stronger.")
     page.get_by_role("button", name="Save").click()
-    expect(page.get_by_text("Saved. Restart the system")).to_be_visible()
+    # The editor starts afresh with the saved cards; only then does this notice appear. (The
+    # "Saved." message before it may be gone too quickly to see.)
+    not_running = page.get_by_text("Saved changes aren't running yet")
+    expect(not_running).to_be_visible()
     saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
     assert 'name = "Quick Draw"' in saved
 
@@ -313,8 +316,7 @@ def test_the_card_catalog_edits_a_passive(live: LiveSystem, page: Page):
     expect(page.get_by_label("Passive name")).to_have_value("Quick Draw")
     page.get_by_role("button", name="Remove", exact=True).click()
     page.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("button", name="Add a passive")).to_be_visible()
-    expect(page.get_by_text("Unsaved changes")).to_have_count(0)
+    expect(not_running).to_have_count(0)  # saved: the same cards as the running ones again
     saved = (live.config / "features" / "cards.toml").read_text(encoding="utf-8")
     assert "Quick Draw" not in saved
 
