@@ -452,6 +452,39 @@ async def test_refusals(arena: Arena):
     assert arena.rows("SELECT * FROM duels") == []
 
 
+async def test_a_challenge_survives_an_accept_without_a_weapon(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    await arena.trigger("duel", ALICE)
+    await arena.trigger("accept_duel", CAROL)
+    assert arena.chat()[-1] == "Carol: Carol needs a weapon equipped to duel."
+
+    await arena.trigger("accept_duel", BOB)
+    assert arena.rows("SELECT player_a, player_b FROM duels") == [("1", "2")]
+
+
+async def test_only_one_of_two_simultaneous_accepts_starts_the_duel(arena: Arena):
+    await arena.armed(ALICE, BOB, CAROL)
+    await arena.trigger("duel", ALICE)
+    await asyncio.gather(arena.trigger("accept_duel", BOB), arena.trigger("accept_duel", CAROL))
+
+    [(challenger, accepter)] = arena.rows("SELECT player_a, player_b FROM duels")
+    assert challenger == "1"
+    loser = {"2": "Carol", "3": "Bob"}[accepter]
+    assert f"{loser}, there is no challenge for you right now." in arena.chat()
+
+
+async def test_simultaneous_accepts_take_different_open_challenges(arena: Arena):
+    dave = Viewer(id="4", login="dave", display_name="Dave")
+    await arena.armed(ALICE, BOB, CAROL, dave)
+    await arena.trigger("duel", ALICE)
+    await arena.trigger("duel", BOB)
+    await asyncio.gather(arena.trigger("accept_duel", CAROL), arena.trigger("accept_duel", dave))
+
+    duels = arena.rows("SELECT player_a, player_b FROM duels")
+    assert sorted(a for a, _ in duels) == ["1", "2"]
+    assert sorted(b for _, b in duels) == ["3", "4"]
+
+
 async def test_decline(arena: Arena):
     await arena.armed(ALICE, BOB)
     await arena.trigger("duel", ALICE, "@bob")
