@@ -30,7 +30,7 @@ from tg_manager.web.errors import install_error_handlers
 from tg_manager.web.pages import STATIC_DIR, pages_router
 from tg_manager.web.system import system_router
 from tg_manager.web.ws import ws_router
-from tg_runtime import EmbeddedServer, harden, mount_kit
+from tg_runtime import EmbeddedServer, harden, local_url, mount_kit
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,9 @@ class WebServer:
         )
         async with server:
             self.bound_port = server.port
-            logger.info("Manager UI at http://%s:%d/", settings.host, self.bound_port)
+            logger.info(
+                "Manager UI at %s", local_url(settings.host, self.bound_port or settings.port)
+            )
             try:
                 yield
             finally:

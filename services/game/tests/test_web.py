@@ -1,6 +1,7 @@
 """The player web page: logins, sessions, protections and feature contributions."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from tg_contracts import Viewer
 from tg_game.host import GameHost
@@ -350,6 +351,51 @@ def test_page_url_uses_bound_port_when_serving(tmp_path: Path):
     assert web.page_url("cards") == "http://localhost:4321/f/cards/"
 
 
-def test_page_url_keeps_non_loopback_host(tmp_path: Path):
+def test_page_url_is_never_the_wildcard_address(tmp_path: Path):
     web = PlayerWeb(WebSettings(host="0.0.0.0", port=8092), TwitchApp(None), data_dir=tmp_path)
-    assert web.page_url("cards") == "http://0.0.0.0:8092/f/cards/"
+    assert web.page_url("cards") == "http://localhost:8092/f/cards/"
+
+
+def test_page_url_keeps_a_specific_address(tmp_path: Path):
+    settings = WebSettings(host="192.168.1.5", port=8092)
+    web = PlayerWeb(settings, TwitchApp(None), data_dir=tmp_path)
+    assert web.page_url("cards") == "http://192.168.1.5:8092/f/cards/"
+
+
+@pytest.mark.parametrize("public_url", ["https://cards.example", "https://cards.example/"])
+def test_public_url_is_for_viewers_only(tmp_path: Path, public_url: str):
+    settings = WebSettings(host="0.0.0.0", port=8092, public_url=public_url)
+    web = PlayerWeb(settings, TwitchApp(None), data_dir=tmp_path)
+    assert web.page_url("cards") == "https://cards.example/f/cards/"
+    assert web.local_url == "http://localhost:8092/"
+
+
+@pytest.mark.parametrize(
+    "public_url",
+    [
+        "",
+        "192.168.1.5:8092",
+        "ftp://cards.example",
+        "http://0.0.0.0:8092",
+        "http://[::]:8092",
+        "https://cards.example/cards",
+        "https://cards.example/?a=1",
+    ],
+)
+def test_public_url_must_be_an_address_a_browser_can_open(public_url: str):
+    with pytest.raises(ValidationError, match="public_url"):
+        WebSettings(public_url=public_url)
+
+
+@pytest.mark.parametrize(
+    ("public_url", "warned"), [(None, True), ("http://192.168.1.5:8092", False)]
+)
+async def test_warns_when_chat_links_only_work_on_this_computer(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, public_url: str | None, warned: bool
+):
+    settings = WebSettings(host="0.0.0.0", port=0, public_url=public_url)
+    web = PlayerWeb(settings, TwitchApp(None), data_dir=tmp_path)
+    with caplog.at_level(logging.INFO, logger="tg_game"):
+        async with web.serving([]):
+            assert f"Player page at http://localhost:{web.bound_port}/" in caplog.text
+    assert ("set public_url" in caplog.text) is warned

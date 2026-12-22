@@ -130,7 +130,7 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations, prepare=None)` | The feature's own SQLite database; see below. Call once, in `setup` |
 | `ctx.feature` | The `LoadedFeature`: `settings`, `config`, `triggers(name)` and `files_dir` (see [Files](#files)) |
-| `ctx.page_url()` | URL of this feature's player page (`/f/<key>/`), built from `config/web.toml`; `None` when the player page is not served. Use it for links instead of a hardcoded URL |
+| `ctx.page_url()` | URL of this feature's player page (`/f/<key>/`), built from `config/web.toml` (`public_url`, else `host` and `port`; never `0.0.0.0`); `None` when the player page is not served. Use it for links instead of a hardcoded URL |
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
 | `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
 

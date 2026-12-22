@@ -39,6 +39,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
+WILDCARD_HOSTS = ("0.0.0.0", "::", "")
+"""Bind addresses meaning "every network interface". Nothing can be opened at them."""
 CSRF_HEADER = "x-tgame"
 NO_STORE = {"Cache-Control": "no-store"}
 """Headers for pages (HTML shells) and swappable assets: never cached."""
@@ -49,6 +51,21 @@ KIT_URL = "/static/common"
 def is_loopback(host: str) -> bool:
     """Whether a bind address (or Host name) is only reachable from this machine."""
     return host in LOOPBACK_HOSTS
+
+
+def is_wildcard(host: str) -> bool:
+    """Whether a bind address means every network interface, so no browser can open it."""
+    return host in WILDCARD_HOSTS
+
+
+def local_url(host: str, port: int) -> str:
+    """The URL (ending in ``/``) that opens a server bound to ``host`` on this machine.
+
+    Loopback and wildcard addresses become ``localhost``: always the same name, because login
+    cookies belong to one host name. Another address is the only one the server answers on.
+    """
+    shown = "localhost" if is_loopback(host) or is_wildcard(host) else host
+    return f"http://{shown}:{port}/"
 
 
 def harden(app: FastAPI, *, host: str, revalidate: Sequence[str] = ("/static/",)) -> None:

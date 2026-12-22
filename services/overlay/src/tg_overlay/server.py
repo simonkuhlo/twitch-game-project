@@ -32,6 +32,7 @@ from tg_runtime import (
     LoadedFeature,
     accept_same_origin,
     harden,
+    local_url,
     mount_kit,
 )
 
@@ -171,7 +172,8 @@ class OverlayService:
             self.bound_port = server.port
             self.listening.set()
             subscription = self._bus.subscribe(PlayCue, self._on_play_cue)
-            logger.info("Overlay at http://%s:%d/", self.settings.host, self.bound_port)
+            port = self.bound_port or self.settings.port
+            logger.info("Overlay at %s", local_url(self.settings.host, port))
             try:
                 await server.wait()
             finally:
