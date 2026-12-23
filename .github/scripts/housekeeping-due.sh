@@ -19,7 +19,10 @@ if [[ -z "$tag" ]]; then
   echo "No housekeeping/* tag: nothing to count from." >&2
   exit 0
 fi
-since=$(TZ=UTC git log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd "$tag^{commit}")
+# GitHub closes the issues of a pull request a few seconds after its merge commit. If that is the
+# tagged commit, they belong to the checked work, so counting starts a little later.
+GRACE_SECONDS=120
+since=$(date -u -d "@$(($(git log -1 --format=%ct "$tag^{commit}") + GRACE_SECONDS))" +%Y-%m-%dT%H:%M:%SZ)
 
 closed=$(gh issue list --repo "$REPO" --state closed --limit 500 \
   --search "closed:>$since reason:completed -label:goal -label:idea -label:housekeeping" \

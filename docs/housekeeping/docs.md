@@ -1,6 +1,6 @@
 # Checklist: documentation
 
-`docs/` describes what the system does **today** ([CLAUDE.md](../../CLAUDE.md)). `services/manager/tests/test_docs.py` checks that settings fields, features, actions, cues and relative links are documented; everything else is on this list.
+`docs/` describes what the system does **today** ([CLAUDE.md](../../CLAUDE.md)). `services/manager/tests/test_docs.py` checks that settings fields, features, actions and cues are documented, that links lead to existing files and headings, and that no blank line tears a table apart; everything else is on this list.
 
 - [ ] **Changed behaviour is documented.** For each PR collected in phase 1: does the matching page describe the new behaviour (`docs/guide/`, `docs/dev/`, `features/<key>/README.md`)? Examples still work (commands, config snippets, chat commands)?
 - [ ] **No stale names.** Removed features, actions, commands or settings don't appear in examples or text. Look: search the docs for names that no longer exist in code or config (e.g. a removed feature's key).

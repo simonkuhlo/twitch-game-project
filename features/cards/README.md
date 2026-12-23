@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76 and later rows about cards, most recently #102 and #103).
+The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76 and later rows about cards).
 
 | | |
 |---|---|
@@ -352,7 +352,7 @@ Fights are **simulated instantly** on a virtual clock and produce a **timeline**
 
 1. **Initiative**: a random order of all fighters, rolled once per fight. Whenever several things happen at the same moment, it decides who goes first, so no side has a built-in advantage.
 2. **Combat start**: every `combat_start` rule (of traits and [passives](#passives)) fires, in initiative order. Then every fighter starts with their max health.
-3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#the-shipped-traits) speeds up revolvers). Everyone's first action comes after one wait.
+3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#example-traits) speeds up revolvers). Everyone's first action comes after one wait.
 4. **Targets**: an attack hits the first living enemy.
 5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds is a **draw** (`time_limit`), e.g. when nobody has a weapon.
 
@@ -635,7 +635,6 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels stay |
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
-
 | `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
 | `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
@@ -652,7 +651,6 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
 | `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `images` (paths of those there), `image_types`, `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
 | `PUT /collections/<id>` | `{"collection": {...}, "version": "<from GET>"}` | Writes the whole file: `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` inside the collection, e.g. `["cards", 3, "damage"]`, and `message`). Refused too if the enabled collections no longer fit the settings, e.g. a reward opens a deleted pack |
-
 | `PUT /collections/<id>/enabled` | `{"enabled": true}` | Changes `collections` through the manager. `409` if the settings can't be saved, `503` while no manager runs |
 | `DELETE /collections/<id>` | | Disables it and moves its folder; `folder`: where to |
 | `POST /collections/<id>/images?name=<file name>` | the image | Stores it under `images/`, never over another one; answers `image` (the path) and `images`. `413` / `422` if it is too big or not an allowed image |

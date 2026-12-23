@@ -3,7 +3,7 @@ name = "tg-twitch-gateway"
 version = "0.1.0"
 description = "Twitch gateway: channel point rewards, redemptions and chat via Helix and EventSub"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime", "httpx2>=2.18", "websockets>=15"]
+dependencies = ["tg-contracts", "tg-runtime", "httpx2>=2.18", "pydantic>=2.12", "websockets>=15"]
 
 [tool.uv.sources]
 tg-contracts = { workspace = true }

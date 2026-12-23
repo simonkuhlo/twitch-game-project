@@ -22,7 +22,7 @@ from tg_contracts import TriggerSpec
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
 from tg_feature_cards.sharing import COLLECTION_FILE, allowed_image, collection_toml
-from tg_runtime import ConfigError
+from tg_runtime import ConfigError, LoadedFeature
 from tg_runtime.settings import RawConfig, format_validation_error, read_toml, validate
 
 if TYPE_CHECKING:  # feature.py imports this module
@@ -182,6 +182,12 @@ def load_enabled(library: CollectionLibrary, enabled: Sequence[str]) -> dict[str
     """The enabled collections that exist; an invalid one raises :class:`ConfigError`."""
     available = library.ids()
     return {i: library.load(i) for i in enabled if i in available}
+
+
+def assemble_feature(feature: LoadedFeature[CardsSettings]) -> Assembled:
+    """The game the loaded feature and its enabled collections make, see :func:`assemble`."""
+    enabled = load_enabled(CollectionLibrary(feature.files_dir), feature.settings.collections)
+    return assemble(feature.settings, feature.triggers("open_pack"), enabled)
 
 
 def assemble(

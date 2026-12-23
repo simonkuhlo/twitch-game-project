@@ -545,6 +545,7 @@ version = "0.1.0"
 source = { editable = "features/cards" }
 dependencies = [
     { name = "fastapi" },
+    { name = "pydantic" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
     { name = "tomlkit" },
@@ -553,6 +554,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
     { name = "tomlkit", specifier = ">=0.13" },
@@ -565,6 +567,7 @@ source = { editable = "services/game" }
 dependencies = [
     { name = "fastapi" },
     { name = "httpx2" },
+    { name = "pydantic" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
 ]
@@ -573,6 +576,7 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
     { name = "httpx2", specifier = ">=2.18" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
 ]
@@ -583,6 +587,8 @@ version = "0.1.0"
 source = { editable = "services/manager" }
 dependencies = [
     { name = "fastapi" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
     { name = "starlette" },
     { name = "tg-contracts" },
     { name = "tg-game" },
@@ -596,6 +602,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "pydantic", specifier = ">=2.12" },
+    { name = "pydantic-core", specifier = ">=2.41" },
     { name = "starlette", specifier = ">=0.40" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-game", editable = "services/game" },
@@ -611,6 +619,7 @@ name = "tg-obs-gateway"
 version = "0.1.0"
 source = { editable = "services/obs_gateway" }
 dependencies = [
+    { name = "pydantic" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
     { name = "websockets" },
@@ -618,6 +627,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
     { name = "websockets", specifier = ">=15" },
@@ -629,6 +639,7 @@ version = "0.1.0"
 source = { editable = "services/overlay" }
 dependencies = [
     { name = "fastapi" },
+    { name = "pydantic" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
 ]
@@ -636,6 +647,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
 ]
@@ -646,6 +658,7 @@ version = "0.1.0"
 source = { editable = "packages/runtime" }
 dependencies = [
     { name = "fastapi" },
+    { name = "pydantic" },
     { name = "starlette" },
     { name = "tg-contracts" },
     { name = "uvicorn" },
@@ -655,6 +668,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "starlette", specifier = ">=0.40" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "uvicorn", specifier = ">=0.38" },
@@ -667,6 +681,7 @@ version = "0.1.0"
 source = { editable = "services/twitch_gateway" }
 dependencies = [
     { name = "httpx2" },
+    { name = "pydantic" },
     { name = "tg-contracts" },
     { name = "tg-runtime" },
     { name = "websockets" },
@@ -675,6 +690,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx2", specifier = ">=2.18" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tg-contracts", editable = "packages/contracts" },
     { name = "tg-runtime", editable = "packages/runtime" },
     { name = "websockets", specifier = ">=15" },

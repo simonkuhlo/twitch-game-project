@@ -14,7 +14,7 @@ from tg_feature_cards import feature
 from tg_feature_cards.lab.fights import FIGHTS, load_fights
 from tg_feature_cards.lab.look import STANDARD, Look, template_of
 from tg_feature_cards.lab.server import HOST, create_lab
-from tg_feature_cards.library import CollectionLibrary, assemble, load_enabled
+from tg_feature_cards.library import assemble_feature
 from tg_runtime import ConfigError, ConfigStore, EmbeddedServer
 
 
@@ -53,8 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     try:
         loaded = feature.load(ConfigStore(args.config), data_dir=args.data)
-        enabled = load_enabled(CollectionLibrary(loaded.files_dir), loaded.settings.collections)
-        game = assemble(loaded.settings, loaded.triggers("open_pack"), enabled).game
+        game = assemble_feature(loaded).game
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 2

@@ -153,7 +153,7 @@ def summary(results: Sequence[CombatResult], names: Sequence[str]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     # Imported here: the feature package imports FastAPI etc., not needed for parsing --help.
     from tg_feature_cards import feature
-    from tg_feature_cards.library import CollectionLibrary, assemble, load_enabled
+    from tg_feature_cards.library import assemble_feature
 
     parser = argparse.ArgumentParser(
         prog="tgame-duel",
@@ -171,8 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     seed: int = args.seed if args.seed is not None else random.randrange(1_000_000)
     try:
         loaded = feature.load(ConfigStore(args.config), data_dir=args.data)
-        enabled = load_enabled(CollectionLibrary(loaded.files_dir), loaded.settings.collections)
-        settings = assemble(loaded.settings, loaded.triggers("open_pack"), enabled).game
+        settings = assemble_feature(loaded).game
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 2
