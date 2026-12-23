@@ -1,10 +1,10 @@
 """``config/web.toml``: the player web page served by the game host."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from tg_runtime import is_wildcard
 
@@ -21,21 +21,20 @@ class WebSettings(BaseModel):
     devices in your network (LAN); the page is plain HTTP, so only do this at home."""
     port: int = Field(default=8092, ge=0, le=65535)
     public_url: str | None = None
-    """The address viewers open the page at, e.g. ``http://192.168.1.5:8092``: links in chat
-    start with it. When not set, they are built from ``host`` and ``port``, with ``localhost``
-    for ``127.0.0.1`` and ``0.0.0.0``, which only works on this computer. It only changes
-    links: ``host`` decides who can reach the page."""
+    """The address viewers open the page at, e.g. ``https://game.example.com`` (a tunnel) or
+    ``http://192.168.1.5:8092`` (your network): links in chat start with it. When not set,
+    they are built from ``host`` and ``port``, with ``localhost`` for ``127.0.0.1`` and
+    ``0.0.0.0``, which only works on this computer. The page answers to this name, but it
+    doesn't open the page to anyone: ``host`` or a tunnel does."""
     login: Literal["device_code", "redirect"] = "device_code"
     """How viewers log in with Twitch. ``device_code``: the page shows a code the viewer
-    confirms on twitch.tv/activate; works from any address. ``redirect``: a classic "Log in
-    with Twitch" redirect; Twitch only allows it back to ``localhost`` (or HTTPS), so it
-    works on this computer only. Both need ``client_id`` in ``config/twitch.toml``."""
-    redirect_url: str = "http://localhost:8092/login/callback"
-    """For ``login = "redirect"``: where Twitch sends the viewer back. Must be registered as an
-    OAuth Redirect URL of your Twitch application, character for character."""
+    confirms on twitch.tv/activate; works from any address. ``redirect``: one click on "Log in
+    with Twitch"; works at an HTTPS ``public_url`` and on ``localhost``, whose
+    ``/login/callback`` addresses must be registered in your Twitch application. Both need
+    ``client_id`` in ``config/twitch.toml``."""
     dev_login: bool = False
     """Offer a login without Twitch (type any name), for testing. Its viewers have the id
-    ``dev-<name>``, like the dev console's. Never enable it when others can reach the page."""
+    ``dev-<name>``, like the dev console's. Refused together with an HTTPS ``public_url``."""
     session_days: int = Field(default=30, ge=1)
     """How long a login lasts."""
     assets_override_dir: Path | None = Path("assets")
@@ -46,6 +45,29 @@ class WebSettings(BaseModel):
     """Twitch logins (any case) who may use the admin area, besides the broadcaster, who
     always may. Dev logins count only when listed as ``dev-<name>``. A login that is renamed
     on Twitch loses access until it is updated here."""
+    admin_from_internet: bool = False
+    """Offer the admin area at an HTTPS ``public_url`` too. When off, admins use it on this
+    computer or in your network only."""
+
+    @property
+    def internet_host(self) -> str | None:
+        """Host (with port, if any) of an HTTPS ``public_url``: the page is on the internet."""
+        parts = urlsplit(self.public_url or "")
+        return parts.netloc.lower() if parts.scheme == "https" else None
+
+    @property
+    def public_name(self) -> str | None:
+        """Host name of ``public_url``, without the port."""
+        return urlsplit(self.public_url or "").hostname
+
+    @model_validator(mode="after")
+    def _no_dev_login_on_the_internet(self) -> Self:
+        if self.dev_login and self.internet_host is not None:
+            raise ValueError(
+                "dev_login lets anyone log in as anyone: turn it off, or remove the https "
+                "public_url while testing"
+            )
+        return self
 
     @field_validator("public_url")
     @classmethod

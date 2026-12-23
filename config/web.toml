@@ -4,14 +4,14 @@ host = "127.0.0.1"          # "0.0.0.0" opens it to other devices in your networ
 port = 8092
 
 # The address viewers open the page at; links in chat (!inventory) start with it. Without it
-# they say localhost, which only works on this computer. Set it when host is "0.0.0.0".
-# public_url = "http://192.168.1.5:8092"
+# they say localhost, which only works on this computer. Set it when host is "0.0.0.0", or for
+# the internet (docs/guide/internet.md; keep host = "127.0.0.1" there).
+# public_url = "https://game.example.com"
 
 # How viewers log in: "device_code" (confirm a code on twitch.tv/activate, works from any
-# device) or "redirect" (classic Twitch login, works on this computer only; register
-# redirect_url in your Twitch application first).
+# device) or "redirect" (one click, for this computer and an https public_url; register
+# <address>/login/callback in your Twitch application first).
 login = "device_code"
-redirect_url = "http://localhost:8092/login/callback"
 
 # A login without Twitch (type any name), for testing. Put `dev_login = true` into
 # config/web.local.toml (git-ignored) instead of here.
@@ -25,3 +25,6 @@ assets_override_dir = "assets"
 # Who may use the admin area (http://localhost:8092/admin) besides the broadcaster, who
 # always may: Twitch logins. Dev logins only as "dev-<name>".
 # admins = ["my_mod"]
+
+# Offer the admin area at an https public_url too, not only on this computer and your network.
+admin_from_internet = false

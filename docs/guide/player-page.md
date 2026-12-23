@@ -4,7 +4,7 @@ A web page where viewers log in with their Twitch account and use what the game'
 
 The game host serves it while the system runs: **http://localhost:8092/**. Settings are in [`config/web.toml`](configuration.md#webtoml).
 
-For now the page is meant for **this computer and your home network** only ([decision #49](../decisions.md)). Making it reachable for viewers on the internet (HTTPS, hosting or a tunnel) is a later step.
+By default only this computer can open it. It can also be opened to your home network ([Security](#security)) or [to the internet](internet.md).
 
 ## What viewers see
 
@@ -65,11 +65,14 @@ Nothing else to set up. It works however the page is reached (`localhost`, a LAN
 
 ### `redirect`
 
-A classic *Log in with Twitch* button: the browser goes to Twitch and comes back logged in.
+One click on *Log in with Twitch*: the browser goes to Twitch and comes back logged in, to the page it started from.
 
-Setup: in the [Twitch developer console](https://dev.twitch.tv/console/apps), open your application and add `redirect_url` from `web.toml` (default `http://localhost:8092/login/callback`) to the **OAuth Redirect URLs**, character for character.
+Setup: in the [Twitch developer console](https://dev.twitch.tv/console/apps), open your application and add these to the **OAuth Redirect URLs**, character for character:
 
-Twitch only sends browsers back to `http://localhost` or HTTPS addresses, so this works on **this computer only**. If the page is opened as `127.0.0.1`, it first switches to `localhost` (a login cookie is tied to one address).
+- `http://localhost:8092/login/callback` (with your `port`)
+- `<public_url>/login/callback`, if you have an HTTPS [`public_url`](internet.md)
+
+Twitch only sends browsers back to `http://localhost` or HTTPS addresses, so this works on **this computer and at an HTTPS address**, not at a LAN address. If the page is opened as `127.0.0.1`, it first switches to `localhost` (a login cookie is tied to one address).
 
 ### Dev login (testing)
 
@@ -84,8 +87,10 @@ A login lasts `session_days` (default 30) and survives restarts: sessions are st
 The page changes player data, so it has the same protections as the [manager UI](manager.md#security):
 
 - **Bound to this computer** by default (`host = "127.0.0.1"`). `host = "0.0.0.0"` opens it to your network; the log then warns that it is reachable from other devices. Set [`public_url`](configuration.md#webtoml) too, so links in chat lead there. The page is plain HTTP: anyone in the same network could read the traffic, including the login cookie.
+- **On the internet** only through HTTPS, see [Player page on the internet](internet.md). At an HTTPS `public_url` the cookies are `Secure`, the admin area is closed unless `admin_from_internet` is on, and the game refuses to start with `dev_login`.
 - **Changes need a custom header** (`X-Tgame`), which other websites open in the same browser can't send, so they can't change a viewer's loadout behind their back.
-- **Host names are checked** while bound to `127.0.0.1` (against DNS rebinding).
+- **Host names are checked** while bound to `127.0.0.1` (against DNS rebinding): only `localhost` and the name in `public_url` are answered.
+- **Only the login method set in `login`** is available; the other one answers `404`.
 - The **login cookie** is `HttpOnly` (scripts can't read it) and `SameSite=Strict`.
 - Twitch tokens are checked to belong to **your** application, then revoked right away.
 - **Dev login** lets anyone log in as anyone. Leave it off unless you are testing alone.
@@ -97,10 +102,10 @@ The page changes player data, so it has the same protections as the [manager UI]
 |---------|---------------|
 | *Twitch logins aren't set up yet* | No `client_id` in `config/twitch.toml` / `twitch.local.toml` |
 | *Twitch isn't answering right now* | Network trouble or an error on Twitch's side. While the page shows a code it keeps trying by itself and the code stays valid; otherwise log in again in a moment |
-| Redirect login: Twitch shows *redirect_mismatch* | `redirect_url` isn't registered in the Twitch app, or differs (port, `localhost` vs `127.0.0.1`, trailing `/`) |
-| *Invalid host header* (400) | The page is bound to `127.0.0.1` but opened through another name. Use `localhost`, or set `host` |
+| Redirect login: Twitch shows *redirect_mismatch* | `<address>/login/callback` isn't registered in the Twitch app, or differs (port, `localhost` vs `127.0.0.1`, trailing `/`) |
+| *Invalid host header* (400) | The page is bound to `127.0.0.1` but opened through another name. Use `localhost`, or set `host` or `public_url` |
 | The page isn't reachable from a phone | `host` is `127.0.0.1`; set `"0.0.0.0"` and open `http://<this computer's LAN IP>:8092/`. A firewall may also block the port |
 | The link in chat says `localhost` | The game can't know which address viewers use. Set `public_url` in `web.toml`, e.g. `"http://<this computer's LAN IP>:8092"` |
-| Port 8092 is taken | Change `port` (and `redirect_url`, if you use the redirect login) |
+| Port 8092 is taken | Change `port` (and the address registered with Twitch, if you use the redirect login) |
 | New cards don't show | Reload the page; it loads the data once |
 | *Only admins can use this page* as the broadcaster | The Twitch gateway hasn't signed in yet since this was added: start it once (or add your login to `admins`) |

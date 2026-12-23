@@ -6,7 +6,8 @@ the streamer's (or a viewer's) browser, which can send requests to ``127.0.0.1``
 
 - **Trusted Host names** (:func:`harden`): while bound to a loopback address, only loopback
   names are accepted in the ``Host`` header, against DNS rebinding (a foreign domain that
-  resolves to ``127.0.0.1``). Bound to another address, any name is accepted.
+  resolves to ``127.0.0.1``), plus names the caller trusts (a tunnel's public name). Bound
+  to another address, any name is accepted.
 - **A custom header on changes** (:func:`harden`): requests other than ``GET``/``HEAD`` need
   an ``X-Tgame`` header. A page from another origin can't send one without a CORS preflight,
   which we never answer.
@@ -68,11 +69,19 @@ def local_url(host: str, port: int) -> str:
     return f"http://{shown}:{port}/"
 
 
-def harden(app: FastAPI, *, host: str, revalidate: Sequence[str] = ("/static/",)) -> None:
+def harden(
+    app: FastAPI,
+    *,
+    host: str,
+    revalidate: Sequence[str] = ("/static/",),
+    trusted_names: Sequence[str] = (),
+) -> None:
     """Add the trusted-Host check, the ``X-Tgame`` rule and revalidation of static files.
 
     ``host`` is the address the app is bound to. Responses under the ``revalidate`` path
-    prefixes get ``Cache-Control: no-cache`` unless a route set its own.
+    prefixes get ``Cache-Control: no-cache`` unless a route set its own. ``trusted_names`` are
+    host names (no port) accepted besides the loopback ones, for a tunnel or reverse proxy on
+    this computer that passes on the name the browser asked for.
     """
     prefixes = tuple(revalidate)
 
@@ -88,7 +97,7 @@ def harden(app: FastAPI, *, host: str, revalidate: Sequence[str] = ("/static/",)
         return response
 
     # Added last, so it runs first: a foreign Host never reaches the routes.
-    allowed = list(LOOPBACK_HOSTS) if is_loopback(host) else ["*"]
+    allowed = [*LOOPBACK_HOSTS, *trusted_names] if is_loopback(host) else ["*"]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
 
 
