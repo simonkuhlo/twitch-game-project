@@ -217,7 +217,7 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip, dragga
           const face = html`<${Card} card=${card} rarity=${rarities[card.rarity]} variant="detailed" />`;
           if (!card.equipable) {
             return html`
-              <div class="entry">
+              <div class="entry" key=${card.id}>
                 ${face}
                 <div class="entry-bar">
                   ${owned > 1 && html`<span class="count">×${owned}</span>`}
@@ -228,7 +228,7 @@ function Collection({ data, cards, rarities, free, groups, fits, onEquip, dragga
           const targets = groups.filter((g) => fits(g, card));
           const left = free(card.id);
           return html`
-            <div class="entry" ...${left > 0 ? draggable({ cardId: card.id }) : {}}>
+            <div class="entry" key=${card.id} ...${left > 0 ? draggable({ cardId: card.id }) : {}}>
               ${face}
               <div class="entry-bar">
                 ${owned > 1 && html`<span class="count">×${owned}</span>`}

@@ -601,13 +601,15 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 | **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection; overlay pack opening with `reveal.card_variant = "detailed"` |
 | **compact** | Image, name; in the overlay also one short line by kind | Player page loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
+On the player page the details have **pages** with tabs at the bottom of the card, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for, and no tabs if that is just one. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
+
 The details depend on the kind:
 
 | Kind | Details |
 |------|---------|
-| `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier; below it the [passive](#passives)'s name and description, if it has one |
+| `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier; the [passive](#passives)'s name and description, if it has one; on the player page also the description |
 | `trait`, `burn_trait` | The description |
-| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right; below them the passive, if it has one |
+| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right; the passive, if it has one; on the player page also the description |
 
 The overlay's compact card has one line under the name, in the theme's accent colour, also by kind:
 
@@ -617,7 +619,7 @@ The overlay's compact card has one line under the name, in the theme's accent co
 | `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
 | `character` | Health (*100 HP*) |
 
-The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `DETAILS` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `Passive` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
 ## Admin panel
 
