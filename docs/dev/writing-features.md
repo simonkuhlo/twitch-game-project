@@ -32,7 +32,8 @@ name = "tg-feature-duel"
 version = "0.1.0"
 description = "One line about the feature"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime"]
+# Every package the code imports (plus e.g. "fastapi>=0.120" for a player page router).
+dependencies = ["tg-contracts", "tg-runtime", "pydantic>=2.12"]
 
 # How the system finds the feature. The name on the left must equal the feature key.
 [project.entry-points."tgame.features"]
@@ -320,7 +321,7 @@ If a feature needs something the context doesn't offer, extend the generic API i
 ## 6. Register, install, enable
 
 1. Root `pyproject.toml`: add `"tg-feature-duel"` to `dependencies` and `tg-feature-duel = { workspace = true }` to `[tool.uv.sources]`.
-2. Same file, `[tool.importlinter]`: add `"tg_feature_duel"` to `root_packages`, to `source_modules` of the *forbidden* contract and to `modules` of the *independence* contract. Then `uv run lint-imports` checks that the feature imports only `tg_runtime` and `tg_contracts`. `test_boundaries.py` fails if you forget one.
+2. Same file, `[tool.importlinter]`: add `"tg_feature_duel"` to `root_packages`, to `source_modules` of the *forbidden* contract and to `modules` of the *independence* contract. Then `uv run lint-imports` checks that the feature imports only `tg_runtime` and `tg_contracts`. `test_boundaries.py` fails if you forget one. `test_dependencies.py` fails if the feature's own `pyproject.toml` misses a package its code imports, or lists one it doesn't.
 3. `uv sync`
 4. `config/app.toml`: add `"duel"` to `features.enabled`.
 5. `uv run tgame check` should list the feature and its actions.
