@@ -18,6 +18,21 @@ Without a command, `tgame` means `tgame run`.
 | `1` | The manager UI couldn't start, usually because its port is taken (another `tgame` running?) |
 | `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev`. For `config`: the export or import was refused |
 
+## Shortcuts (Windows)
+
+The scripts in [`scripts/`](../../scripts/) start the most common commands with a double-click in Explorer. They also work from a terminal, in any folder:
+
+| Script | Same as | The window stays open |
+|--------|---------|-----------------------|
+| `scripts\run.cmd` | `uv run tgame run` | If it ended with an error |
+| `scripts\dev.cmd` | `uv run tgame dev` | If it ended with an error |
+| `scripts\check.cmd` | `uv run tgame check` | Always, so you can read the result |
+
+- Options are passed on, e.g. `scripts\dev.cmd -v`. Relative paths such as `--config DIR` start at the project folder.
+- They use `python -m uv` if `uv` isn't on your PATH.
+- After Ctrl+C, Windows may ask *Terminate batch job (Y/N)?*. The game has already stopped by then; either answer is fine. `quit` in the dev console avoids the question.
+- For an icon on the desktop, right-click a script → *Show more options* → *Send to* → *Desktop (create shortcut)*.
+
 ## `tgame check`
 
 Validates the whole configuration and prints the enabled features, their enabled actions, the scenarios, the services and the [player page](player-page.md) address, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.

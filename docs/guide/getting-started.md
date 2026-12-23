@@ -44,6 +44,8 @@ uv run tgame
 
 This starts the **manager UI** at http://127.0.0.1:8091/ and all services. Open it in a browser: it shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
 
+On Windows you can also double-click `scripts\run.cmd`; see [Shortcuts](cli.md#shortcuts-windows).
+
 ## First run with the dev console
 
 ```powershell
