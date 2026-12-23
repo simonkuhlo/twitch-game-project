@@ -49,19 +49,19 @@ export function MissingCard({ id }) {
 
 // --- details -----------------------------------------------------------------------
 
-// The current page of the card's details, and the tabs if there is more than one. The tabs are
-// buttons, so pressing one doesn't start a drag (drag.js).
+// The tabs, also for a single page so that every card looks alike, and the current page of the
+// card's details. The tabs are buttons, so pressing one doesn't start a drag (drag.js).
 function Details({ card }) {
   const [current, setCurrent] = useState(0);
   const pages = (PAGES[card.kind] || descriptionPages)(card);
   const page = pages[current] || pages[0];
   return html`
-    <div class="card-details">${page?.content}</div>
-    ${pages.length > 1 && html`
+    ${pages.length > 0 && html`
       <div class="card-tabs">
         ${pages.map((p, i) => html`
           <button type="button" aria-pressed=${p === page} onClick=${() => setCurrent(i)}>${p.label}</button>`)}
-      </div>`}`;
+      </div>`}
+    <div class="card-details">${page?.content}</div>`;
 }
 
 // The pages by kind: lists of { label, content }, without the ones the card has nothing for.
