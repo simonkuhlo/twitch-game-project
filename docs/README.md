@@ -39,7 +39,7 @@ Each feature documents itself in its own folder:
 |------|-------------|
 | Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev / config` CLI and the dev console. Import rules are enforced by import-linter. |
 | Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. Every settings model rejects unknown config keys, checked by a test. |
-| Overlay | Browser-source overlay that renders cues from feature templates (variables, conditionals, loops), with per-play duration, project-level asset overrides and a shared theme (`--tg-*` tokens, shared with the player page) that a streamer stylesheet can override. Served by a hardened web server (Host/Origin checks). |
+| Overlay | Browser-source overlay that renders cues from feature templates (variables, loops, includes), with per-play duration, project-level asset overrides and a shared theme (`--tg-*` tokens, shared with the player page) that a streamer stylesheet can override. Served by a hardened web server (Host/Origin checks). |
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
 | Manager | Web UI to start/stop services, watch the live event log, edit settings (with export and import of settings files, per page or all pages) and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
@@ -48,4 +48,4 @@ Each feature documents itself in its own folder:
 
 ## Keeping these docs current
 
-Every change to behaviour, configuration, commands or features updates the matching page **in the same pull request**. `services/manager/tests/test_docs.py` fails if a settings field or an installed feature is undocumented.
+Every change to behaviour, configuration, commands or features updates the matching page **in the same pull request**. `services/manager/tests/test_docs.py` fails if a settings field or an installed feature is undocumented, or a link or table is broken.

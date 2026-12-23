@@ -3,7 +3,7 @@ name = "tg-obs-gateway"
 version = "0.1.0"
 description = "OBS gateway: reports scene changes from obs-websocket"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime", "websockets>=15"]
+dependencies = ["tg-contracts", "tg-runtime", "pydantic>=2.12", "websockets>=15"]
 
 [tool.uv.sources]
 tg-contracts = { workspace = true }

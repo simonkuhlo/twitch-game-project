@@ -1,7 +1,7 @@
 """The cards feature's part of the admin area, served under ``/f/cards/api/admin/``.
 
-The game host lets only admins reach these routes. Every route works on one player, by id
-(``404`` if the feature has never seen them); changes answer with the player's new
+The game host lets only admins reach these routes. Those below ``/players`` work on one
+player, by id (``404`` if the feature has never seen them); changes answer with the player's new
 :class:`AdminPlayerData`.
 
 - ``GET    /players/{id}``                     everything the panel shows
@@ -17,6 +17,12 @@ The game host lets only admins reach these routes. Every route works on one play
 - ``GET    /catalog``                          characters and equipable cards, for loadouts
 - ``POST   /balance``                          simulate every pair of loadouts (see
   :class:`BalanceRequest`); ``422`` if a loadout can't be built or it's too many duels
+- ``POST   /simulate/pack``                    play the pack opening cue; nobody gets cards
+- ``POST   /simulate/duel``                    play a test duel's replay (see
+  :class:`DuelPreviewRequest`); nothing is recorded
+- ``GET    /simulate/fighters?count=n``        random characters with cards that fit them
+- ``GET    /simulate/replay``                  the replay settings and their schema
+- ``PUT    /simulate/replay``                  save them through the manager
 """
 
 import asyncio

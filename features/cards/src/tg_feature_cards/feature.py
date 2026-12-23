@@ -35,7 +35,7 @@ from tg_feature_cards.domain import (
 )
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
-from tg_feature_cards.library import Assembled, CollectionLibrary, assemble, load_enabled
+from tg_feature_cards.library import Assembled, CollectionLibrary, assemble_feature
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import ReplaySettings, replay_data
 from tg_feature_cards.sharing import CollectionLimits
@@ -171,13 +171,8 @@ class CardsGame(CardsRules, Catalog):
 
 def validate(feature: LoadedFeature[CardsSettings]) -> None:
     """The enabled collections are valid, and settings and triggers refer to what they have."""
-    for warning in _assemble(feature).warnings:
+    for warning in assemble_feature(feature).warnings:
         logger.warning("%s", warning)
-
-
-def _assemble(feature: LoadedFeature[CardsSettings]) -> Assembled:
-    enabled = load_enabled(CollectionLibrary(feature.files_dir), feature.settings.collections)
-    return assemble(feature.settings, feature.triggers("open_pack"), enabled)
 
 
 def reveal_data(
@@ -291,7 +286,7 @@ def _set_up_without_cards(
 
 def setup(ctx: FeatureContext[CardsSettings]) -> None:
     library = CollectionLibrary(ctx.feature.files_dir)
-    assembled = _assemble(ctx.feature)
+    assembled = assemble_feature(ctx.feature)
     if assembled.game is None:
         _set_up_without_cards(ctx, library, assembled)
         return

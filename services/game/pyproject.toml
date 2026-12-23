@@ -8,6 +8,7 @@ dependencies = [
     "tg-runtime",
     "fastapi>=0.120",
     "httpx2>=2.18",
+    "pydantic>=2.12",
 ]
 
 [tool.uv.sources]

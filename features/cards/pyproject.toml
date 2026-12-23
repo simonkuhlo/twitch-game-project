@@ -3,7 +3,7 @@ name = "tg-feature-cards"
 version = "0.1.0"
 description = "Card game: packs, cards, characters and loadouts"
 requires-python = ">=3.14"
-dependencies = ["tg-contracts", "tg-runtime", "fastapi>=0.120", "tomlkit>=0.13"]
+dependencies = ["tg-contracts", "tg-runtime", "fastapi>=0.120", "pydantic>=2.12", "tomlkit>=0.13"]
 
 # Dev commands (see the feature README): `uv run tgame-duel ...` simulates duels,
 # `uv run tgame-combat-lab` designs what they look like.
