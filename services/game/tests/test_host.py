@@ -23,6 +23,7 @@ from tg_runtime import (
     ConfigStore,
     FeatureContext,
     FeatureDefinition,
+    FeatureStorage,
     InMemoryBus,
     LoadedFeature,
     Supervisor,
@@ -220,6 +221,41 @@ async def test_enabled_action_without_handler_fails_startup(tmp_path: Path):
 
     with pytest.raises(ConfigError, match=r"without a handler: demo\.dance, demo\.wave"):
         await host.run()
+
+
+async def test_failing_setup_closes_every_feature_set_up_so_far(tmp_path: Path):
+    storages: dict[str, FeatureStorage] = {}
+    seen: list[str] = []
+
+    def make(key: str, *, fails: bool) -> LoadedFeature[NoSettings]:
+        def setup(ctx: FeatureContext[NoSettings]) -> None:
+            async def on_scene(event: SceneChanged) -> None:
+                seen.append(key)
+
+            storages[key] = ctx.open_storage(["CREATE TABLE items (id TEXT)"])
+            ctx.subscribe(SceneChanged, on_scene)
+            if fails:
+                raise RuntimeError("setup failed")
+
+        root = tmp_path / key
+        root.mkdir()
+        (root / "defaults.toml").write_text("", encoding="utf-8")
+        definition = FeatureDefinition(key=key, root=root, settings_model=NoSettings, setup=setup)
+        return definition.load(ConfigStore(tmp_path / "config", environ={}))
+
+    bus = InMemoryBus()
+    features = [make("first", fails=False), make("second", fails=True)]
+    host = GameHost(bus, features, ScenarioTable(EVERYTHING, {}), data_dir=tmp_path / "data")
+
+    with pytest.raises(RuntimeError, match="setup failed"):
+        await host.run()
+
+    await bus.publish(SceneChanged(scene="Lobby"))
+    assert seen == []
+    assert storages.keys() == {"first", "second"}
+    for storage in storages.values():
+        with pytest.raises(RuntimeError, match="after shutdown"):
+            await storage.run(lambda db: None)
 
 
 async def test_host_gives_features_their_page_url(tmp_path: Path):
