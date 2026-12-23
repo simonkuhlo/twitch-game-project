@@ -9,7 +9,6 @@ from fastapi import APIRouter
 from fastapi.responses import PlainTextResponse
 
 from tg_manager.api import (
-    FieldError,
     ImportAllRequest,
     ImportAllResult,
     ImportRequest,
@@ -30,7 +29,7 @@ from tg_manager.config_editor import (
 )
 from tg_manager.config_transfer import ExportContent
 from tg_manager.manager import Manager
-from tg_manager.web.errors import ApiProblem
+from tg_manager.web.errors import ApiProblem, rejected
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +69,7 @@ def config_router(manager: Manager) -> APIRouter:
         except StaleVersionError as error:
             raise ApiProblem(409, f"{error}. Import the file again.") from None
         except SaveRejectedError as error:
-            raise _rejected(error) from None
+            raise rejected(error) from None
         sections = [
             SectionChanges(
                 key=s.view.section.key,
@@ -97,7 +96,7 @@ def config_router(manager: Manager) -> APIRouter:
         try:
             result = manager.transfer.import_section(section_of(key), request.text, request.mode)
         except SaveRejectedError as error:
-            raise _rejected(error) from None
+            raise rejected(error) from None
         return ImportResult(
             value=result.value,
             replace=result.replace,
@@ -123,7 +122,7 @@ def config_router(manager: Manager) -> APIRouter:
         except StaleVersionError as error:
             raise ApiProblem(409, f"{error}. Reload the section.") from None
         except SaveRejectedError as error:
-            raise _rejected(error) from None
+            raise rejected(error) from None
         if changed or request.replace:
             logger.info("Saved %s: %s", key, ", ".join(_dotted(p) for p in changed))
             manager.config_saved()
@@ -147,11 +146,6 @@ def _details(view: SectionView) -> dict[str, object]:
         "secrets": [list(path) for path in view.secrets],
         "version": view.version,
     }
-
-
-def _rejected(error: SaveRejectedError) -> ApiProblem:
-    errors = [FieldError(path=list(path), message=text) for path, text in error.errors]
-    return ApiProblem(422, str(error), errors)
 
 
 def _download(text: str, name: str) -> PlainTextResponse:

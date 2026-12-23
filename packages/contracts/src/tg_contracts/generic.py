@@ -72,6 +72,8 @@ class BroadcasterIdentified(Event):
     """
 
     broadcaster: Viewer
+    channel_points: bool | None = None
+    """Whether the channel can have channel point rewards; ``None`` if that isn't known."""
 
 
 class BroadcasterRequested(Event):
@@ -190,6 +192,12 @@ class PlayCue(Command):
     data: dict[str, JsonValue] = Field(default_factory=dict)
     duration_ms: int | None = Field(default=None, ge=0)
     """How long to show it; ``None``: the cue's configured ``duration_ms``."""
+
+
+class OverlayPagesChanged(Event):
+    """The number of open overlay pages (OBS Browser Sources, browser tabs) changed."""
+
+    count: int
 
 
 # --- System --------------------------------------------------------------

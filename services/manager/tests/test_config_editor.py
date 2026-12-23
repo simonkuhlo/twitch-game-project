@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr
 from tg_contracts import ChannelPointTrigger
 from tg_manager.config_editor import (
     ConfigEditor,
+    ConfigPath,
     ConfigSection,
     SaveRejectedError,
     SectionView,
@@ -383,3 +384,54 @@ def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     with pytest.raises(SaveRejectedError) as rejected:
         ed.save(section, value, version=view.version, check=no_check)
     assert rejected.value.errors[0][0][:2] == ("settings", "texts")
+
+
+# --- single values (the guided setup) --------------------------------------------------
+
+
+def test_save_values_puts_secrets_into_the_local_file(config: Path):
+    local = config / "demo.local.toml"
+    local.write_text("# local comment\n[inner]\nlevel = 2\n", encoding="utf-8")
+    ed = editor(config)
+    values_to_save: dict[ConfigPath, JsonValue] = {("inner", "token"): "hunter2", ("port",): 81}
+
+    changed = ed.save_values(SECTION, values_to_save, check=lambda _: None)
+
+    assert changed == [("inner", "token"), ("port",)]
+    assert "hunter2" not in (config / "demo.toml").read_text(encoding="utf-8")
+    assert "port = 81" in (config / "demo.toml").read_text(encoding="utf-8")
+    text = local.read_text(encoding="utf-8")
+    assert "# local comment" in text
+    assert tomlkit.parse(text).unwrap() == {"inner": {"level": 2, "token": "hunter2"}}
+    assert "hunter2" not in str(ed.view(SECTION).value)
+    assert ed.save_values(SECTION, values_to_save, check=lambda _: None) == [], "nothing new"
+
+
+def test_save_values_changes_a_value_where_it_is_set(config: Path):
+    local = config / "demo.local.toml"
+    local.write_text("port = 8080\n", encoding="utf-8")
+    before = (config / "demo.toml").read_text(encoding="utf-8")
+
+    editor(config).save_values(SECTION, {("port",): 8081}, check=lambda _: None)
+
+    assert local.read_text(encoding="utf-8") == "port = 8081\n", "the local file wins"
+    assert (config / "demo.toml").read_text(encoding="utf-8") == before
+
+
+def test_save_values_writes_nothing_when_refused(config: Path):
+    before = (config / "demo.toml").read_text(encoding="utf-8")
+
+    def refuse(_: Path) -> None:
+        raise ConfigError("no")
+
+    with pytest.raises(SaveRejectedError, match="no"):
+        editor(config).save_values(SECTION, {("port",): 81, ("inner", "token"): "x"}, check=refuse)
+    with pytest.raises(SaveRejectedError, match="invalid"):
+        editor(config).save_values(SECTION, {("port",): "x"}, check=lambda _: None)
+    with pytest.raises(SaveRejectedError) as refused:
+        editor(config, {"TGAME_DEMO__PORT": "7"}).save_values(
+            SECTION, {("port",): 81}, check=lambda _: None
+        )
+    assert "TGAME_DEMO__" in refused.value.errors[0][1]
+    assert (config / "demo.toml").read_text(encoding="utf-8") == before
+    assert not (config / "demo.local.toml").exists()

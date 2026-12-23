@@ -150,8 +150,8 @@ class FakeSocket:
 async def test_broadcast_sends_to_all_and_drops_broken_sockets():
     broadcaster = Broadcaster()
     good, broken = FakeSocket(), FakeSocket(fail=True)
-    broadcaster.add(cast(WebSocket, good))
-    broadcaster.add(cast(WebSocket, broken))
+    await broadcaster.add(cast(WebSocket, good))
+    await broadcaster.add(cast(WebSocket, broken))
     message = CueMessage(
         cue="demo.hello", template_url="/t", assets_url="/a", duration_ms=1, data={}
     )

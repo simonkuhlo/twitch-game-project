@@ -14,6 +14,7 @@ import logging
 import re
 import sys
 import threading
+import webbrowser
 from pathlib import Path
 from typing import TextIO
 
@@ -24,7 +25,7 @@ from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.system import System, build_system
 from tg_manager.version import tgame_version
 from tg_manager.web import WebServer
-from tg_runtime import ConfigError, ConfigStore, run_forever
+from tg_runtime import ConfigError, ConfigStore, local_url, run_forever
 
 logger = logging.getLogger("tgame")
 
@@ -108,11 +109,16 @@ async def _serve(manager: Manager, *, dev_console: bool) -> None:
     logging.getLogger().addHandler(ui_log)
     logger.info("tgame %s", tgame_version())
     try:
-        async with WebServer(manager).running():
+        web = WebServer(manager)
+        async with web.running():
             if manager.settings.autostart:
                 await manager.start_system()
             else:
                 manager.build()  # so the UI lists the services and shows config errors
+            if not dev_console and wants_browser(manager):
+                url = local_url(manager.settings.host, web.bound_port or manager.settings.port)
+                # In a thread: it may wait for the browser to start.
+                await asyncio.to_thread(webbrowser.open, url)
             try:
                 if dev_console:
                     await _dev_console(manager)
@@ -122,6 +128,16 @@ async def _serve(manager: Manager, *, dev_console: bool) -> None:
                 await manager.stop_system()
     finally:
         logging.getLogger().removeHandler(ui_log)
+
+
+def wants_browser(manager: Manager) -> bool:
+    match manager.settings.open_browser:
+        case "always":
+            return True
+        case "never":
+            return False
+        case "setup":
+            return not manager.setup_finished
 
 
 def safe_console(*streams: TextIO) -> None:

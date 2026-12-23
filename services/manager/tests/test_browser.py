@@ -15,6 +15,7 @@ from base64 import b64decode
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, expect
@@ -50,6 +51,10 @@ def write_config(root: Path) -> Path:
     (config / "scenarios.toml").write_text(
         'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n', encoding="utf-8"
     )
+    (config / "twitch.toml").write_text(
+        f'token_file = "{data}/token.json"\nstate_file = "{data}/twitch.sqlite3"\n',
+        encoding="utf-8",
+    )
     (config / "features").mkdir()
     (config / "features" / "cards.toml").write_text(
         '[settings]\ncollections = ["demo"]\n', encoding="utf-8"
@@ -69,11 +74,19 @@ class _Running:
 
 @pytest.fixture
 def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]:
-    """A running system with the demo cards; with the parameter ``"no cards"``, without."""
+    """A running system with the demo cards; with the parameter ``"no cards"``, without. With
+    ``"first start"``, the guided setup wasn't finished yet."""
     config = write_config(tmp_path)
     if getattr(request, "param", None) == "no cards":
         shutil.rmtree(tmp_path / "data")
         (config / "features" / "cards.toml").unlink()
+    if getattr(request, "param", None) == "first start":
+        (config / "scenarios.toml").write_text(
+            '[scenarios.lobby]\nscenes = ["Just Chatting"]\nactions = ["*"]\n', encoding="utf-8"
+        )
+    else:
+        (tmp_path / "data" / "setup.json").parent.mkdir(exist_ok=True)
+        (tmp_path / "data" / "setup.json").write_text("{}", encoding="utf-8")
     ready = threading.Event()
     running: list[_Running] = []
     failed: list[BaseException] = []
@@ -123,6 +136,108 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
     yield run_state.system
     run_state.loop.call_soon_threadsafe(run_state.stop.set)
     thread.join(TIMEOUT_S)
+
+
+# --- manager: guided setup ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("live", ["first start"], indirect=True)
+def test_the_guided_setup_from_start_to_finish(
+    live: LiveSystem, page: Page, fake_obs: Any, fake_twitch: Any
+):
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    with (live.config / "twitch.toml").open("a", encoding="utf-8") as file:
+        file.write(fake_twitch.config())
+    status = page.locator(".setup-step .status")
+    alert = page.locator(".setup-step").get_by_role("alert")
+
+    def step(name: str) -> Locator:
+        return page.locator(".setup-steps li").filter(has_text=name)
+
+    page.goto(live.manager_url)
+    expect(page).to_have_url(f"{live.manager_url}/setup")
+    expect(page.get_by_role("heading", name="Connect OBS")).to_be_visible()
+
+    # OBS: a wrong password is explained, the right one connects.
+    page.get_by_text("OBS uses another port").click()
+    page.get_by_label("Port").fill(str(fake_obs.port))
+    page.get_by_label("Server password").fill("wrong")
+    page.get_by_role("button", name="Connect", exact=True).click()
+    expect(alert).to_contain_text("rejected the password")
+    page.get_by_label("Server password").fill("hunter2")
+    page.get_by_role("button", name="Connect", exact=True).click()
+    expect(status.filter(has_text="Connected to OBS")).to_be_visible()
+    expect(step("Connect OBS")).to_have_class("done")
+    page.get_by_role("button", name="Next").click()
+
+    # Scenes, picked from the list. A reload keeps the step.
+    page.reload()
+    expect(status).to_contain_text("isn't active right now")
+    page.get_by_role("checkbox", name="Lobby").check()
+    page.get_by_role("button", name="Save scenes").click()
+    expect(status).to_contain_text("The game is active")
+    page.get_by_role("button", name="Next").click()
+
+    page.get_by_role("button", name="Add to OBS").click()
+    expect(page.get_by_text("The overlay was added to Lobby.")).to_be_visible()
+    [created] = fake_obs.created
+    overlay = page.context.new_page()  # what OBS would open
+    overlay.goto(created["inputSettings"]["url"])
+    expect(step("Add the overlay")).to_have_class("done")
+    page.get_by_role("button", name="Next").click()
+
+    page.get_by_label("Client ID").fill("myapp")
+    page.get_by_role("button", name="Use this application").click()
+    expect(page.locator(".code")).to_have_text("ABCD1234")
+    fake_twitch.broadcaster_type = ""
+    fake_twitch.confirmed = True
+    expect(page.get_by_text("Signed in as Streamer")).to_be_visible()
+    expect(page.get_by_text("only to Affiliates and Partners")).to_be_visible()
+    page.get_by_role("button", name="Next").click()
+
+    # Restarting for Twitch closed the overlay's server for a moment, on another port here.
+    port = int(page.evaluate("fetch('/api/state').then(r => r.json())")["web_uis"][0]["url"][17:-1])
+    overlay.goto(f"http://127.0.0.1:{port}/")
+    page.get_by_role("button", name="Play a test").click()
+    expect(overlay.get_by_text("It works!")).to_be_visible()
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page).to_have_url(f"{live.manager_url}/")
+    page.reload()
+    expect(page.locator('tr[data-service="game"]')).to_be_visible()
+    expect(page).to_have_url(f"{live.manager_url}/")
+    assert errors == []
+
+
+@pytest.mark.parametrize("live", ["first start"], indirect=True)
+def test_the_guided_setup_can_be_skipped_and_opened_again(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    for _ in range(4):
+        page.get_by_role("button", name="Skip this step").click()
+    expect(page.get_by_role("button", name="Play a test")).to_be_disabled()
+    page.get_by_role("button", name="Back").click()
+    page.get_by_role("button", name="Don't show again").click()
+    expect(page).to_have_url(f"{live.manager_url}/")
+
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_role("link", name="Guided setup").click()
+    page.get_by_role("button", name="Choose scenes").click()
+    page.get_by_role("button", name="Always active").click()
+    expect(page.locator(".setup-step .status")).to_contain_text("The game is active")
+    assert 'fallback = "lobby"' in (live.config / "scenarios.toml").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("live", ["first start"], indirect=True)
+def test_a_confidential_twitch_application_is_explained(
+    live: LiveSystem, page: Page, fake_twitch: Any
+):
+    with (live.config / "twitch.toml").open("a", encoding="utf-8") as file:
+        file.write(fake_twitch.config())
+    fake_twitch.confidential = fake_twitch.confirmed = True
+    page.goto(f"{live.manager_url}/setup#twitch")
+    page.get_by_label("Client ID").fill("myapp")
+    page.get_by_role("button", name="Use this application").click()
+    expect(page.get_by_role("alert").first).to_contain_text("wrong client type")
 
 
 # --- manager: dashboard ------------------------------------------------------------------

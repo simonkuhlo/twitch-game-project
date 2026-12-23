@@ -10,13 +10,32 @@ Then open **http://127.0.0.1:8091/**. (`tgame` alone is short for `tgame run`; `
 
 The manager keeps running while services are stopped, restarted or failing, so the page always works as long as `tgame` runs. If it can't start at all (the port is taken), `tgame` prints why and exits.
 
-It has two pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log) and **[Settings](#settings)** (`/settings`). The header and the banners are the same on both. Switching pages doesn't reload: the event log and the log keep what they showed, and the browser's back button works. An address the manager doesn't know shows a short note with a link to the dashboard.
+It has three pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log), **[Settings](#settings)** (`/settings`) and **[Setup](#guided-setup)** (`/setup`). The header and the banners are the same on all of them. Switching pages doesn't reload: the event log and the log keep what they showed, and the browser's back button works. An address the manager doesn't know shows a short note with a link to the dashboard.
+
+## Guided setup
+
+The *Setup* page (**http://127.0.0.1:8091/setup**) leads through connecting everything, without editing a file. On the first start, `tgame run` opens it in your browser by itself (setting `open_browser` in [`manager.toml`](configuration.md#managertoml)). It appears whenever you open the manager, until you choose **Finish setup** or **Don't show again**. You can always come back: **Setup** in the header, or *Guided setup* in the settings.
+
+| Step | What it does |
+|------|--------------|
+| **Connect OBS** | Tests the address and password of OBS's WebSocket server. Only if that works, they are saved, the password in the git-ignored `config/obs.local.toml` |
+| **Choose scenes** | Lists your OBS scenes: tick those in which viewers can use the game (the scenario's `scenes` in [`scenarios.toml`](configuration.md#scenariostoml)). **Always active** makes the scenario the `fallback` instead, so the game also runs without OBS |
+| **Add the overlay** | Adds the overlay to a scene as a Browser Source in the size of your stream. If another scene has it already, the same source is used. Nothing else in OBS is changed. Only for OBS on the same computer; the steps by hand are there too |
+| **Connect Twitch** | Switches Twitch on with the client ID of your [Twitch application](twitch.md#1-register-a-twitch-application-once), shows the login code and then who is signed in. Says so if the application has the wrong type, or if the channel can't have channel point rewards. **Use another account** forgets the login and asks for a new one |
+| **Test and finish** | Shows a message on the overlay, so you see that it works, and what is done and what isn't |
+
+- **Every step can be skipped**, and done in any order.
+- **A check mark shows what works right now**, not what you once clicked. *Add the overlay* is checked while an overlay page is open: OBS opens it when it shows a scene with the overlay.
+- **Saving in a step restarts the services**, so the change applies at once. Better not in the middle of a stream.
+- A value that a `.local.toml` file sets is changed there, since that file wins. A value set by an environment variable has to be changed there by you.
+
+That the setup was finished or dismissed is remembered in `data/setup.json`; delete the file to see the setup on the next start again.
 
 ## The header
 
 | Element | Meaning |
 |---------|---------|
-| **Dashboard**, **Settings** | Switch between the two pages |
+| **Dashboard**, **Settings**, **Setup** | Switch between the pages |
 | Status | `running` (all services), `partly running`, `stopped`, `failed` (at least one service crashed), `stopping`, or `config error` (the configuration is invalid, nothing could be built) |
 | **Start** | Start every service that isn't running. If *no* service is running, the configuration files are read again first, so this also applies saved settings |
 | **Stop** | Stop all services, in reverse start order. Twitch rewards are disabled, as when quitting |
@@ -80,7 +99,7 @@ The open section is part of the address (`/settings#obs`), so a reload or a book
 ### What the UI doesn't write
 
 - **Values from a local file or environment variable** are shown greyed out with *Set in obs.local.toml* (or the variable name). They would win over `config/<section>.toml` anyway, so change them where they are set.
-- **Secrets** (the OBS password) are never shown and never written by the UI. Put them in the `.local.toml` file by hand; see [Configuration](configuration.md#files). That also keeps them out of git.
+- **Secrets** (the OBS password) are never shown, and the settings page never writes them. The [guided setup](#guided-setup) saves the OBS password for you; or put it in the `.local.toml` file by hand; see [Configuration](configuration.md#files). That also keeps them out of git.
 
 ### Things to know
 

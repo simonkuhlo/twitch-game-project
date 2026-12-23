@@ -10,8 +10,10 @@
  * @typedef {{ name: string | null, actions: string[] }} ScenarioInfo
  * @typedef {{ key: string, service: string, text: string, url: string | null }} PromptInfo
  * @typedef {{ name: string, url: string }} WebUiInfo
+ * @typedef {{ name: string, channel_points: boolean | null }} AccountInfo
  * @typedef {{ type: "state", system: SystemInfo, services: ServiceInfo[],
- *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[] }} StateSnapshot
+ *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[],
+ *   account: AccountInfo | null, overlay_pages: number, setup_finished: boolean }} StateSnapshot
  */
 
 /**
@@ -37,6 +39,17 @@
  * @typedef {{ key: string, title: string, changed: ConfigPath[], warnings: string[],
  *   version: string }} SectionChanges
  * @typedef {{ sections: SectionChanges[], warnings: string[], applied: boolean }} ImportAllResult
+ */
+
+/**
+ * The guided setup (/api/setup):
+ * @typedef {{ enabled: boolean, host: string, port: number, has_password: boolean }} ObsSetup
+ * @typedef {{ enabled: boolean, client_id: string | null, shared_client_id: string | null,
+ *   redirect_urls: string[] }} TwitchSetup
+ * @typedef {{ obs: ObsSetup, scenarios: Record<string, string[]>, fallback: string | null,
+ *   twitch: TwitchSetup }} SetupDetails
+ * @typedef {{ scenes: string[], current: string | null }} ObsScenesInfo
+ * @typedef {{ outcome: "added" | "reused" | "exists" }} OverlayResult
  */
 
 /**

@@ -58,6 +58,8 @@ The single entry point for normal use. Starts the [manager UI](manager.md) at ht
 
 If the configuration is invalid, `run` doesn't exit: the manager keeps running, logs the error and shows it in the UI, where you can fix it and press **Start**. Only an invalid `manager.toml` stops `tgame` right away (exit code 2).
 
+Until the [guided setup](manager.md#guided-setup) was finished or dismissed, it also opens the manager UI in your browser (setting `open_browser` in [`manager.toml`](configuration.md#managertoml)). `tgame dev` doesn't.
+
 ## `tgame dev`
 
 Like `run` (manager UI included), plus an interactive console for triggering actions by hand. The console always works on the current system, also after you restart it from the UI. Log lines and the `>` prompt share the terminal, so the prompt may appear between log lines; just keep typing.

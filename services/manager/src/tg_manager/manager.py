@@ -21,6 +21,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from tg_contracts import (
+    BroadcasterIdentified,
     Command,
     ConnectionStateChanged,
     FeatureSettingsReported,
@@ -29,6 +30,7 @@ from tg_contracts import (
     Message,
     OperatorPromptCleared,
     OperatorPromptRaised,
+    OverlayPagesChanged,
     SaveFeatureSettings,
     SaveFeatureTriggers,
     ScenarioChanged,
@@ -38,6 +40,7 @@ from tg_contracts import (
     TriggerSpec,
 )
 from tg_manager.api import (
+    AccountInfo,
     ConnectionInfo,
     HistoryEntry,
     LogEntry,
@@ -57,6 +60,7 @@ from tg_manager.config_editor import (
     StaleVersionError,
 )
 from tg_manager.config_transfer import ConfigTransfer
+from tg_manager.setup_record import SetupRecord
 from tg_manager.system import System, build_system, config_sections
 from tg_runtime import (
     ActionConfig,
@@ -69,6 +73,7 @@ from tg_runtime import (
     local_url,
     record_fields,
 )
+from tg_twitch_gateway import TwitchGateway
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +115,9 @@ class ManagerSettings(BaseModel):
     host: str = "127.0.0.1"
     """Address of the manager UI. Keep 127.0.0.1 unless you know you need LAN access."""
     port: int = Field(default=8091, ge=0, le=65535)
+    open_browser: Literal["setup", "always", "never"] = "setup"
+    """Open the manager UI in the browser when ``tgame run`` starts. ``setup``: only until
+    the guided setup was finished or dismissed."""
     autostart: bool = True
     """Start all services when tgame starts. If false, use Start in the UI."""
     history_size: int = Field(default=500, ge=10, le=100_000)
@@ -136,7 +144,8 @@ class Manager:
         self._config_dir = config_dir
         self._environ = os.environ if environ is None else environ
         self._available = discover_features() if available is None else available
-        self.editor = ConfigEditor(ConfigStore(config_dir, environ=self._environ), self._environ)
+        self.store = ConfigStore(config_dir, environ=self._environ)
+        self.editor = ConfigEditor(self.store, self._environ)
         self.transfer = ConfigTransfer(self.editor)
         self.sections: dict[str, ConfigSection] = {
             section.key: section
@@ -146,7 +155,11 @@ class Manager:
         self.config_error: str | None = None
         self.config_changed = False
         """Settings were saved after the current system was built."""
+        self._setup_record = SetupRecord(self.store)
+        self._setup_finished = self._setup_record.is_finished()
         self._scenario: ScenarioInfo | None = None
+        self._account: AccountInfo | None = None
+        self._overlay_pages = 0
         self._prompts: dict[str, OperatorPromptRaised] = {}
         self._connections: dict[tuple[str, str], ConnectionStateChanged] = {}
         self._history: deque[HistoryEntry] = deque(maxlen=settings.history_size)
@@ -159,6 +172,9 @@ class Manager:
     def build(self) -> System | None:
         """Read the configuration and create a new system (not started)."""
         self._scenario = None
+        self._account = None
+        self._overlay_pages = 0
+        self._setup_finished = self._setup_record.is_finished()
         self._prompts.clear()
         self._connections.clear()
         try:
@@ -273,7 +289,20 @@ class Manager:
                 for p in self._prompts.values()
             ],
             web_uis=web_uis,
+            account=self._account,
+            overlay_pages=self._overlay_pages,
+            setup_finished=self._setup_finished,
         )
+
+    @property
+    def setup_finished(self) -> bool:
+        return self._setup_finished
+
+    def finish_setup(self) -> None:
+        """Remember that the guided setup was finished or dismissed."""
+        self._setup_record.finish()
+        self._setup_finished = True
+        self._publish_state()
 
     def _web_uis(self) -> list[WebUiInfo]:
         if self.system is None:
@@ -321,6 +350,8 @@ class Manager:
             (ServiceStateChanged, self._on_service_state),
             (ConnectionStateChanged, self._on_connection_state),
             (ScenarioChanged, self._on_scenario),
+            (BroadcasterIdentified, self._on_account),
+            (OverlayPagesChanged, self._on_overlay_pages),
             (OperatorPromptRaised, self._on_prompt_raised),
             (OperatorPromptCleared, self._on_prompt_cleared),
             (FeatureSettingsRequested, self._on_settings_requested),
@@ -342,6 +373,10 @@ class Manager:
         if event.state != "running":  # its connections are gone with it
             for key in [k for k in self._connections if k[0] == event.service]:
                 del self._connections[key]
+            if event.service == TwitchGateway.name:
+                self._account = None
+            if self.system is not None and event.service == self.system.overlay.name:
+                self._overlay_pages = 0
         self._publish_state()
 
     async def _on_connection_state(self, event: ConnectionStateChanged) -> None:
@@ -350,6 +385,16 @@ class Manager:
 
     async def _on_scenario(self, event: ScenarioChanged) -> None:
         self._scenario = ScenarioInfo(name=event.scenario, actions=list(event.actions))
+        self._publish_state()
+
+    async def _on_account(self, event: BroadcasterIdentified) -> None:
+        self._account = AccountInfo(
+            name=event.broadcaster.display_name, channel_points=event.channel_points
+        )
+        self._publish_state()
+
+    async def _on_overlay_pages(self, event: OverlayPagesChanged) -> None:
+        self._overlay_pages = event.count
         self._publish_state()
 
     async def _on_prompt_raised(self, event: OperatorPromptRaised) -> None:

@@ -50,6 +50,11 @@ SCOPES = [
 class FakeTwitchApi:
     def __init__(self) -> None:
         self.valid_tokens = {"good"}
+        self.token_client_id = "cid"
+        """The application the tokens belong to."""
+        self.confidential = False
+        """The application has the client type *Confidential*: no refresh without a secret."""
+        self.broadcaster_type = "affiliate"
         self.refresh_tokens = {"refresh-1": "good"}
         self.device_polls_until_confirmed = 1
         self.rewards: dict[str, dict[str, Any]] = {}
@@ -95,7 +100,7 @@ class FakeTwitchApi:
             return httpx2.Response(
                 200,
                 json={
-                    "client_id": "cid",
+                    "client_id": self.token_client_id,
                     "login": "streamer",
                     "user_id": BROADCASTER,
                     "scopes": SCOPES,
@@ -113,6 +118,10 @@ class FakeTwitchApi:
                 },
             )
         if path == "/oauth2/token" and form["grant_type"] == "refresh_token":
+            if self.confidential:
+                return httpx2.Response(
+                    400, json={"status": 400, "message": "missing client secret"}
+                )
             if form["refresh_token"] not in self.refresh_tokens:
                 return httpx2.Response(
                     400, json={"status": 400, "message": "Invalid refresh token"}
@@ -147,6 +156,9 @@ class FakeTwitchApi:
     ) -> httpx2.Response:
         body: dict[str, Any] = json.loads(request.content) if request.content else {}
         match method, path:
+            case "GET", "/helix/users":
+                user = {"display_name": "Streamer", "broadcaster_type": self.broadcaster_type}
+                return httpx2.Response(200, json={"data": [user]})
             case "GET", "/helix/channel_points/custom_rewards":
                 return httpx2.Response(200, json={"data": list(self.rewards.values())})
             case "POST", "/helix/channel_points/custom_rewards":
@@ -413,6 +425,8 @@ async def test_announces_the_broadcaster_on_sign_in_and_on_request(tmp_path: Pat
 
     assert {e.broadcaster.id for e in announced} == {BROADCASTER}
     assert announced[0].broadcaster.login == "streamer"
+    assert announced[0].broadcaster.display_name == "Streamer"
+    assert announced[0].channel_points is True
 
 
 async def test_login_prompt_is_raised_and_cleared(tmp_path: Path):
@@ -840,7 +854,7 @@ async def test_without_token_runs_device_code_flow(
     with caplog.at_level(logging.WARNING):
         user, auth = await sign_in(tmp_path, api)
     assert user.user_id == BROADCASTER
-    assert auth.access_token == "from-device"
+    assert auth.access_token == "refreshed"  # renewed right after the login
     assert "ABCD1234" in caplog.text
     assert (tmp_path / "token.json").is_file()
 
@@ -849,7 +863,7 @@ async def test_temporary_errors_do_not_end_the_device_login(tmp_path: Path):
     api = FakeTwitchApi()
     api.failures["/oauth2/token"] = [503]
     _, auth = await sign_in(tmp_path, api)
-    assert auth.access_token == "from-device"
+    assert auth.access_token == "refreshed"  # renewed right after the login
     assert api.calls.count("POST /oauth2/device") == 1, "the code stays the same"
 
 
@@ -870,7 +884,7 @@ async def test_unusable_refresh_token_falls_back_to_device_flow(tmp_path: Path):
     api = FakeTwitchApi()
     store_token(tmp_path, access="expired", refresh="revoked")
     _, auth = await sign_in(tmp_path, api)
-    assert auth.access_token == "from-device"
+    assert auth.access_token == "refreshed"  # renewed right after the login
 
 
 async def test_token_missing_scopes_logs_in_again(tmp_path: Path):
@@ -879,7 +893,7 @@ async def test_token_missing_scopes_logs_in_again(tmp_path: Path):
         Token(access_token="good", refresh_token="refresh-1", scopes=("user:read:chat",))
     )
     _, auth = await sign_in(tmp_path, api)
-    assert auth.access_token == "from-device"
+    assert auth.access_token == "refreshed"  # renewed right after the login
 
 
 async def test_helix_refreshes_once_on_401(tmp_path: Path):
@@ -895,9 +909,51 @@ async def test_helix_refreshes_once_on_401(tmp_path: Path):
         assert auth.access_token == "refreshed"
 
 
+async def test_a_confidential_application_is_reported_right_after_the_login(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.confidential = True
+    with pytest.raises(TwitchAuthError, match="wrong client type"):
+        await sign_in(tmp_path, api)
+    assert TokenStore(tmp_path / "token.json").load() is None, "it asks again next time"
+
+
+async def test_the_login_of_another_application_is_not_used(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.token_client_id = "another"  # the stored token was made before client_id changed
+    store_token(tmp_path, refresh="belongs-to-another-app")
+    with pytest.raises(TwitchAuthError, match="rejected the token"):  # the fake never changes it
+        await sign_in(tmp_path, api)
+    assert "POST /oauth2/device" in api.calls
+
+
+@pytest.mark.parametrize(("kind", "allowed"), [("partner", True), ("", False)])
+async def test_tells_whether_the_channel_can_have_rewards(tmp_path: Path, kind: str, allowed: bool):
+    api = FakeTwitchApi()
+    api.broadcaster_type = kind
+    store_token(tmp_path)
+    announced: list[bool | None] = []
+
+    async def record(event: BroadcasterIdentified) -> None:
+        announced.append(event.channel_points)
+
+    async with running_gateway(tmp_path, api) as (bus, _, _):
+        bus.subscribe(BroadcasterIdentified, record)
+        await bus.publish(BroadcasterRequested())
+        await wait_for(lambda: announced)
+    assert announced == [allowed]
+
+
+async def test_works_without_the_channel_details(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.failures["/helix/users"] = [500]
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api):
+        assert api.enabled_titles() == ["Open chest"]
+
+
 def test_client_id_is_required_when_enabled():
     with pytest.raises(ValidationError, match="client_id is required"):
-        TwitchSettings(enabled=True)
+        TwitchSettings(enabled=True, client_id=None)
     assert TwitchSettings().enabled is False
 
 
