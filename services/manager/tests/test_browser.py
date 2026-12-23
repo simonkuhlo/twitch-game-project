@@ -187,7 +187,13 @@ def test_the_guided_setup_from_start_to_finish(
     expect(step("Add the overlay")).to_have_class("done")
     page.get_by_role("button", name="Next").click()
 
-    page.get_by_label("Client ID").fill("myapp")
+    guide = page.locator(".form-guide")
+    expect(guide).to_contain_text("http://localhost:")
+    expect(guide).to_contain_text("/login/callback")
+    page.get_by_label("Client ID").fill("my app")
+    expect(page.get_by_text("doesn't look like a client ID")).to_be_visible()
+    expect(page.get_by_role("button", name="Use this application")).to_be_disabled()
+    page.get_by_label("Client ID").fill(" myapp ")
     page.get_by_role("button", name="Use this application").click()
     expect(page.locator(".code")).to_have_text("ABCD1234")
     fake_twitch.broadcaster_type = ""
@@ -238,6 +244,7 @@ def test_a_confidential_twitch_application_is_explained(
     page.get_by_label("Client ID").fill("myapp")
     page.get_by_role("button", name="Use this application").click()
     expect(page.get_by_role("alert").first).to_contain_text("wrong client type")
+    expect(page.get_by_role("link", name="Open the registration form")).to_be_visible()
 
 
 # --- manager: dashboard ------------------------------------------------------------------

@@ -9,17 +9,19 @@ The Twitch gateway connects the game to your channel:
 
 Channel point rewards need an **Affiliate or Partner** channel. Chat commands work on any channel.
 
-**The easy way:** the *Connect Twitch* step of the manager's [guided setup](manager.md#guided-setup) leads through the following, with the exact redirect URLs to copy.
+**The easy way:** the *Connect Twitch* step of the manager's [guided setup](manager.md#guided-setup) leads through the following step by step, with the exact redirect URLs to copy, and checks the client ID.
 
 ## 1. Register a Twitch application (once)
 
-1. Go to the [Twitch developer console](https://dev.twitch.tv/console/apps) and log in. Two-factor authentication must be enabled on the account.
+The game doesn't come with a client ID: Twitch [doesn't want them to be shared](https://dev.twitch.tv/docs/authentication/register-app/), so everyone registers an own application. It's free.
+
+1. Go to the [Twitch developer console](https://dev.twitch.tv/console/apps) and log in. The account needs a verified email address and [two-factor authentication](https://www.twitch.tv/settings/security).
 2. **Register Your Application**:
    - **Name**: anything unique, e.g. `yourname-stream-game`.
-   - **OAuth Redirect URLs**: `http://localhost`. It isn't used, but the field is required. (If viewers should log in to the [player page](player-page.md) with `login = "redirect"`, add the addresses listed [there](player-page.md#redirect) too.)
+   - **OAuth Redirect URLs**: `http://localhost:8092/login/callback`, then click **Add**. The field is required, but the address is only used if viewers log in to the [player page](player-page.md) with `login = "redirect"`; then also add the other addresses listed [there](player-page.md#redirect).
    - **Category**: *Application Integration*.
    - **Client Type**: **Public**. This matters: the login flow used here works without a client secret only for public clients. The game notices the wrong type right after the login (`The Twitch application has the wrong client type`); register a new application then.
-3. Open the application (**Manage**) and copy the **Client ID**.
+3. Open the application (**Manage**) and copy the **Client ID**. You don't need a client secret.
 
 ## 2. Configure
 
@@ -125,7 +127,8 @@ Remove the two `eventsub_*` lines again to go back to the real channel.
 | Log message | Cause and fix |
 |-------------|---------------|
 | `client_id is required when Twitch is enabled` | Add `client_id` to `config/twitch.local.toml` |
-| `Twitch refused to start the login (invalid client)` | Wrong `client_id`, or the app's client type isn't *Public* |
+| `Twitch doesn't know this client ID` | Wrong `client_id`. Copy it again from the application's page (**Manage**), not the name or a client secret |
+| `Twitch refused to start the login` | The reason is in the message. Often the app's client type isn't *Public* |
 | `Twitch login failed: ...` | The login wasn't confirmed in time (about 30 minutes) or was declined. Start the `twitch` service again in the [manager UI](manager.md) to get a new code |
 | `Twitch refused to renew the login` / `The Twitch login was revoked` | You disconnected the app on Twitch, or changed your password. Start the `twitch` service again in the manager UI to log in again |
 | `Can't sync rewards now ...` / `Reward sync step ... failed ...; retrying` | Twitch had a temporary problem, so rewards may be missing or outdated. The gateway repeats the update until it works, then logs `Channel point rewards are up to date again` |

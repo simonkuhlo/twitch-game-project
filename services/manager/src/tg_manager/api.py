@@ -239,7 +239,6 @@ class ObsSetup(_Wire):
 class TwitchSetup(_Wire):
     enabled: bool
     client_id: str | None
-    shared_client_id: str | None
     """The project's own application, if there is one: then nobody has to register one."""
     redirect_urls: list[str]
     """What an own application needs as OAuth Redirect URLs."""

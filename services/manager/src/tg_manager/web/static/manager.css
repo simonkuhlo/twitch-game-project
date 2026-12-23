@@ -207,6 +207,14 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 .setup-step label.check { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
 .setup-step details { margin: 14px 0; }
 .setup-step summary { cursor: pointer; color: var(--muted); }
+.setup-step h4 { margin: 20px 0 6px; }
+.setup-step a.button { display: inline-block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); color: var(--text); text-decoration: none; }
+.setup-step a.button:hover { border-color: var(--accent); }
+.form-guide { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.form-guide th, .form-guide td { padding: 9px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.form-guide th { width: 170px; font-weight: 600; background: var(--raised); }
+.form-guide .copy { flex-wrap: wrap; }
+.form-guide code { overflow-wrap: anywhere; }
 .setup-step .code { font-family: var(--mono); font-size: 28px; letter-spacing: .12em; margin: 10px 0; }
 .setup-step .copy { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .setup-nav { display: flex; gap: 8px; margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); }
