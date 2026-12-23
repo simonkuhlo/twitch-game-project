@@ -1,0 +1,7 @@
+/* The time until the next action: a ring around the portrait. */
+.duel-portrait > img { border-radius: 50%; }
+.duel-action {
+  inset: -11px;
+  background: var(--tg-track);
+  box-shadow: 0 0 0 2px var(--tg-border);
+}

@@ -22,9 +22,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from tg_contracts import SettingsProblem, TriggerSpec
-from tg_feature_cards.collection_admin import CollectionAdmin, CollectionUsage, SettingsAccess
+from tg_feature_cards.collection_admin import CollectionAdmin, CollectionUsage
 from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, Collection
 from tg_feature_cards.library import CollectionLibrary
+from tg_feature_cards.saving import SettingsAccess
 from tg_feature_cards.sharing import IMAGE_SUFFIXES
 from tg_feature_cards.sharing_api import add_sharing_routes
 from tg_runtime import ConfigError, CurrentAdmin, FeatureStorage, log_fields

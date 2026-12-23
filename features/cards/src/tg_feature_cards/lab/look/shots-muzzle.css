@@ -1,0 +1,19 @@
+/* Shots: a flash and an impact at both ends, the line between them is only a hint. */
+.duel-muzzle {
+  --burst: calc(84px * var(--grow));
+  display: block;
+  left: 0;
+  background: radial-gradient(closest-side, #fff 25%, #ffc35c 70%);
+  animation: duel-burst 200ms ease-out var(--at);
+}
+.duel-line {
+  --weight: 3px;
+  background: linear-gradient(90deg, transparent, var(--tone));
+  animation: duel-fly-far 130ms linear var(--at);
+}
+.duel-attack:not([data-type="melee"]) > .duel-impact { scale: 1.5; animation: duel-burst 380ms ease-out calc(var(--at) + 60ms); }
+
+@keyframes duel-fly-far {
+  from { opacity: 1; clip-path: inset(-9px 100% -9px 0); }
+  to { opacity: 1; clip-path: inset(-9px 0 -9px 60%); }
+}

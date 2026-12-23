@@ -1,0 +1,14 @@
+/* Shots: a short bright streak flies across. */
+.duel-line {
+  width: 32%;
+  background: linear-gradient(90deg, transparent, var(--tone) 60%, #fff);
+  box-shadow: 0 0 6px var(--tone);
+  animation: duel-fly 150ms linear var(--at);
+}
+.duel-attack:not([data-type="melee"]) > .duel-impact { animation: duel-burst 260ms ease-out calc(var(--at) + 120ms); }
+
+@keyframes duel-fly {
+  from { opacity: 1; left: 0; }
+  85% { opacity: 1; }
+  to { opacity: 0; left: 68%; }
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Combat lab</title>
+  <link rel="stylesheet" href="/lab/lab.css">
+  <script type="module" src="/lab/lab.js"></script>
+</head>
+<body>
+  <main>
+    <div id="viewport">
+      <!-- Like the overlay page in a 1920x1080 browser source -->
+      <iframe id="stage" src="/lab/stage.html" title="The overlay"></iframe>
+      <div id="caption" hidden></div>
+    </div>
+    <div id="transport">
+      <button id="play" type="button">Pause</button>
+      <button id="restart" type="button">Restart</button>
+      <input id="seek" type="range" min="0" step="10" value="0" aria-label="Position in the replay">
+      <output id="time"></output>
+      <label id="speed-label" title="Double-click the slider for the game's speed">Speed
+        <input id="speed" type="range">
+        <output id="speed-value"></output>
+      </label>
+    </div>
+  </main>
+  <aside>
+    <h1>Combat lab</h1>
+    <form id="options"></form>
+    <div id="export">
+      <button id="use" type="button">Use in game</button>
+      <button id="download" type="button">Download</button>
+      <button id="open" type="button">Open a file</button>
+      <button id="standard" type="button">Standard look</button>
+      <input id="file" type="file" accept=".html" hidden>
+      <p id="message" role="status"></p>
+    </div>
+    <p class="hint">Space: play or pause. Left and right arrow: 0.1 s back or forward. R: restart.</p>
+  </aside>
+</body>
+</html>

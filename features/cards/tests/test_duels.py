@@ -13,7 +13,7 @@ from tg_contracts import ActionTriggered, Message, PlayCue, SendChatMessage, Vie
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
 from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
 from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
-from tg_feature_cards.domain.combat import Combatant, CombatRules, simulate
+from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
 from tg_feature_cards.duels import target_login
 from tg_feature_cards.replay import ReplaySettings, replay_data
@@ -205,6 +205,22 @@ GUN = WeaponCard.model_validate(
 )
 
 
+def data_of(
+    result: CombatResult, *fighters: Combatant, replay: ReplaySettings | None = None
+) -> tuple[Any, int]:
+    return replay_data(
+        result,
+        fighters,
+        replay=replay or ReplaySettings(),
+        image_of=lambda card: f"{card.id}.svg",
+        color_of=lambda card: "#123456",
+    )
+
+
+def times(states: list[dict[str, Any]], *keys: str) -> list[tuple[Any, ...]]:
+    return [tuple(state[key] for key in ("at_ms", *keys)) for state in states]
+
+
 def test_replay_times_follow_combat_time_and_speed():
     a = Combatant(name="Alice", character=character(), weapons=(GUN,))
     b = Combatant(name="Bob", character=character(action_rate=10))
@@ -212,28 +228,32 @@ def test_replay_times_follow_combat_time_and_speed():
     assert result.duration == 3  # hits at 1, 2, 3
 
     replay = ReplaySettings(speed=2, intro_ms=500, outro_ms=1000)
-    data, duration = replay_data(
-        result, (a, b), replay=replay, cards={"gun": GUN}, character_image={"hero": "h.svg"}
-    )
+    data, duration = data_of(result, a, b, replay=replay)
 
     assert duration == 500 + 1500 + 1000
     assert data["end_ms"] == 2000
     assert data["result"] == "Alice wins!"
-    fighters: Any = data["fighters"]
-    alice, bob = fighters
-    assert alice["won"] is True
-    assert alice["image"] == "h.svg"
-    assert alice["weapons"] == ["Gun"]
+    alice, bob = data["fighters"]
+    assert (alice["won"], alice["died"]) == (True, False)
+    assert (bob["won"], bob["died"], bob["died_ms"]) == (False, True, 2000)
+    assert alice["image"] == "hero.svg"
+    assert [(w["name"], w["image"], w["color"]) for w in alice["weapons"]] == [
+        ("Gun", "gun.svg", "#123456")
+    ]
     assert bob["health"] == [
         {"at_ms": 1000, "pct": 60.0, "value": 60},
         {"at_ms": 1500, "pct": 20.0, "value": 20},
         {"at_ms": 2000, "pct": 0.0, "value": 0},
     ]
-    assert [(p["at_ms"], p["text"], p["kind"], p["lane"]) for p in bob["popups"]] == [
-        (1000, "-40", "hit", 0),
-        (1500, "-40", "hit", 0),
-        (2000, "-40", "hit", 0),
-        (2000, "K.O.", "ko", 1),
+    assert times(bob["numbers"], "text", "crit") == [
+        (1000, "-40", False),
+        (1500, "-40", False),
+        (2000, "-40", False),
+    ]
+    assert times(data["attacks"], "outcome", "weapon_type", "side") == [
+        (1000, "hit", "rifle", 0),
+        (1500, "hit", "rifle", 0),
+        (2000, "hit", "rifle", 0),
     ]
 
 
@@ -244,21 +264,30 @@ def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=4, max_seconds=20).ms_per_second(40) == 250
 
 
-def test_replay_shows_traits_and_draws(demo_game: CardsGame):
-    settings = demo_game
-    smoke = settings.card_by_id["smoke_bomb"]
+def test_replay_flashes_used_traits_and_shows_draws(demo_game: CardsGame):
+    smoke = demo_game.card_by_id["smoke_bomb"]
     assert isinstance(smoke, TraitCard)
-    a = Combatant(name="Alice", character=character(), traits=(smoke,))
+    a = Combatant(name="Alice", character=character(), traits=(smoke, smoke))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
 
-    data, _ = replay_data(
-        result, (a, b), replay=ReplaySettings(), cards=settings.card_by_id, character_image={}
-    )
-    fighters: Any = data["fighters"]
+    data, _ = data_of(result, a, b)
+    alice, bob = data["fighters"]
     assert data["result"] == "Draw!"
-    assert [(p["text"], p["kind"]) for p in fighters[0]["popups"]] == [("Smoke Bomb", "burn")]
-    assert [(p["text"], p["kind"]) for p in fighters[1]["popups"]] == [("Smoke Bomb", "debuff")]
+    # Two at the same moment are shown next to each other.
+    assert times(alice["flashes"], "label", "lane") == [
+        (1500, "Smoke Bomb", 1),
+        (1500, "Smoke Bomb", 2),
+    ]
+    assert [times(card["burned"]) for card in alice["traits"]] == [[(1500,)], [(1500,)]]
+    assert bob["flashes"] == []
+
+
+def test_a_winning_team_is_named_together():
+    team = [Combatant(name=n, character=character(), weapons=(GUN,)) for n in ("Ann", "Ben")]
+    boss = Combatant(name="Boss", character=character())
+    result = simulate([team, [boss]], CombatRules(), random.Random(1))
+    assert data_of(result, *team, boss)[0]["result"] == "Ann, Ben win!"
 
 
 def test_replay_names_the_passive_not_the_card():
@@ -277,11 +306,11 @@ def test_replay_names_the_passive_not_the_card():
     a = Combatant(name="Alice", character=character(), weapons=(gun,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=1), random.Random(1))
-    data, _ = replay_data(
-        result, (a, b), replay=ReplaySettings(), cards={"gun": gun}, character_image={}
-    )
-    fighters: Any = data["fighters"]
-    assert [(p["text"], p["kind"]) for p in fighters[0]["popups"]] == [("Warmed Up", "trait")]
+    data, _ = data_of(result, a, b)
+    assert sorted(times(data["fighters"][0]["flashes"], "lane", "label")) == [
+        (2500, 0, "Gun"),
+        (2500, 1, "Warmed Up"),
+    ]
 
 
 def test_replay_shows_a_blocked_hit_without_a_health_change():
@@ -297,13 +326,109 @@ def test_replay_shows_a_blocked_hit_without_a_health_change():
     a = Combatant(name="Alice", character=character(), weapons=(GUN,))
     b = Combatant(name="Bob", character=character(), traits=(armor,))
     result = simulate([[a], [b]], CombatRules(time_limit=2), random.Random(1))
-    data, _ = replay_data(
-        result, (a, b), replay=ReplaySettings(), cards={"armor": armor}, character_image={}
+    data, _ = data_of(result, a, b)
+    bob = data["fighters"][1]
+    assert [attack["outcome"] for attack in data["attacks"]] == ["blocked", "hit"]
+    assert times(bob["effects"], "effect") == [(2500, "blocked")]
+    assert times(bob["numbers"], "text") == [(3500, "-40")]
+    assert [state["value"] for state in bob["health"]] == [60]
+
+
+def slow_gun(**change: float) -> WeaponCard:
+    return GUN.model_copy(update={"damage": 1, **change})
+
+
+def test_replay_shows_the_progress_of_actions_and_weapons():
+    gun = slow_gun(cycle_time=1.5, max_loaded_ammo=2, reload_time=4)
+    a = Combatant(name="Alice", character=character(), weapons=(gun,))
+    b = Combatant(name="Bob", character=character(action_rate=10))
+    result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
+    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
+    alice, bob = data["fighters"]
+    [weapon] = alice["weapons"]
+
+    assert times(alice["waits"], "dur_ms", "fill", "pace", "busy")[:2] == [
+        (0, 1000, 1, "usual", False),
+        (1000, 1000, 1, "usual", False),
+    ]
+    assert times(alice["actions"], "action")[:4] == [
+        (1000, "attack"),
+        (2000, "idle"),  # still cycling
+        (3000, "attack"),
+        (4000, "idle"),  # reloading
+    ]
+    assert times(weapon["cycling"], "dur_ms", "fill") == [(1000, 1500, 1)]
+    # The fight ends during these two, so they stop on the way.
+    assert times(weapon["reloading"], "dur_ms", "fill") == [(3000, 2000, 0.5)]
+    assert times(bob["waits"], "dur_ms", "fill") == [(0, 5000, 0.5)]
+
+
+@pytest.mark.parametrize(
+    ("speed", "busy_below_ms", "busy"),
+    [
+        (1, 500, True),  # each wait takes 400 ms
+        (1, 400, False),
+        (1, 0, False),
+        (0.5, 500, False),  # the viewer sees 800 ms
+        (2, 300, True),
+    ],
+)
+def test_progress_too_fast_to_follow_becomes_one_busy_stretch(
+    speed: float, busy_below_ms: int, busy: bool
+):
+    a = Combatant(name="Alice", character=character(action_rate=0.4), weapons=(slow_gun(),))
+    b = Combatant(name="Bob", character=character(action_rate=10))
+    result = simulate([[a], [b]], CombatRules(time_limit=4), random.Random(1))
+    replay = ReplaySettings(intro_ms=0, speed=speed, busy_below_ms=busy_below_ms)
+    alice = data_of(result, a, b, replay=replay)[0]["fighters"][0]
+
+    assert [wait["busy"] for wait in alice["waits"]] == ([True] if busy else [False] * 10)
+    if busy:
+        assert alice["waits"][0]["dur_ms"] == round(4000 / speed)
+        assert all(blink["at_ms"] >= 4000 / speed for blink in alice["actions"]), "stays calm"
+
+
+def test_what_faster_than_usual_compares_with_is_a_setting():
+    quick = TraitCard.model_validate(
+        {
+            "id": "quick",
+            "name": "Quick",
+            "kind": "trait",
+            "rarity": "common",
+            "rules": [
+                {
+                    "on": "combat_start",
+                    "effects": [{"type": "modify", "stat": "action_rate", "multiply": 0.5}],
+                }
+            ],
+        }
     )
-    fighters: Any = data["fighters"]
-    popups = [(p["text"], p["kind"]) for p in fighters[1]["popups"]]
-    assert popups == [("Armor", "burn"), ("BLOCKED", "saved"), ("-40", "hit")]
-    assert [state["value"] for state in fighters[1]["health"]] == [60]
+    a = Combatant(name="Alice", character=character(action_rate=2), traits=(quick,))
+    b = Combatant(name="Bob", character=character())
+    result = simulate([[a], [b]], CombatRules(time_limit=3), random.Random(1))
+
+    def pace(replay: ReplaySettings) -> str:
+        data, _ = data_of(result, a, b, replay=replay)
+        return data["fighters"][0]["waits"][0]["pace"]
+
+    assert pace(ReplaySettings(usual_rate="card")) == "faster"
+    assert pace(ReplaySettings(usual_rate="lasting")) == "usual"
+
+
+def test_replay_places_several_fighters_per_side():
+    team = [Combatant(name=n, character=character(), weapons=(slow_gun(),)) for n in "ABC"]
+    boss = Combatant(name="Boss", character=character())
+    result = simulate([team, [boss]], CombatRules(time_limit=2), random.Random(1))
+    data, _ = data_of(result, *team, boss)
+    assert data["rows"] == 3
+    assert data["result"] == "Draw!"
+    assert [(f["name"], f["side"], f["offset"]) for f in data["fighters"]] == [
+        ("A", 0, -1),
+        ("B", 0, 0),
+        ("C", 0, 1),
+        ("Boss", 1, 0),
+    ]
+    assert {(a["offset"], a["target_offset"]) for a in data["attacks"]} == {(-1, 0), (0, 0), (1, 0)}
 
 
 # --- Chat flow, with a real database -----------------------------------------------------

@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from tg_feature_cards.domain.cards import is_equipable
 from tg_feature_cards.domain.catalog import Catalog
 from tg_feature_cards.domain.characters import Loadout, auto_equip
 from tg_feature_cards.domain.combat import Combatant, CombatRules, combatant, simulate
@@ -53,6 +54,32 @@ def build_fighter(
     """The fighter of a character carrying ``card_ids`` (see :func:`equip`)."""
     loadout = equip(catalog, character_id, card_ids)
     return combatant(name, catalog.character(character_id), loadout, catalog.card_by_id)
+
+
+def random_loadout(catalog: Catalog, rng: random.Random) -> tuple[str, tuple[str, ...]]:
+    """A random character id and cards for it that :func:`equip` accepts: at least one, up
+    to as many as fit, no card twice. The first is a weapon if the character can carry one.
+    """
+    character = rng.choice(catalog.characters)
+    cards = [card for card in catalog.cards if is_equipable(card)]
+    rng.shuffle(cards)
+    first_weapon = next(
+        (
+            card
+            for card in cards
+            if card.kind == "weapon"
+            and any(g.accepts(card) and card.size <= g.amount for g in character.slots)
+        ),
+        None,
+    )
+    if first_weapon is not None:
+        cards.remove(first_weapon)
+        cards.insert(0, first_weapon)
+    owned = Counter(card.id for card in cards)
+    fitting = [
+        card_id for _, card_id in auto_equip(character, {}, owned, cards, catalog.card_by_id)
+    ]
+    return character.id, tuple(fitting[: rng.randint(1, len(fitting))] if fitting else ())
 
 
 @dataclass(frozen=True)

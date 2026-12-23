@@ -27,14 +27,17 @@ from tg_feature_cards.domain.combat import (
     CombatResult,
     CombatRules,
     CombatStarted,
+    Cycling,
     Died,
     HealthSet,
+    Idled,
     ModifierAdded,
     ModifierEnded,
     Reloaded,
     Reloading,
     TimelineEvent,
     TraitFired,
+    Waiting,
     simulate,
 )
 from tg_runtime import ConfigError, ConfigStore
@@ -74,6 +77,10 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
                 for f in event.fighters
             )
             text = f"Fight! {fighters}. Initiative: {', '.join(event.initiative)}"
+        case Waiting():
+            text = f"{event.fighter}: acts next at {event.until:.2f}s"
+        case Idled():
+            text = f"{event.fighter}: no weapon is ready"
         case TraitFired():
             text = f"{event.fighter}: {effect(event.card)} fires ({event.trigger})"
         case ModifierAdded():
@@ -109,6 +116,8 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
                 f"{event.fighter} -> {event.target} with {name(event.weapon)} "
                 f"({event.hit_chance:.0f}%): {outcome}{ammo}"
             )
+        case Cycling():
+            text = f"{event.fighter}: {name(event.weapon)} cycling until {event.until:.2f}s"
         case Reloading():
             text = f"{event.fighter}: {name(event.weapon)} reloading until {event.until:.2f}s"
         case Reloaded():

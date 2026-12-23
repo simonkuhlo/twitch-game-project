@@ -25,6 +25,10 @@ speed = 1.0             # 1 = real combat time, 2 = twice as fast
 # max_seconds = 30      # speed up longer fights so the fight part takes at most this long
 intro_ms = 1500
 outro_ms = 4000
+usual_rate = "card"     # green/red compares with the character card, or "lasting"
+busy_below_ms = 500     # progress refilling faster than this stays full; 0 = never
+card_ms = 800           # how long a flashing card is shown
+# What it looks like: the template cues/duel.html, made with the combat lab (see the README)
 
 [settings.reveal]
 cards_per_page = 6

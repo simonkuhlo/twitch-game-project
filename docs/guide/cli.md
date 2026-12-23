@@ -103,10 +103,11 @@ features/cards: settings.collections
 
 ## Feature commands
 
-Features can bring their own commands, run with `uv run <command>`. They work on the configuration only and need nothing else running:
+Features can bring their own commands, run with `uv run <command>`. They read the configuration and data folders and need nothing else running:
 
 | Command | Feature | What it does |
 |---------|---------|--------------|
+| `tgame-combat-lab` | cards | Opens a page to design what the duel replay looks like and export it for the game; see [cards → Combat lab](../../features/cards/README.md#combat-lab) |
 | `tgame-duel` | cards | Simulates duels between two loadouts and prints the timeline or win rates; see [cards → `tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel) |
 
 ## Logs

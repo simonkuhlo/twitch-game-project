@@ -20,8 +20,10 @@ from tg_feature_cards.domain.combat import (
     CombatResult,
     CombatRules,
     CombatStarted,
+    Cycling,
     Died,
     HealthSet,
+    Idled,
     Modifier,
     ModifierAdded,
     ModifierEnded,
@@ -29,6 +31,7 @@ from tg_feature_cards.domain.combat import (
     Reloading,
     TimelineEvent,
     TraitFired,
+    Waiting,
     combatant,
     evaluate,
     simulate,
@@ -289,6 +292,31 @@ def test_combatant_takes_cards_from_a_loadout_in_slot_order():
     result = combatant("Hero", hero, loadout, cards)
     assert [card.id for card in result.weapons] == ["a", "b"]
     assert [card.id for card in result.traits] == ["lucky"]
+
+
+def test_the_timeline_tells_when_fighters_act_and_weapons_are_ready():
+    hero = fighter("Hero", (weapon(cycle_time=1.5, max_loaded_ammo=0),))
+    result = duel(hero, target(), rules=CombatRules(time_limit=4))
+    waits = [event for event in of_type(result, Waiting) if event.fighter == "Hero"]
+    assert [(wait.t, wait.until) for wait in waits] == [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)]
+    assert [(event.t, event.until) for event in of_type(result, Cycling)] == [(1, 2.5), (3, 4.5)]
+    # The weapon isn't ready at 2 s and 4 s.
+    assert [event.t for event in of_type(result, Idled) if event.fighter == "Hero"] == [2, 4]
+
+
+def test_a_wait_tells_what_the_action_rate_usually_is():
+    def faster(multiply: float, **fields: float) -> dict[str, Any]:
+        effect = {"type": "modify", "stat": "action_rate", "multiply": multiply} | fields
+        return {"on": "combat_start", "effects": [effect]}
+
+    hero = fighter(
+        "Hero", (), (trait("always", faster(0.5)), trait("brief", faster(0.5, duration=1)))
+    )
+    waits = [event for event in of_type(duel(hero, target()), Waiting) if event.fighter == "Hero"]
+    assert {wait.base_rate for wait in waits} == {1}
+    assert {wait.lasting_rate for wait in waits} == {0.5}
+    assert waits[0].until - waits[0].t == 0.25  # both traits
+    assert waits[-1].until - waits[-1].t == 0.5  # the brief one is over
 
 
 def test_the_timeline_is_json_for_the_overlay():
@@ -838,7 +866,8 @@ def test_every_event_has_a_readable_line(shipped: CardsGame):
     foe = fighter("Foe", (weapon(damage=1),), (resilience,), max_health=30)
     result = duel(hero, foe, seed=2, rules=CombatRules(time_limit=60))
     types = {event.type for event in result.timeline}
-    assert types >= {"attack", "reloading", "reloaded", "trait_fired", "modifier_added"}
+    assert types >= {"attack", "cycling", "reloading", "reloaded", "trait_fired", "modifier_added"}
+    assert types >= {"waiting", "idled"}
     for event in result.timeline:
         assert format_event(event, shipped.card_by_id)
 

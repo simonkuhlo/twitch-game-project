@@ -5,7 +5,8 @@ Routes:
 - ``/ws``                    WebSocket that pushes cues to the page
 - ``/assets/<feature>/<path>`` feature assets (templates, images, ...), overridable
 - ``/theme.css``             the streamer's theme (``theme_css``), empty when not set
-- ``/static/common/*``       the shared frontend kit, of which the page uses ``theme.css``
+- ``/static/common/*``       the shared frontend kit, of which the page uses ``theme.css``,
+                             ``cues.css`` and ``template.js``
 
 Protected like the other web servers (``tg_runtime.webserver``): trusted Host names while
 bound to a loopback address, and the WebSocket only accepts pages of this server.

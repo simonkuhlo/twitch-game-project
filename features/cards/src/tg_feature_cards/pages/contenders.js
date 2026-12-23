@@ -3,7 +3,7 @@
 
 import { html, useState, useEffect, api, ActionButton } from "/static/player.js";
 
-export function ContenderEditor({ contender, catalog, onChange, onCopy, onRemove }) {
+export function ContenderEditor({ contender, catalog, onChange, onRandomize, onCopy, onRemove }) {
   const cards = Object.fromEntries(catalog.cards.map((c) => [c.id, c]));
   const character = catalog.characters.find((c) => c.id === contender.character) || catalog.characters[0];
   const room = character.slots.reduce((sum, s) => sum + s.amount, 0);
@@ -31,6 +31,7 @@ export function ContenderEditor({ contender, catalog, onChange, onCopy, onRemove
         </select>
         <span class=${used > room ? "error small" : "muted small"}>${used}/${room} slots</span>
         <span class="grow"></span>
+        ${onRandomize && html`<${ActionButton} class="small ghost" title="Another character with other cards" action=${onRandomize}>Randomize<//>`}
         ${onCopy && html`<button class="small ghost" onClick=${onCopy}>Copy</button>`}
         ${onRemove && html`<button class="small ghost" onClick=${onRemove}>Remove</button>`}
       </div>

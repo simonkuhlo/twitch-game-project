@@ -1,0 +1,20 @@
+/* Melee: the weapon itself is swung over the target. */
+.duel-swing {
+  display: block;
+  left: calc(-150px * var(--grow));
+  top: calc(-60px * var(--grow));
+  width: calc(190px * var(--grow));
+  height: calc(120px * var(--grow));
+  object-fit: contain;
+  filter: drop-shadow(0 0 3px var(--tone)) drop-shadow(0 0 3px var(--tone));
+  transform-origin: 0 50%;
+  animation: duel-swing 420ms ease-in calc(var(--at) - 150ms);
+}
+[data-outcome="miss"] > .duel-swing { left: calc(-240px * var(--grow)); }
+
+@keyframes duel-swing {
+  0% { opacity: 0; transform: rotate(-95deg); }
+  20% { opacity: 1; transform: rotate(-85deg); }
+  60% { opacity: 1; transform: rotate(35deg); }
+  100% { opacity: 0; transform: rotate(45deg); }
+}

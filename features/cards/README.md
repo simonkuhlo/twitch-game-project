@@ -342,6 +342,8 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 
 **Replay speed** is set in `[settings.duels.replay]`: `speed = 1` replays in real combat time (the default), `speed = 2` twice as fast. With `max_seconds` set, longer fights are sped up so the fight part takes at most that long.
 
+**What the replay looks like** is up to the cue's template, which you design in the [combat lab](#combat-lab): layout, how used cards are shown, how fighters and weapons show their progress, and the look of attacks. The settings only say what the replay tells: its speed and times, what counts as fast, and what is too fast to follow. The [Simulators](#simulators) page plays a test duel with settings you haven't saved yet.
+
 ## Combat
 
 Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings).
@@ -495,10 +497,13 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 | `type` | Fields | When |
 |--------|--------|------|
 | `combat_started` | `fighters` (per fighter: `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
+| `waiting` | `fighter`, `until`, `base_rate` (the character card's action rate), `lasting_rate` (the action rate without temporary effects) | A fighter starts waiting for their next action; `until - t` is the action rate that counts for this wait |
+| `idled` | `fighter` | A fighter's turn came, but none of their weapons was ready |
 | `trait_fired` | `fighter`, `card`, `trigger` | A rule of a trait or a passive fired (`card`: the trait, or the weapon or character with the passive); its effects follow |
 | `modifier_added` | `fighter` (who it applies to), `source`, `card`, `stat`, `add`, `multiply`, `weapon_types`, `action_types`, `only_slot` (the only weapon slot it counts for, from a weapon's [passive](#passives); `null`: all), `until` (or `null`), `stacks` | A `modify` effect |
 | `modifier_ended` | `fighter`, `card`, `stat`, `reason` (`expired` or `reset`), `count` | A modifier ran out or was reset |
 | `attack` | `fighter`, `target`, `weapon`, `slot`, `hit_chance`, `hit`, `crit`, `blocked` (a trait stopped the hit; `damage` is then 0), `damage`, `target_health` (after the damage, at least 0), `ammo` (left, `null` for infinite) | A weapon was used |
+| `cycling` | `fighter`, `weapon`, `slot`, `until` | A weapon starts cycling: after an attack that didn't empty it, and after reloading |
 | `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
 | `health_set` | `fighter`, `card`, `health` | A `set_health` effect |
 | `card_burned` | `fighter`, `card` | A burn trait was used up |
@@ -539,6 +544,33 @@ A fighter is `<character>:<card>,<card>,...`, with prefixed ids. `--config` and 
 ```
 
 Each run uses the next seed, so `--seed 5 --runs 1` repeats the sixth fight of `--seed 1 --runs 10`.
+
+## Combat lab
+
+A page to design what the duel replay looks like. It replays fights with pause, slow motion and scrubbing, and writes the finished look to a file the game uses. It isn't part of the running game; both can run at the same time.
+
+```
+uv run tgame-combat-lab [--port N] [--no-browser] [--fights FILE] [--config DIR] [--data DIR] [--assets DIR]
+```
+
+It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the enabled collections and the configured rules. What you see is what the overlay shows: the lab uses the same replay data, template and template engine. Stop it with Ctrl+C.
+
+| Part | What it is for |
+|------|----------------|
+| **Fight** | *Every attack* shows a miss, a block, a hit and a critical hit in turn, as shots and as melee. The others are real fights from [`lab/fights.toml`](src/tg_feature_cards/lab/fights.toml) with fixed seeds; a fight whose cards you don't have is left out |
+| **Presentation** | Layout (compact box, full screen, or a small box in a corner), scale, gap between the sides. The background is only for the lab |
+| **Components** | How used cards are shown (they flash, the whole loadout is visible, or weapons are visible and traits flash), the action rate (around the portrait, a badge, off), cycling and reloading (ring, bar, off). Below them, *settings of the game* to try out: they aren't part of the look, save them on the [Simulators](#simulators) page |
+| **Effects** | The look of shots (tracer, smoke trail, flash and impact) and melee attacks (slash, lunge and slash, swung weapon) |
+
+**Exporting a look:**
+
+- **Use in game** writes it to `assets/cards/cues/duel.html` in the project folder, where it [replaces](../../docs/guide/overlay.md#overriding-assets) the game's standard look. The next duel uses it, without a restart. Delete the file to get the standard look back. A file that isn't from the lab is only replaced after asking.
+- **Download** saves the same file somewhere else, e.g. to keep several looks. **Open a file** continues with an exported one: the choices are stored in its first line. The lab starts with the look the game uses.
+- **Standard look** goes back to what the game ships.
+
+The first line also has the version of the replay's data (`DATA_VERSION` in [`replay.py`](src/tg_feature_cards/replay.py)). If the game changes that data later, the Simulators page says that the look needs a new export: open it in the lab and press *Use in game* again. Changes made to an exported file by hand are lost then.
+
+**Changing the lab:** a look is put together from the files in [`lab/look/`](src/tg_feature_cards/lab/look/): the markup `duel.html`, `base.css` for all looks, and one file per choice (`<option>-<choice>.css`). For a new choice, add the file, the value in [`look.py`](src/tg_feature_cards/lab/look.py) and the button in [`page/lab.js`](src/tg_feature_cards/lab/page/lab.js). The game's own `assets/cues/duel.html` is the standard look; `uv run tgame-combat-lab --standard` writes it again after a change (a test checks it).
 
 ## Player page
 
@@ -602,10 +634,13 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 
-| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `all_cards` (every card), `packs`, `default_runs`, `max_duels` |
+| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
 | `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
-| `POST /simulate/duel` | `{"contenders": [two contenders], "seed": n}` (`seed` optional; contender shape like `/balance`) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winner", "duration"}`. `409` when the replay arena is full, `422` for a bad loadout |
+| `POST /simulate/duel` | `{"sides": [[fighters], [fighters]], "seed": n, "replay": {...}}` (`seed` and `replay` optional; a fighter is `{"name", "character", "cards": [ids]}`, names must differ; `replay` like `[settings.duels.replay]`, only for this replay) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winners", "duration"}` (`winners`: names, empty for a draw). `409` when the replay arena is full, `422` for a bad loadout, side or replay setting |
+| `GET /simulate/fighters?count=n` | | `n` random fighters: `character` and `cards` (ids) that fit it |
+| `GET /simulate/replay` | | `replay` (the saved `[settings.duels.replay]`; what runs, if no manager answers), `json_schema`, to build the form from, and `data_version`, which an exported [look](#combat-lab) has to match |
+| `PUT /simulate/replay` | the replay settings | Saves them through the manager; real duels use them after a restart. `409` if they can't be saved (e.g. set in a `.local.toml` file), `503` while no manager runs |
 
 The [Card catalog page](#card-catalog-editor) works on the collection files, so its routes exist even while nothing is enabled:
 
@@ -637,7 +672,10 @@ Sides alternate between duels, so the engine's side order can't skew the result,
 The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data:
 
 - **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
-- **Duel replay**: build two loadouts (same builder as Balancing, with player-loadout import), optionally set a seed, then simulate one real fight and play its `duel` replay on the overlay. No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
+- **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
+  - **Fighters**: each side has 1 to `simulators.max_per_side` fighters, each with a name, a character and cards (same builder as Balancing). *Add fighter* adds an empty one, *Add random fighter* one with random cards, *Add a player* a player's current loadout; *Remove* takes one away. The sides are kept in the browser.
+  - **Randomize** gives one fighter, a side or everyone another character with random cards that fit: at least one, up to as many as there is room for, starting with a weapon. Names stay.
+  - **Replay settings** opens a form with everything in `[settings.duels.replay]` (what it looks like is designed in the [combat lab](#combat-lab)). *Play on overlay* uses the form's values for this replay only. *Save for real duels* writes them to the config file through the manager (`tgame run` or `tgame dev`); real duels use them after a **system restart**.
 
 ### Card catalog editor
 
@@ -674,6 +712,7 @@ Creating, enabling, disabling and removing need the manager (`tgame run` or `tga
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
+| `simulators` | table | see below | Limits of the [Simulators](#simulators) page |
 
 `[settings.collection_limits]`, for [imports](#sharing-collections) and uploaded images:
 
@@ -700,6 +739,12 @@ Creating, enabling, disabling and removing need the manager (`tgame run` or `tga
 | `default_runs` | `200` | Duels per pair the balancing page suggests |
 | `max_duels` | `50000` | Most duels one simulation may run (pairs times runs). The engine does about 4000 per second |
 
+`[settings.simulators]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `max_per_side` | `5` | Most fighters on one side of a test duel on the [Simulators](#simulators) page. The more there are, the smaller the overlay shows them |
+
 `[settings.duels]`:
 
 | Key | Default | Meaning |
@@ -710,7 +755,7 @@ Creating, enabling, disabling and removing need the manager (`tgame run` or `tga
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
 | `admin_history` | `50` | Latest duels of a player the [admin panel](#admin-panel) lists (1–1000) |
-| `replay` | see below | Replay speed and timing |
+| `replay` | see below | Replay speed, timing and texts |
 | `texts` | see below | Chat texts of duels |
 
 `[settings.duels.replay]`:
@@ -719,11 +764,16 @@ Creating, enabling, disabling and removing need the manager (`tgame run` or `tga
 |-----|---------|---------|
 | `speed` | `1.0` | Combat seconds per real second: `1` = real time, `2` = twice as fast |
 | `max_seconds` | not set | If set, longer fights are sped up so the fight part of the replay takes at most this many seconds |
-| `intro_ms` | `1500` | Shown before the fight (names, loadouts) |
+| `intro_ms` | `1500` | Shown before the fight starts |
 | `outro_ms` | `4000` | Shown after the fight (the winner) |
+| `usual_rate` | `"card"` | The action rate is green or red if it is faster or slower than usual. Usual is what the character `"card"` says, or the `"lasting"` rate: with traits, but without temporary effects |
+| `busy_below_ms` | `500` | Progress that starts over again and again faster than this stays full and shimmers instead of flickering. In real time, so after the replay speed. `0`: never |
+| `card_ms` | `800` | How long a flashing card is shown |
 | `texts` | see below | Texts in the overlay |
 
-`[settings.duels.replay.texts]`: `miss` (`"MISS"`), `hit` (`"-{damage}"`), `crit` (`"CRIT -{damage}"`), `blocked` (`"BLOCKED"`, when a trait stops a hit), `reloading` (`"Reloading"`), `knocked_out` (`"K.O."`), `saved` (`"{health} HP!"`, when a trait sets health), `win` (`"{winner} wins!"`), `draw` (`"Draw!"`).
+What it looks like isn't a setting: see [Combat lab](#combat-lab).
+
+`[settings.duels.replay.texts]`: `hit` (`"-{damage}"`, the number over a fighter who takes damage), `win` (`"{winner} wins!"`), `win_together` (`"{winners} win!"`, if the winning side has several fighters), `draw` (`"Draw!"`).
 
 `[settings.duels.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
 
@@ -801,7 +851,9 @@ The cue is markup in [`assets/cues/pack_opened.html`](src/tg_feature_cards/asset
 
 ### `cards.duel`
 
-Replays a duel: both fighters with name, character, image, health bar and equipped cards; over each fighter, popups for misses, damage, crits, traits, passives (by the passive's name), reloads and the knock-out; at the end the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
+Replays a duel: both fighters with name, image, health bar, their next action and their weapons and traits, in the look made with the [combat lab](#combat-lab). In the standard look, a shot is a short bright streak to the target and a melee attack a slash on it; a miss is grey and goes past. Hits are greyish yellow, critical hits bigger and red, and damage numbers are the only text over a fighter. A blocked hit shows a shield, a fighter saved by a trait lights up green, a dead one turns grey. At the end come the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
+
+Sizes are made for a 1920x1080 browser source and scale to others.
 
 | Config (`[cues.duel]`) | Default |
 |------------------------|---------|
@@ -813,11 +865,32 @@ Template data:
 | Placeholder | Value |
 |-------------|-------|
 | `{{ intro_ms }}`, `{{ combat_ms }}`, `{{ end_ms }}`, `{{ outro_ms }}` | Timing: the fight runs from `intro_ms` to `end_ms` |
-| `{{ result }}` | `replay.texts.win` or `draw` |
-| `{{#each fighters}}` | Side 0 first. Per fighter: `{{ name }}`, `{{ side }}`, `{{ character }}` (its name), `{{ image }}`, `{{ max_health }}`, `{{ won }}` (`true`/`false`), `{{#each weapons}}` and `{{#each traits}}` (card names as `{{ $item }}`), `{{#each health}}` (`{{ at_ms }}`, `{{ pct }}`, `{{ value }}`: the health after each change) and `{{#each popups}}` (`{{ at_ms }}`, `{{ text }}`, `{{ kind }}`: `miss`, `hit`, `crit`, `trait`, `burn`, `debuff`, `reload`, `ko` or `saved`; `{{ lane }}`: 0, or more for popups at the same moment) |
+| `{{ result }}` | `replay.texts.win`, `win_together` or `draw` |
+| `{{ card_ms }}` | How long a flashing card is shown |
+| `{{ rows }}` | Fighters on the larger side (1 in a duel) |
+| `{{#each fighters}}` | Side 0 first, see below |
+| `{{#each attacks}}` | `{{ at_ms }}`, `{{ outcome }}` (`miss`, `blocked`, `hit` or `crit`), `{{ weapon_type }}`, `{{ side }}` (the attacker's), `{{ offset }}` and `{{ target_offset }}` (where attacker and target stand), `{{ fighter_image }}` and `{{ weapon_image }}` (the attacker's) |
 | `{{ $assets }}` | Asset folder URL |
 
-Like the pack cue, it is markup in [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html) and look and animation in [`duel-style.html`](src/tg_feature_cards/assets/cues/duel-style.html), including the popup colours per kind. Customize either by copying it to `assets/cards/cues/`; character images go to `assets/cards/images/`.
+Per fighter:
+
+| Placeholder | Value |
+|-------------|-------|
+| `{{ name }}`, `{{ character }}`, `{{ image }}`, `{{ max_health }}` | `character` is its name |
+| `{{ side }}`, `{{ offset }}` | `0` or `1`, and the place in the side's column, counted from its middle: `0` alone, `-0.5` and `0.5` for two |
+| `{{ won }}`, `{{ died }}`, `{{ died_ms }}` | `true`/`false`, and when they died (the end of the fight if they didn't) |
+| `{{#each health}}` | The health after each change: `{{ at_ms }}`, `{{ pct }}`, `{{ value }}` |
+| `{{#each numbers}}` | Damage taken: `{{ at_ms }}`, `{{ text }}`, `{{ crit }}` |
+| `{{#each effects}}` | `{{ at_ms }}`, `{{ effect }}`: `blocked` or `saved` (a trait set the health) |
+| `{{#each waits}}` | Waiting for the next action, a *progress* (below) with `{{ pace }}`: `usual`, `faster` or `slower` |
+| `{{#each actions}}` | `{{ at_ms }}`, `{{ action }}`: `attack`, or `idle` if no weapon was ready |
+| `{{#each weapons}}` | `{{ name }}`, `{{ kind }}`, `{{ image }}`, `{{ color }}` (of the rarity), `{{#each uses}}` (`{{ at_ms }}`), `{{#each cycling}}` and `{{#each reloading}}` (*progress*) |
+| `{{#each traits}}` | The same first four, `{{#each uses}}` and `{{#each burned}}` (`{{ at_ms }}` when a burn trait is used up) |
+| `{{#each flashes}}` | Every used card: the same four, `{{ at_ms }}`, `{{ label }}` (a weapon's name, a trait's or passive's name) and `{{ lane }}`: `0` for weapons, `1` and up for traits and passives, so that ones shown at the same time get different places |
+
+A *progress* fills from `{{ at_ms }}` for `{{ dur_ms }}`, up to `{{ fill }}` (`1`, or less if the fight or the fighter's life ends on the way). With `{{ busy }}` = `true` it stands for several refills too fast to follow (`busy_below_ms`).
+
+The template is one file, [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html), with style and markup. Make your own with the [combat lab](#combat-lab), or write one by hand and put it at `assets/cards/cues/duel.html`. Character images go to `assets/cards/images/`.
 
 ## Code layout
 
@@ -836,8 +909,9 @@ src/tg_feature_cards/
   store.py        the database (see Data)
   sharing.py      a collection as one file: packing, unpacking, its checks
   player_api.py   player page API; admin_api.py, collections_api.py, sharing_api.py: admin area APIs
-                  (collection_admin.py: what the last two share)
+                  (collection_admin.py: what the last two share; saving.py: changing the settings)
   simulate.py     the `tgame-duel` dev command
+  lab/            the `tgame-combat-lab` dev command: its page, and the duel look in parts
   pages/          player page and admin modules; assets/: cue templates and card images
 ```
 

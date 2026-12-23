@@ -1,0 +1,403 @@
+/* What every look has. Sizes are for a 1920x1080 overlay; everything is scaled to the real
+   size. The fight's timing arrives as custom properties: --at (when) and --dur (how long) on
+   everything that happens, --end and --total on .duel. Colours come from the shared theme
+   (--tg-*); the cue's own ones are at the top. */
+.duel {
+  --duel-faster: #4f9a2f;
+  --duel-slower: #c8452f;
+  --duel-usual: #e0a83e;
+  --duel-reload: #3d7fa6;
+  --duel-shield: #5f97b8;
+  --duel-hit: #86702a;
+  --duel-crit: #d0301f;
+  --duel-saved: #7ddc4f;
+  --duel-ink: 48 39 25;
+  --duel-shimmer: 900ms; /* one round of the gradient on busy progress */
+
+  /* Lengths divided by lengths aren't possible everywhere yet; tan(atan2()) does it. */
+  --screen: min(tan(atan2(100vw, 1920px)), tan(atan2(100vh, 1080px)));
+  /* The layout decides how much everything is enlarged (--zoom, and --part for what isn't
+     part of a fighter) and where fighters are: portraits of --size stand --apart from the
+     middle, a side's fighters --row below each other, smaller (--fit) if there are several,
+     --lift above the middle of their row. */
+  --reach: calc(var(--size) * var(--fit) / 2 + 14px); /* attacks start and end here */
+
+  position: relative;
+  width: calc(var(--width) * var(--zoom));
+  height: calc(var(--height) * var(--zoom));
+  color: var(--tg-text);
+  font: 600 20px/1.25 var(--tg-font);
+  animation:
+    tg-show 400ms ease-out both,
+    tg-fade-out 400ms ease-in calc(var(--total) - 400ms) forwards;
+}
+
+.duel-scene {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--width);
+  height: var(--height);
+  transform: scale(var(--zoom));
+  transform-origin: 0 0;
+}
+
+.duel i { font-style: normal; }
+.duel [data-side="0"] { --toward: 1; } /* the direction of the enemies */
+.duel [data-side="1"] { --toward: -1; }
+
+.duel-backdrop { position: absolute; inset: 0; }
+
+/* --- Fighter --------------------------------------------------------------------- */
+
+.duel-fighter {
+  position: absolute;
+  left: calc(50% - var(--toward) * var(--apart));
+  top: calc(50% + var(--offset) * var(--row) - var(--lift));
+  width: 0;
+  height: 0;
+  scale: var(--fit);
+}
+
+.duel-portrait {
+  position: absolute;
+  left: calc(var(--size) / -2);
+  top: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
+}
+
+.duel-portrait > img {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 3px solid var(--tg-border);
+  border-radius: 6px;
+  background: var(--tg-panel-2);
+}
+
+.duel-fighter[data-side="1"] .duel-portrait > img { transform: scaleX(-1); }
+.duel-portrait[data-died="true"] > img { animation: duel-knocked-out 350ms ease-in var(--died) forwards; }
+.duel-fighter[data-won="true"] .duel-portrait { animation: duel-glow 900ms ease-out var(--end) forwards; }
+
+.duel-info { position: absolute; box-sizing: border-box; }
+
+.duel-name {
+  overflow: hidden;
+  color: var(--tg-accent);
+  font-size: 26px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All states sit on top of each other; each appears at its moment. */
+.duel-health {
+  display: grid;
+  box-sizing: border-box;
+  height: 20px;
+  overflow: hidden;
+  border: 2px solid var(--tg-border);
+  border-radius: var(--tg-radius);
+}
+.duel-health > i {
+  --pct: 100%;
+  grid-area: 1 / 1;
+  background: linear-gradient(90deg, var(--tg-success) var(--pct), var(--tg-track) var(--pct));
+  animation: tg-show 120ms ease-out var(--at, 0ms) both;
+}
+
+/* --- Progress: an element per wait, visible only while it lasts ------------------ */
+
+.duel-progress {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  animation: duel-visible var(--dur) linear var(--at);
+}
+.duel-progress > svg { position: absolute; inset: 0; width: 100%; height: 100%; rotate: -90deg; }
+.duel-progress circle {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 9;
+  stroke-dasharray: 100px 100px;
+  stroke-dashoffset: 100px;
+  animation: duel-draw var(--dur) linear var(--at) both;
+}
+.duel-progress > i { display: none; }
+
+.duel-progress[data-pace="usual"] { --tone: var(--duel-usual); }
+.duel-progress[data-pace="faster"] { --tone: var(--duel-faster); }
+.duel-progress[data-pace="slower"] { --tone: var(--duel-slower); }
+.duel-progress[data-state="cycling"] { --tone: var(--duel-usual); }
+.duel-progress[data-state="reloading"] { --tone: var(--duel-reload); }
+
+/* Busy: refilling too fast to follow, so it stays full and a gradient runs over it. */
+.duel-progress[data-busy="true"] { --shine: color-mix(in srgb, var(--tone) 30%, #fffbe8); }
+.duel-progress[data-busy="true"] > svg { display: none; }
+.duel-progress[data-busy="true"] > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 50%;
+  background: conic-gradient(var(--tone) 0 45%, var(--shine) 80%, var(--tone) 100%);
+  animation: duel-spin var(--duel-shimmer) linear var(--at) infinite;
+}
+
+/* --- Action rate: a pie, behind the portrait or as a badge on it ------------------ */
+
+.duel-action {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+.duel-action circle { stroke-width: 50; } /* as wide as twice its radius: a full disc */
+
+/* What was done when the pie was full: a bright pulse for an attack, a grey one if no
+   weapon was ready. */
+.duel-blink { position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
+.duel-blink[data-action="attack"] { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
+.duel-blink[data-action="idle"] { background: #55504a; animation: duel-dim 260ms ease-out var(--at); }
+
+/* --- Loadout --------------------------------------------------------------------- */
+
+.duel-weapons { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+.duel-traits { display: flex; gap: 8px; justify-content: center; margin-top: 5px; }
+
+.duel-tile { position: relative; width: 66px; height: 66px; }
+.duel-tile > img {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  object-fit: contain;
+  border-radius: 50%;
+  background: var(--tg-panel-2);
+}
+/* Weapon images are long and flat with a wide margin: enlarge them within the circle. */
+.duel-tile[data-kind="weapon"] > img { object-fit: cover; }
+.duel-traits > .duel-tile { width: 32px; height: 32px; }
+.duel-traits > .duel-tile > img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+
+.duel-used {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--duel-usual), 0 0 14px 5px var(--duel-usual);
+  opacity: 0;
+  animation: duel-flash-out 450ms ease-out var(--at);
+}
+.duel-burned {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgb(var(--duel-ink) / 70%);
+  animation: tg-show 300ms ease-out calc(var(--at) + 450ms) both;
+}
+
+.duel-tile > [data-busy="true"]::before { /* the weapon is in constant use */
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  box-shadow: 0 0 12px 4px var(--duel-usual);
+}
+
+/* --- Flashing cards: weapons on the fighter (lane 0), traits beside them ----------- */
+
+.duel-flash {
+  --step: 92px;
+  position: absolute;
+  box-sizing: border-box;
+  left: calc(var(--toward) * var(--lane) * var(--step) - 44px);
+  top: -52px;
+  width: 88px;
+  padding: 4px;
+  border: 2px solid var(--color);
+  border-radius: 4px;
+  background: var(--tg-panel);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 45%);
+  font-size: 13px;
+  line-height: 1.1;
+  text-align: center;
+  opacity: 0;
+  animation: duel-card var(--card) ease-out var(--at);
+}
+.duel-flash > img { display: block; width: 100%; height: 58px; object-fit: contain; }
+.duel-flash[data-kind="weapon"] > img { object-fit: cover; }
+
+/* --- Over the fighter: damage numbers, a blocked hit, saved by a trait ------------- */
+
+.duel-numbers > b {
+  --spread: -1;
+  position: absolute;
+  left: calc(var(--spread) * 46px);
+  top: calc(var(--size) / -2 - 6px);
+  color: var(--duel-hit);
+  font-size: 32px;
+  font-weight: 900;
+  white-space: nowrap;
+  -webkit-text-stroke: 5px var(--tg-panel);
+  paint-order: stroke fill;
+  opacity: 0;
+  animation: duel-number 1000ms ease-out var(--at);
+}
+/* Neighbours in time get other places. */
+.duel-numbers > b:nth-child(3n + 2) { --spread: 0; }
+.duel-numbers > b:nth-child(3n) { --spread: 1; }
+.duel-numbers > b[data-crit="true"] { color: var(--duel-crit); font-size: 50px; }
+
+.duel-effect { position: absolute; inset: -4px; opacity: 0; }
+.duel-effect[data-effect="saved"] {
+  border-radius: 50%;
+  box-shadow: inset 0 0 40px 10px var(--duel-saved);
+  animation: duel-flash-out 1100ms ease-out var(--at);
+}
+.duel-effect[data-effect="blocked"] {
+  clip-path: polygon(50% 0, 100% 16%, 92% 68%, 50% 100%, 8% 68%, 0 16%);
+  background: linear-gradient(135deg, #e8f4fb, var(--duel-shield));
+  animation: duel-shield 700ms ease-out var(--at);
+}
+
+/* --- Attacks ---------------------------------------------------------------------
+   Every attack has all parts; the chosen styles for shots and melee show and move theirs.
+   --tone is what happened, and --power makes a critical hit bigger, not only another
+   colour. */
+
+.duel-attack {
+  --x: calc(2 * var(--apart) - 2 * var(--reach));
+  --y: calc((var(--target) - var(--offset)) * var(--row));
+  --angle: atan2(var(--y), var(--x));
+  --grow: calc(var(--face) * var(--fit));
+  position: absolute;
+}
+.duel-attack[data-outcome="miss"] { --tone: #8d857a; --power: 0.6; }
+.duel-attack[data-outcome="blocked"] { --tone: var(--duel-shield); --power: 0.8; }
+.duel-attack[data-outcome="hit"] { --tone: #c2aa4e; --power: 1; }
+.duel-attack[data-outcome="crit"] { --tone: var(--duel-crit); --power: 1.7; }
+.duel-attack > * { position: absolute; opacity: 0; }
+
+/* A shot: as long as the way from the attacker to the target, turned towards them. */
+.duel-attack:not([data-type="melee"]) {
+  left: calc(50% - var(--toward) * (var(--apart) - var(--reach)));
+  top: calc(50% + var(--offset) * var(--row) - var(--lift));
+  width: calc(var(--x) / cos(var(--angle)));
+  height: 0;
+  transform: scaleX(var(--toward)) rotate(var(--angle));
+  transform-origin: 0 0;
+}
+.duel-attack:not([data-type="melee"])[data-outcome="miss"] { /* past them, over their head */
+  --x: calc(2 * var(--apart) + 0.6 * var(--reach));
+  --y: calc((var(--target) - var(--offset)) * var(--row) - 0.75 * var(--size) * var(--fit));
+}
+.duel-attack:not([data-type="melee"]) > :is(.duel-lunge, .duel-swing, .duel-slash) { display: none; }
+
+/* Melee: around the middle of the target, always from left to right; mirrored for the
+   other side. */
+.duel-attack[data-type="melee"] {
+  left: calc(50% + var(--toward) * var(--apart));
+  top: calc(50% + var(--target) * var(--row) - var(--lift));
+  width: 0;
+  height: 0;
+  transform: scaleX(var(--toward));
+}
+.duel-attack[data-type="melee"] > :is(.duel-smoke, .duel-line, .duel-muzzle) { display: none; }
+
+.duel-line {
+  --weight: calc(6px * var(--power) * var(--grow));
+  left: 0;
+  top: calc(var(--weight) / -2);
+  width: 100%;
+  height: var(--weight);
+  border-radius: 4px;
+}
+.duel-smoke, .duel-muzzle, .duel-lunge, .duel-swing { display: none; }
+
+/* A burst of light where something hits (or is fired). */
+.duel-impact, .duel-muzzle {
+  --burst: calc(64px * var(--power) * var(--grow));
+  left: 100%;
+  top: 0;
+  width: var(--burst);
+  height: var(--burst);
+  margin: calc(var(--burst) / -2);
+  background: radial-gradient(closest-side, #fff 25%, var(--tone) 70%);
+  clip-path: polygon(50% 0, 58% 32%, 85% 15%, 68% 42%, 100% 50%, 68% 58%, 85% 85%, 58% 68%, 50% 100%, 42% 68%, 15% 85%, 32% 58%, 0 50%, 32% 42%, 15% 15%, 42% 32%);
+}
+[data-outcome="miss"] > .duel-impact { display: none; }
+.duel-attack[data-type="melee"]:not([data-outcome="blocked"]) > .duel-impact { display: none; }
+.duel-attack[data-type="melee"] > .duel-impact { scale: 1.3; animation: duel-burst 300ms ease-out calc(var(--at) + 90ms); }
+
+/* The slash of every melee style. */
+.duel-slash {
+  left: -95px;
+  top: -95px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: radial-gradient(circle 92px at 66px 95px, transparent 97%, #fff 100%, var(--tone) 116%);
+  transform: scale(calc(var(--grow) * (0.75 + 0.3 * var(--power)))) rotate(22deg) translateX(-62px);
+  animation: duel-cut 320ms ease-out var(--at);
+}
+[data-outcome="miss"] > .duel-slash { transform: scale(var(--grow)) rotate(22deg) translateX(-178px); } /* too short */
+
+/* --- The end ---------------------------------------------------------------------- */
+
+.duel-result {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  padding: 8px 24px;
+  translate: -50% -50%;
+  scale: var(--part);
+  border: 2px solid var(--tg-gold);
+  border-radius: var(--tg-radius);
+  background: var(--tg-panel);
+  color: var(--tg-gold);
+  font-size: 38px;
+  font-weight: 900;
+  text-align: center;
+  animation: duel-pop-in 500ms var(--tg-ease-pop) calc(var(--end) + 300ms) both;
+}
+
+/* --- Motion ---------------------------------------------------------------------- */
+
+@keyframes duel-visible { from, to { opacity: 1; } }
+@keyframes duel-draw { to { stroke-dashoffset: calc(100px - 100px * var(--fill)); } }
+@keyframes duel-spin { to { rotate: 1turn; } }
+@keyframes duel-flash-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes duel-pop-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes duel-pulse { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(1.22); } }
+@keyframes duel-dim { from { opacity: 0.85; } to { opacity: 0; } }
+@keyframes duel-knocked-out { to { filter: grayscale(1) brightness(0.55); } }
+@keyframes duel-glow { to { filter: drop-shadow(0 0 16px #f0b429); } }
+@keyframes duel-card {
+  0% { opacity: 0; transform: scale(0.6); }
+  12% { opacity: 1; transform: scale(1.08); }
+  20%, 75% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes duel-number {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.6); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+  70% { opacity: 1; transform: translate(-50%, -26px); }
+  100% { opacity: 0; transform: translate(-50%, -44px); }
+}
+@keyframes duel-shield {
+  0% { opacity: 0; transform: scale(1.3); }
+  20%, 60% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; }
+}
+@keyframes duel-burst {
+  0% { opacity: 1; transform: scale(0.3); }
+  35% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.15) rotate(14deg); }
+}
+@keyframes duel-cut {
+  0% { opacity: 1; clip-path: inset(0 0 100% 0); }
+  45% { opacity: 1; clip-path: inset(0); }
+  100% { opacity: 0; clip-path: inset(75% 0 0 0); }
+}

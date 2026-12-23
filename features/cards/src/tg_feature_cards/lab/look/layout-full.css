@@ -1,0 +1,30 @@
+/* The whole screen, fighters far apart: names, health and cards are below the portraits. */
+.duel {
+  --size: 220px;
+  --face: 1.62;
+  --apart: min(740px * var(--gap), 955px - 170px * var(--fit));
+  --zoom: var(--screen); /* enlarged as a whole, the fighters would leave the screen, */
+  --part: var(--scale); /* so each part is enlarged where it is */
+  --fit: min(var(--scale), 1.9 / var(--rows)); /* several only grow while they fit */
+  --row: calc(460px * var(--fit));
+  --lift: calc(90px * var(--fit));
+  --width: 1920px;
+  --height: 1080px;
+  position: fixed;
+  inset: 0;
+  z-index: -1; /* other cues, like an opened pack, are in front */
+  margin: auto;
+}
+
+.duel-backdrop { display: none; }
+.duel-info {
+  top: 128px;
+  left: -170px;
+  width: 340px;
+  padding: 8px 14px 14px;
+  border: 2px solid var(--tg-border);
+  border-radius: var(--tg-radius);
+  background: var(--tg-panel);
+  text-align: center;
+}
+.duel-flash { --step: 126px; scale: 1.35; }

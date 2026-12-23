@@ -1,0 +1,2 @@
+/* Weapons don't show that they are cycling or reloading. */
+.duel-tile > .duel-progress > * { display: none; }

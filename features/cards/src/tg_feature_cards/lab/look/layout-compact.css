@@ -1,0 +1,19 @@
+/* A wide box at the bottom: names, health and cards are beside the portraits. */
+.duel {
+  --size: 136px;
+  --face: 1; /* --size compared to 136px, for the size of attacks */
+  --zoom: calc(var(--screen) * var(--scale));
+  --part: 1;
+  --apart: min(260px * var(--gap), 950px / var(--scale) - 390px); /* or it leaves the screen */
+  --fit: max(0.75, 2 - var(--rows));
+  --row: calc(176px * var(--fit));
+  --lift: 0px;
+  --width: calc(2 * var(--apart) + 780px);
+  --height: calc(var(--rows) * var(--row) + 24px);
+}
+
+.duel-info { top: -66px; width: 270px; }
+[data-side="0"] .duel-info { right: 92px; text-align: right; }
+[data-side="1"] .duel-info { left: 92px; }
+[data-side="0"] :is(.duel-weapons, .duel-traits) { justify-content: flex-end; }
+[data-side="1"] :is(.duel-weapons, .duel-traits) { justify-content: flex-start; }

@@ -45,15 +45,18 @@ from tg_feature_cards.domain.combat.timeline import (
     CombatEnded,
     CombatResult,
     CombatStarted,
+    Cycling,
     Died,
     FighterInfo,
     HealthSet,
+    Idled,
     ModifierAdded,
     ModifierEnded,
     Reloaded,
     Reloading,
     TimelineEvent,
     TraitFired,
+    Waiting,
 )
 from tg_feature_cards.domain.traits import (
     OWN_ATTACK_TRIGGERS,
@@ -212,7 +215,7 @@ class _Combat:
             self.fire(fighter, "combat_start")
         for fighter in self.fighters:
             fighter.health = self.stat(fighter, "max_health")
-            self.schedule(self.stat(fighter, "action_rate"), _ACTIONS, fighter, self.act(fighter))
+            self.wait(fighter, None)
         self.events.insert(
             0,
             CombatStarted(
@@ -250,10 +253,21 @@ class _Combat:
     def emit(self, event: TimelineEvent) -> None:
         self.events.append(event)
 
-    def stat(self, fighter: _Fighter, stat: Stat, weapon: _Weapon | None = None) -> float:
+    def stat(
+        self,
+        fighter: _Fighter,
+        stat: Stat,
+        weapon: _Weapon | None = None,
+        *,
+        lasting: bool = False,
+    ) -> float:
+        """The stat's value now; ``lasting``: without modifiers that run out by themselves."""
+        modifiers = fighter.modifiers
+        if lasting:
+            modifiers = [m for m in modifiers if m.until is None]
         card = weapon.card if weapon else None
         base = base_value(stat, fighter.character.stats, card)
-        value = evaluate(stat, base, fighter.modifiers, card, weapon.slot if weapon else None)
+        value = evaluate(stat, base, modifiers, card, weapon.slot if weapon else None)
         if stat == "action_rate":
             return max(value, self.rules.min_action_rate)
         return value
@@ -272,6 +286,20 @@ class _Combat:
 
     # --- The character loop ---
 
+    def wait(self, fighter: _Fighter, weapon: _Weapon | None) -> None:
+        """Schedule the next action. ``weapon``: the one just used, if any."""
+        rate = self.stat(fighter, "action_rate", weapon)
+        self.emit(
+            Waiting(
+                t=self.now,
+                fighter=fighter.name,
+                until=round(self.now + rate, 6),
+                base_rate=fighter.character.stats.action_rate,
+                lasting_rate=self.stat(fighter, "action_rate", weapon, lasting=True),
+            )
+        )
+        self.schedule(rate, _ACTIONS, fighter, self.act(fighter))
+
     def act(self, fighter: _Fighter) -> Callable[[], None]:
         def run() -> None:
             if not fighter.alive:
@@ -279,10 +307,10 @@ class _Combat:
             weapon = next((w for w in fighter.weapons if w.state == "ready"), None)
             if weapon is not None:
                 self.use_weapon(fighter, weapon)
-            # else: "do nothing", just wait again
+            else:  # "do nothing", just wait again
+                self.emit(Idled(t=self.now, fighter=fighter.name))
             if fighter.alive and not self.ended:
-                wait = self.stat(fighter, "action_rate", weapon)
-                self.schedule(wait, _ACTIONS, fighter, self.act(fighter))
+                self.wait(fighter, weapon)
 
         return run
 
@@ -405,7 +433,17 @@ class _Combat:
         def ready() -> None:
             weapon.state = "ready"
 
-        self.schedule(self.stat(fighter, "cycle_time", weapon), _TIMERS, fighter, ready)
+        cycle_time = self.stat(fighter, "cycle_time", weapon)
+        self.emit(
+            Cycling(
+                t=self.now,
+                fighter=fighter.name,
+                weapon=weapon.card.id,
+                slot=weapon.slot,
+                until=round(self.now + cycle_time, 6),
+            )
+        )
+        self.schedule(cycle_time, _TIMERS, fighter, ready)
 
     # --- Traits and passives ---
 
