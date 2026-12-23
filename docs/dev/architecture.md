@@ -374,6 +374,7 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | `logs.py` | Where log lines go: console handler (`setup_console`) and the rotating JSON-lines file (`apply_settings`) |
 | `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file (`save`, `replace=True` for a new file, `save_many` for several sections with one system check) |
 | `config_transfer.py` | `ConfigTransfer`: export of a section or all sections as TOML with a `tgame_export` header, and import (`add`/`override`/`replace`, lists merged by `id`) into an edited value that is saved like a form edit (decisions #98–#100) |
+| `version.py` | `tgame_version()`: the version of the running code, from the clone's release tags (`git describe`), or the package's version without git; `release_of()` drops the commit part (decision #126, [releases](workflow.md#releases)) |
 | `config_cli.py` | `tgame config export\|import` on top of `ConfigTransfer` |
 | `api.py` | The contract with the browser: Pydantic models of every HTTP body and WebSocket message (see below) |
 | `web/` | `create_app()` and `WebServer` (`__init__.py`, uvicorn in the same event loop via `EmbeddedServer`), one router module per area: `system.py` (`/api/state`, start/stop), `config.py` (`/api/config`, plus `…/export` and `…/import` per section and for all sections), `ws.py` (`/ws`), `pages.py` (every other path answers with the app shell), and `errors.py` (one error shape) |

@@ -22,6 +22,7 @@ from tg_manager import logs
 from tg_manager.config_cli import config_parser, run_config
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.system import System, build_system
+from tg_manager.version import tgame_version
 from tg_manager.web import WebServer
 from tg_runtime import ConfigError, ConfigStore, run_forever
 
@@ -47,9 +48,13 @@ def main() -> None:
     )
     parser.add_argument("--config", type=Path, default=Path("config"), help="config directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+    parser.add_argument("--version", action="store_true", help="show the version and exit")
     args, rest = parser.parse_known_args()
 
     safe_console(sys.stdout, sys.stderr)
+    if args.version:
+        print(f"tgame {tgame_version()}")
+        return
     if args.command == "config":
         # Its own parser; --config may come before or after the action. The parent's
         # default is SUPPRESS so a value given before ``config`` is kept.
@@ -85,6 +90,7 @@ def main() -> None:
 
 def _print_summary(system: System) -> None:
     print("Configuration OK")
+    print(f"Version:  {tgame_version()}")
     print(f"Features: {', '.join(f.key for f in system.features) or 'none'}")
     print(f"Actions:  {', '.join(system.actions) or 'none'}")
     print(f"Scenarios: {', '.join(system.scenarios.names) or 'none'}")
@@ -100,6 +106,7 @@ async def _serve(manager: Manager, *, dev_console: bool) -> None:
     # Log lines also go to the UI. Removed again at the end, so tests can run this twice.
     ui_log = UiLogHandler(manager, asyncio.get_running_loop())
     logging.getLogger().addHandler(ui_log)
+    logger.info("tgame %s", tgame_version())
     try:
         async with WebServer(manager).running():
             if manager.settings.autostart:
