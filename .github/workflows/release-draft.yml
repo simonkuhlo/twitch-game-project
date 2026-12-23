@@ -1,0 +1,26 @@
+# Keeps a draft of the next release up to date: its version and notes come from the pull
+# requests merged since the last release. Publishing the draft (by hand) creates the tag.
+# Explained in docs/dev/workflow.md#releases.
+
+name: Release draft
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # create and update the draft
+  pull-requests: read
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Update the draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0

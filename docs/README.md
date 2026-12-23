@@ -8,7 +8,7 @@ This folder documents **what the system does today**. Plans and status are on Gi
 |------|--------------|
 | [Getting started](guide/getting-started.md) | Install, first run, adding the overlay to OBS |
 | [Manager UI](guide/manager.md) | The guided setup, and the web page for starting and stopping services, the live event log and the settings editor (with export and import) |
-| [Command line](guide/cli.md) | `tgame check`, `run`, `dev`, the dev console and feature commands |
+| [Command line](guide/cli.md) | `tgame check`, `run`, `dev`, the version, the dev console and feature commands |
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, the shared theme, assets |
 | [Player page](guide/player-page.md) | The page where viewers log in with Twitch and manage their cards; login methods, security |
@@ -30,7 +30,7 @@ Each feature documents itself in its own folder:
 |------|--------------|
 | [Architecture](dev/architecture.md) | Design principles, concepts (features, actions, cues, scenarios), repository layout, packages and the import rules, bus and messages, services and their lifecycle, reconnecting, the web servers and the shared frontend kit (schema form), logging, the manager (typed API, app shell), startup sequence, testing (browser tests) |
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, tests |
-| [How development is organised](dev/workflow.md) | Goals, tasks, instructions, ideas and bugs (issue forms, bug triage), estimates, the GitHub Project (fields, views, creating a goal, filing an issue), continuous integration (GitHub Actions), Dependabot, the protected `main` branch, decisions, when housekeeping runs |
+| [How development is organised](dev/workflow.md) | Goals, tasks, instructions, ideas and bugs (issue forms, bug triage), estimates, the GitHub Project (fields, views, creating a goal, filing an issue), continuous integration (GitHub Actions), Dependabot, releases and versions, the protected `main` branch, decisions, when housekeeping runs |
 | [Decisions](decisions.md) | Every architecture, game and process decision with its reason, numbered |
 | [Housekeeping](housekeeping/README.md) | The housekeeping session: what it collects, the checklists, the report |
 
@@ -39,7 +39,7 @@ Each feature documents itself in its own folder:
 | Area | What exists |
 |------|-------------|
 | Core & config | Typed TOML config with layered overrides (`config/` + env vars), feature discovery via entry points, the game host (actions, triggers with args, cues, scenarios), per-feature storage, background tasks for features, structured JSON logging, the `tgame check / run / dev / config` CLI and the dev console. Import rules are enforced by import-linter. |
-| Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. Every settings model rejects unknown config keys, checked by a test. |
+| Tooling & CI | GitHub Actions runs lint, typing, import rules, the lockfile check and all tests (browser tests included) on Ubuntu and Windows for every pull request; `main` accepts only pull requests with green CI; Dependabot keeps dependencies current. The next release (version and notes) is drafted from the merged pull requests; the game reads its version from the release tag. Every settings model rejects unknown config keys, checked by a test. |
 | Overlay | Browser-source overlay that renders cues from feature templates (variables, loops, includes), with per-play duration, project-level asset overrides and a shared theme (`--tg-*` tokens, shared with the player page) that a streamer stylesheet can override. Served by a hardened web server (Host/Origin checks). |
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |

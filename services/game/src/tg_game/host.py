@@ -70,22 +70,28 @@ class GameHost:
         return self._scenario
 
     async def run(self) -> None:
-        contexts = [self._set_up(feature) for feature in self._features]
-        subscriptions: list[Subscription] = [
-            self._bus.subscribe(ActionTriggered, self._route),
-            self._bus.subscribe(SceneChanged, self._on_scene_changed),
-            self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
-            self._bus.subscribe(BroadcasterIdentified, self._on_broadcaster_identified),
-        ]
-        logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
-        contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
-        admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
-        web = (
-            self._web.serving(contributions, admin)
-            if self._web is not None
-            else contextlib.nullcontext()
-        )
+        contexts: list[FeatureContext[Any]] = []
+        subscriptions: list[Subscription] = []
         try:
+            for feature in self._features:
+                context = self._create_context(feature)
+                # Before the setup: if that fails, what it already opened is closed too.
+                contexts.append(context)
+                self._set_up(feature, context)
+            subscriptions += [
+                self._bus.subscribe(ActionTriggered, self._route),
+                self._bus.subscribe(SceneChanged, self._on_scene_changed),
+                self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
+                self._bus.subscribe(BroadcasterIdentified, self._on_broadcaster_identified),
+            ]
+            logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
+            contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
+            admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
+            web = (
+                self._web.serving(contributions, admin)
+                if self._web is not None
+                else contextlib.nullcontext()
+            )
             async with web:
                 await self._serve()
         finally:
@@ -111,9 +117,11 @@ class GameHost:
             await self._bus.publish(BroadcasterRequested())
         await run_forever()
 
-    def _set_up(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
+    def _create_context(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
         page_url = partial(self._web.page_url, feature.key) if self._web is not None else None
-        context = FeatureContext(feature, self._bus, data_dir=self._data_dir, page_url=page_url)
+        return FeatureContext(feature, self._bus, data_dir=self._data_dir, page_url=page_url)
+
+    def _set_up(self, feature: LoadedFeature[Any], context: FeatureContext[Any]) -> None:
         feature.definition.setup(context)
 
         enabled = feature.enabled_actions.keys()
@@ -124,7 +132,6 @@ class GameHost:
                 f"{', '.join(sorted(missing))}"
             )
         self._handlers.update({k: h for k, h in context.handlers.items() if k in enabled})
-        return context
 
     async def _on_broadcaster_identified(self, event: BroadcasterIdentified) -> None:
         if self._web is not None:

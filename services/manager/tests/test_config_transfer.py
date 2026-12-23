@@ -13,9 +13,9 @@ from tg_manager.config_transfer import (
     ImportRejectedError,
     merge,
     parse,
-    tgame_version,
     version_warnings,
 )
+from tg_manager.version import tgame_version
 from tg_runtime import ConfigError, ConfigStore
 
 
@@ -253,6 +253,14 @@ def test_import_checks_the_header(config: Path):
         "Exported with tg-feature-demo 0.5, this is 1.0: check the result."
     ]
     assert transfer.import_section(SECTION, "", "add").warnings == [NO_HEADER]
+
+
+def test_import_warns_about_another_release_not_another_commit():
+    here = {"tgame": "0.5.0-3-gabc1234"}
+    assert version_warnings({"versions": {"tgame": "0.5.0"}}, here) == []
+    assert version_warnings({"versions": {"tgame": "0.4.0-1-gabc1234"}}, here) == [
+        "Exported with tgame 0.4.0-1-gabc1234, this is 0.5.0-3-gabc1234: check the result."
+    ]
 
 
 def test_import_rejects_invalid_values_with_paths(config: Path):

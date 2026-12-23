@@ -199,7 +199,7 @@ While running:
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
 - **`BroadcasterIdentified`**: it hands the broadcaster to the player page (`PlayerWeb.set_broadcaster`), which stores it in `data/web.sqlite3` and then makes it an admin: stored first, so the game stopping in between never leaves an admin that is not remembered.
 
-`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
+`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases. It does the same when starting fails, e.g. because one feature's `setup` raises: the features set up before it, and what the failing one had already opened, are closed.
 
 **Player page** (`tg_game.web`, settings `web.toml` → `WebSettings`): a FastAPI app on uvicorn in the same event loop, served by the game host because feature routes call feature code directly (decision #56). `PlayerWeb.serving(contributions, admin_contributions)` binds the port itself (a taken port is an `OSError`, so a failed `game` service, not an exit) and stops with the host. See [Player page](../guide/player-page.md) for what users see.
 
@@ -376,6 +376,7 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | `logs.py` | Where log lines go: console handler (`setup_console`) and the rotating JSON-lines file (`apply_settings`) |
 | `config_editor.py` | `ConfigEditor`: the layered view of a section and saving edits to its file (`save`, `replace=True` for a new file, `save_many` for several sections with one system check) |
 | `config_transfer.py` | `ConfigTransfer`: export of a section or all sections as TOML with a `tgame_export` header, and import (`add`/`override`/`replace`, lists merged by `id`) into an edited value that is saved like a form edit (decisions #98–#100) |
+| `version.py` | `tgame_version()`: the version of the running code, from the clone's release tags (`git describe`), or the package's version without git; `release_of()` drops the commit part (decision #128, [releases](workflow.md#releases)) |
 | `config_cli.py` | `tgame config export\|import` on top of `ConfigTransfer` |
 | `api.py` | The contract with the browser: Pydantic models of every HTTP body and WebSocket message (see below) |
 | `web/` | `create_app()` and `WebServer` (`__init__.py`, uvicorn in the same event loop via `EmbeddedServer`), one router module per area: `system.py` (`/api/state`, start/stop), `config.py` (`/api/config`, plus `…/export` and `…/import` per section and for all sections), `ws.py` (`/ws`), `pages.py` (every other path answers with the app shell), and `errors.py` (one error shape) |
