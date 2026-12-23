@@ -1,6 +1,8 @@
 """The player web page: logins, sessions, protections and feature contributions."""
 
 import asyncio
+import base64
+import hashlib
 import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -16,7 +18,7 @@ from tg_contracts import Viewer
 from tg_game.host import GameHost
 from tg_game.scenarios import ScenariosSettings, ScenarioTable
 from tg_game.web import PlayerWeb, SessionStore, TwitchApp, TwitchLogin, WebSettings, create_app
-from tg_game.web.server import SESSION_COOKIE, STATE_COOKIE
+from tg_game.web.server import LOGIN_COOKIE, SESSION_COOKIE
 from tg_runtime import (
     CSRF_HEADER,
     ConfigStore,
@@ -46,6 +48,9 @@ class FakeTwitch:
         self.device_scopes: list[str] = []
         self.failures: dict[str, int | None] = {}
         """Path → HTTP status it answers with (``None``: the network is down)."""
+        self.challenge = ""
+        self.redirect_uri = ""
+        """What the last redirect login was started with; the code only works with them."""
 
     @property
     def transport(self) -> httpx2.MockTransport:
@@ -73,6 +78,14 @@ class FakeTwitch:
                         "interval": 0,
                     },
                 )
+            case "/oauth2/token" if form["grant_type"] == "authorization_code":
+                digest = hashlib.sha256(form["code_verifier"].encode()).digest()
+                proof = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+                expected = ("the-code", self.redirect_uri, self.challenge)
+                if (form["code"], form["redirect_uri"], proof) != expected:
+                    return httpx2.Response(400, json={"status": 400, "message": "Invalid code"})
+                assert "client_secret" not in form
+                return httpx2.Response(200, json={"access_token": "code-token"})
             case "/oauth2/token":
                 if form["device_code"] != "dev-code":
                     return httpx2.Response(
@@ -86,7 +99,7 @@ class FakeTwitch:
                 return httpx2.Response(200, json={"access_token": "viewer-token"})
             case "/oauth2/validate":
                 token = request.headers["Authorization"].removeprefix("OAuth ")
-                if token not in ("viewer-token", "implicit-token"):
+                if token not in ("viewer-token", "code-token"):
                     return httpx2.Response(401, json={"status": 401, "message": "invalid"})
                 return httpx2.Response(
                     200,
@@ -138,7 +151,6 @@ async def client_for(
         )
         app = create_app(WebSettings(**settings), sessions, login, [contribution])
         transport = httpx2.ASGITransport(app=app)
-        # The host of the default redirect_url, so the redirect login starts right here.
         base = "http://localhost:8092"
         async with httpx2.AsyncClient(transport=transport, base_url=base) as client:
             yield client
@@ -274,57 +286,149 @@ async def test_login_works_without_the_display_name(client: httpx2.AsyncClient, 
     assert status["viewer"]["display_name"] == "alice"
 
 
-async def test_redirect_login_says_try_again_when_twitch_fails(tmp_path: Path, twitch: FakeTwitch):
-    twitch.failures["/oauth2/validate"] = 503
-    async for client in client_for(tmp_path, twitch, login="redirect"):
-        await client.get("/login/twitch")
-        body = {"access_token": "implicit-token", "state": client.cookies[STATE_COOKIE]}
-        response = await client.post("/api/login/token", json=body, headers=HEADERS)
-        assert response.status_code == 502
-        assert "Try again" in response.json()["detail"]
-        assert twitch.revoked == ["implicit-token"]
+PUBLIC = "https://game.example"
 
 
-async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch):
-    async for client in client_for(tmp_path, twitch, login="redirect"):
-        response = await client.get("/login/twitch")
-        assert response.status_code == 307
-        target = urlsplit(response.headers["location"])
-        query = parse_qs(target.query, keep_blank_values=True)
-        assert target.netloc == "id.test"
-        assert query["redirect_uri"] == ["http://localhost:8092/login/callback"]
-        assert query["scope"] == [""]
-        state = query["state"][0]
-        assert client.cookies[STATE_COOKIE] == state
+async def start_redirect(
+    client: httpx2.AsyncClient, twitch: FakeTwitch, url: str = "/login/twitch"
+) -> dict[str, str]:
+    """Click "Log in with Twitch"; returns the query Twitch sends the browser back with."""
+    response = await client.get(url)
+    assert response.status_code == 307
+    target = urlsplit(response.headers["location"])
+    assert target.netloc == "id.test"
+    query = {k: v[0] for k, v in parse_qs(target.query, keep_blank_values=True).items()}
+    assert (query["response_type"], query["scope"]) == ("code", "")
+    assert query["code_challenge_method"] == "S256"
+    twitch.challenge, twitch.redirect_uri = query["code_challenge"], query["redirect_uri"]
+    return {"code": "the-code", "state": query["state"]}
 
-        body = {"access_token": "implicit-token", "state": state}
-        response = await client.post("/api/login/token", json=body, headers=HEADERS)
-        assert response.json()["display_name"] == "Alice"
+
+@pytest.mark.parametrize("base", ["http://localhost:8092", PUBLIC])
+async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch, pages: Path, base: str):
+    async for client in client_for(tmp_path, twitch, pages, login="redirect", public_url=PUBLIC):
+        client.base_url = base
+        answer = await start_redirect(client, twitch, "/login/twitch?next=/f/demo/")
+        assert twitch.redirect_uri == f"{base}/login/callback", "back to where it started"
+
+        response = await client.get("/login/callback", params=answer)
+        assert (response.status_code, response.headers["location"]) == (303, "/f/demo/")
         assert (await client.get("/f/demo/api/hello")).json() == {"hello": "Alice"}
+        assert twitch.revoked == ["code-token"]
+        assert LOGIN_COOKIE not in client.cookies
+        cookies = response.headers.get_list("set-cookie")
+        session = next(c for c in cookies if c.startswith(SESSION_COOKIE))
+        assert ("Secure" in session) is (base == PUBLIC)
 
 
-async def test_redirect_login_starts_on_the_redirect_host(tmp_path: Path, twitch: FakeTwitch):
+@pytest.mark.parametrize("target", ["https://evil.example/", "//evil.example", "/api/session"])
+async def test_a_login_only_leads_to_known_pages(tmp_path: Path, twitch: FakeTwitch, target: str):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        answer = await start_redirect(client, twitch, f"/login/twitch?next={target}")
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == "/"
+
+
+async def test_redirect_login_moves_to_localhost(tmp_path: Path, twitch: FakeTwitch):
     async for client in client_for(tmp_path, twitch, login="redirect"):
         response = await client.get("/login/twitch", headers={"Host": "127.0.0.1:8092"})
-        assert response.headers["location"] == "http://localhost:8092/login/twitch"
+        assert response.headers["location"] == "http://localhost:8092/login/twitch?next=%2F"
 
 
-async def test_redirect_login_needs_the_state_of_this_browser(tmp_path: Path, twitch: FakeTwitch):
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"state": "forged"}, "expired"),
+        ({"state": "f\u00f6rged"}, "expired"),
+        ({"code": ""}, "declined"),
+        ({"code": "stolen"}, "failed"),
+    ],
+)
+async def test_a_bad_answer_logs_nobody_in(
+    tmp_path: Path, twitch: FakeTwitch, change: dict[str, str], problem: str
+):
     async for client in client_for(tmp_path, twitch, login="redirect"):
-        body = {"access_token": "implicit-token", "state": "forged"}
-        response = await client.post("/api/login/token", json=body, headers=HEADERS)
-        assert response.status_code == 400
-        assert (await client.get("/api/session")).json()["viewer"] is None
+        answer = await start_redirect(client, twitch)
+        response = await client.get("/login/callback", params=answer | change)
+        assert response.headers["location"] == f"/?login={problem}"
+        assert SESSION_COOKIE not in client.cookies
+
+
+async def test_redirect_login_needs_the_browser_that_started_it(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        answer = await start_redirect(client, twitch)
+        client.cookies.clear()
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == "/?login=expired"
+        assert SESSION_COOKIE not in client.cookies
+
+
+@pytest.mark.parametrize("path", ["/oauth2/token", "/oauth2/validate"])
+async def test_redirect_login_says_try_again_when_twitch_fails(
+    tmp_path: Path, twitch: FakeTwitch, path: str
+):
+    twitch.failures[path] = 503
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        answer = await start_redirect(client, twitch)
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == "/?login=unavailable"
+        assert twitch.revoked == (["code-token"] if path == "/oauth2/validate" else [])
 
 
 async def test_tokens_of_other_apps_are_refused(tmp_path: Path, twitch: FakeTwitch):
     twitch.token_client_id = "someone-elses-app"
     async for client in client_for(tmp_path, twitch, login="redirect"):
-        await client.get("/login/twitch")
-        body = {"access_token": "implicit-token", "state": client.cookies[STATE_COOKIE]}
-        response = await client.post("/api/login/token", json=body, headers=HEADERS)
-        assert response.status_code == 400
-        assert "not for this app" in response.json()["detail"]
+        answer = await start_redirect(client, twitch)
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == "/?login=failed"
+        assert SESSION_COOKIE not in client.cookies
+
+
+async def test_only_the_configured_login_answers(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        assert (await client.post("/api/login/device", headers=HEADERS)).status_code == 404
+        assert (await client.post("/api/login/device/x", headers=HEADERS)).status_code == 404
+    async for client in client_for(tmp_path, twitch, login="device_code"):
+        assert (await client.get("/login/twitch")).status_code == 404
+        assert (await client.get("/login/callback")).status_code == 404
+
+
+async def test_the_public_name_is_trusted(tmp_path: Path, twitch: FakeTwitch):
+    async for client in client_for(tmp_path, twitch, public_url=PUBLIC):
+        for host, status in {"game.example": 200, "localhost": 200, "evil.example": 400}.items():
+            response = await client.get("/api/session", headers={"Host": host})
+            assert response.status_code == status, host
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+async def test_admin_area_from_the_internet(tmp_path: Path, twitch: FakeTwitch, allowed: bool):
+    async for client in client_for(
+        tmp_path,
+        twitch,
+        login="redirect",
+        public_url=PUBLIC,
+        admins=["alice"],
+        admin_from_internet=allowed,
+    ):
+        for base, headers, admin in [
+            ("http://localhost:8092", {}, True),
+            ("http://localhost:8092", {"X-Forwarded-For": "203.0.113.7"}, allowed),
+            (PUBLIC, {}, allowed),
+        ]:
+            client.base_url = base
+            client.cookies.clear()
+            answer = await start_redirect(client, twitch)
+            await client.get("/login/callback", params=answer)
+            session = (await client.get("/api/session", headers=headers)).json()
+            assert (session["viewer"]["login"], session["admin"]) == ("alice", admin)
+            response = await client.get("/api/admin/panels", headers=headers)
+            assert response.status_code == (200 if admin else 403)
+
+
+def test_dev_login_is_refused_on_the_internet():
+    with pytest.raises(ValidationError, match="dev_login"):
+        WebSettings(dev_login=True, public_url=PUBLIC)
+    WebSettings(dev_login=True, public_url="http://192.168.1.5:8092")
 
 
 async def test_without_client_id_only_dev_login_works(tmp_path: Path):

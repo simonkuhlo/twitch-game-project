@@ -5,11 +5,10 @@ Routes:
 - ``/admin``                     the admin area: find a player, edit what features keep of them
 - ``/static/common/*``           the shared frontend kit (htm + Preact, ``api()``, components)
 - ``/static/*``                  the page's own scripts and styles
-- ``/login/callback``            target of the redirect login
-- ``/login/twitch``              starts the redirect login
+- ``/login/twitch?next=``        starts the redirect login; ``next`` is the page to return to
+- ``/login/callback``            where Twitch sends the browser back; logs in, goes to ``next``
 - ``/api/session``               who is logged in, how to log in, which feature pages exist
 - ``POST /api/login/device``     start a device code login; ``POST .../{id}`` polls it
-- ``POST /api/login/token``      finish a redirect login with the token from the fragment
 - ``POST /api/login/dev``        log in without Twitch (``dev_login`` only)
 - ``POST /api/logout``
 - ``/api/admin/panels``          the features' admin panels (admins only)
@@ -22,8 +21,10 @@ Routes:
 - ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
 
 Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
-``X-Tgame`` header on changes, trusted Host names), plus an ``HttpOnly``, ``SameSite=Strict``
-session cookie. Admin routes check the viewer against
+``X-Tgame`` header on changes, trusted Host names including ``public_url``'s), plus an
+``HttpOnly``, ``SameSite=Strict`` session cookie (``Secure`` at an HTTPS ``public_url``).
+Only the configured login method answers. Requests from the internet are never an admin's
+unless ``admin_from_internet`` is on. Admin routes check the viewer against
 :class:`~tg_game.web.admins.AdminPolicy` on every request.
 """
 
@@ -36,7 +37,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx2
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -76,7 +77,8 @@ logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 SESSION_COOKIE = "tgame_session"
-STATE_COOKIE = "tgame_login_state"
+LOGIN_COOKIE = "tgame_login"
+"""The redirect login under way: ``<state>.<PKCE verifier>.<page to return to>``."""
 MAX_PENDING_LOGINS = 200
 
 
@@ -126,11 +128,6 @@ class DeviceStatus(BaseModel):
     viewer: Viewer | None = None
 
 
-class TokenLogin(BaseModel):
-    access_token: str = Field(min_length=1, max_length=200)
-    state: str = Field(min_length=1, max_length=200)
-
-
 class DevLogin(BaseModel):
     name: str = Field(min_length=1, max_length=25, pattern=r"^\w+$")
 
@@ -163,6 +160,16 @@ def create_app(
         if c.pages_dir is not None
     ]
 
+    # Where a login may lead; anything else would make the login an open redirect.
+    destinations = {"/", "/admin", *(p.url for p in pages)}
+
+    def at_public_address(request: Request) -> bool:
+        return request.headers.get("host", "").lower() == settings.internet_host
+
+    def from_internet(request: Request) -> bool:
+        # Tunnels and proxies add X-Forwarded-For, whatever Host they pass on.
+        return at_public_address(request) or "x-forwarded-for" in request.headers
+
     @app.middleware("http")
     async def identify_viewer(  # pyright: ignore[reportUnusedFunction]
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -170,13 +177,19 @@ def create_app(
         token = request.cookies.get(SESSION_COOKIE)
         viewer = await sessions.viewer(token) if token else None
         request.state.viewer = viewer
-        request.state.admin = viewer is not None and policy.is_admin(viewer)
+        allowed_here = settings.admin_from_internet or not from_internet(request)
+        request.state.admin = viewer is not None and allowed_here and policy.is_admin(viewer)
         return await call_next(request)
 
     # Feature pages and assets revalidate too: updates show at once.
-    harden(app, host=settings.host, revalidate=("/static/", "/f/"))
+    harden(
+        app,
+        host=settings.host,
+        revalidate=("/static/", "/f/"),
+        trusted_names=[settings.public_name] if settings.public_name else [],
+    )
 
-    async def log_in(viewer: Viewer, response: Response) -> None:
+    async def log_in(viewer: Viewer, request: Request, response: Response) -> None:
         token = await sessions.create(viewer)
         response.set_cookie(
             SESSION_COOKIE,
@@ -184,10 +197,13 @@ def create_app(
             max_age=settings.session_days * 86400,
             httponly=True,
             samesite="strict",
+            secure=at_public_address(request),
         )
         logger.info("%s logged in to the player page", viewer.display_name)
 
-    def need_twitch() -> TwitchLogin:
+    def need_twitch(method: Literal["device_code", "redirect"]) -> TwitchLogin:
+        if settings.login != method:
+            raise HTTPException(404)
         if twitch is None:
             raise HTTPException(409, "Twitch login isn't set up: client_id is missing")
         return twitch
@@ -200,23 +216,76 @@ def create_app(
     async def admin_page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
         return FileResponse(STATIC_DIR / "admin.html", headers=NO_STORE)
 
-    @app.get("/login/callback", include_in_schema=False)
-    async def callback() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
-        return FileResponse(STATIC_DIR / "callback.html", headers=NO_STORE)
+    def login_origin(request: Request) -> str:
+        """The address a redirect login runs at: Twitch must send the browser back to where
+        it started, because cookies belong to one host name."""
+        if at_public_address(request):
+            return f"https://{settings.internet_host}"
+        # The only plain HTTP host Twitch redirects to is localhost.
+        return f"http://localhost:{request.url.port or 80}"
 
     @app.get("/login/twitch", include_in_schema=False)
-    async def redirect_login(request: Request) -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
-        login = need_twitch()
-        target = urlsplit(settings.redirect_url)
-        if request.url.netloc != target.netloc:
-            # Cookies belong to one host name: start where Twitch will send the viewer back
-            # (e.g. localhost instead of 127.0.0.1), or the state check below fails.
-            return RedirectResponse(f"{target.scheme}://{target.netloc}/login/twitch")
-        state = secrets.token_urlsafe(16)
-        response = RedirectResponse(login.authorize_url(settings.redirect_url, state))
+    async def redirect_login(request: Request, next: str = "/") -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
+        login = need_twitch("redirect")
+        page = next if next in destinations else "/"
+        origin = login_origin(request)
+        if request.headers.get("host", "").lower() != urlsplit(origin).netloc:
+            return RedirectResponse(f"{origin}/login/twitch?{urlencode({'next': page})}")
+        state, verifier = secrets.token_urlsafe(16), secrets.token_urlsafe(48)
+        response = RedirectResponse(
+            login.authorize_url(f"{origin}/login/callback", state, verifier), headers=NO_STORE
+        )
         # Lax, not Strict: the browser comes back from twitch.tv. Binds the login to this
         # browser, so nobody can slip their own Twitch account into someone else's page.
-        response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
+        response.set_cookie(
+            LOGIN_COOKIE,
+            f"{state}.{verifier}.{page}",
+            max_age=600,
+            httponly=True,
+            samesite="lax",
+            secure=at_public_address(request),
+        )
+        return response
+
+    @app.get("/login/callback", include_in_schema=False)
+    async def callback(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        code: Annotated[str, Query(max_length=200)] = "",
+        state: Annotated[str, Query(max_length=200)] = "",
+    ) -> RedirectResponse:
+        login = need_twitch("redirect")
+        cookie = request.cookies.get(LOGIN_COOKIE, "").split(".", 2)
+        expected, verifier, page = cookie if len(cookie) == 3 else ("", "", "/")
+        if page not in destinations:
+            page = "/"
+
+        def back(problem: str | None = None) -> RedirectResponse:
+            # The page turns the problem into a text (static/player.js). 303: always a GET.
+            target = page if problem is None else f"{page}?{urlencode({'login': problem})}"
+            response = RedirectResponse(target, status_code=303, headers=NO_STORE)
+            response.delete_cookie(LOGIN_COOKIE)
+            return response
+
+        if not expected or not secrets.compare_digest(expected.encode(), state.encode()):
+            return back("expired")
+        if not code:
+            return back("declined")
+        try:
+            token = await login.token_from_code(
+                code, verifier, f"{login_origin(request)}/login/callback"
+            )
+            try:
+                viewer = await login.viewer_from_token(token)
+            except LoginUnavailableError:
+                await login.revoke(token)  # the viewer starts over with a new one
+                raise
+        except LoginUnavailableError:
+            return back("unavailable")
+        except LoginFailedError as error:
+            logger.warning("Player login failed: %s", error)
+            return back("failed")
+        response = back()
+        await log_in(viewer, request, response)
         return response
 
     @app.get("/api/session")
@@ -232,7 +301,7 @@ def create_app(
 
     @app.post("/api/login/device")
     async def start_device() -> DeviceStarted:  # pyright: ignore[reportUnusedFunction]
-        login = need_twitch()
+        login = need_twitch("device_code")
         now = time.monotonic()
         for key in [k for k, p in pending.items() if p.expires_at < now]:
             del pending[key]
@@ -258,8 +327,8 @@ def create_app(
         )
 
     @app.post("/api/login/device/{key}")
-    async def poll_device(key: str, response: Response) -> DeviceStatus:  # pyright: ignore[reportUnusedFunction]
-        login = need_twitch()
+    async def poll_device(key: str, request: Request, response: Response) -> DeviceStatus:  # pyright: ignore[reportUnusedFunction]
+        login = need_twitch("device_code")
         entry = pending.get(key)
         now = time.monotonic()
         if entry is None or entry.expires_at < now:
@@ -286,34 +355,17 @@ def create_app(
             del pending[key]
             return DeviceStatus(status="failed", message=str(error))
         del pending[key]
-        await log_in(viewer, response)
+        await log_in(viewer, request, response)
         return DeviceStatus(status="done", viewer=viewer)
 
-    @app.post("/api/login/token")
-    async def token_login(body: TokenLogin, request: Request, response: Response) -> Viewer:  # pyright: ignore[reportUnusedFunction]
-        login = need_twitch()
-        expected = request.cookies.get(STATE_COOKIE)
-        response.delete_cookie(STATE_COOKIE)
-        if expected is None or not secrets.compare_digest(expected, body.state):
-            raise HTTPException(400, "This login wasn't started here. Try again.")
-        try:
-            viewer = await login.viewer_from_token(body.access_token)
-        except LoginUnavailableError as error:
-            await login.revoke(body.access_token)  # the viewer starts over with a new one
-            raise HTTPException(502, str(error)) from None
-        except LoginFailedError as error:
-            raise HTTPException(400, str(error)) from None
-        await log_in(viewer, response)
-        return viewer
-
     @app.post("/api/login/dev")
-    async def dev_login(body: DevLogin, response: Response) -> Viewer:  # pyright: ignore[reportUnusedFunction]
+    async def dev_login(body: DevLogin, request: Request, response: Response) -> Viewer:  # pyright: ignore[reportUnusedFunction]
         if not settings.dev_login:
             raise HTTPException(404)
         viewer = Viewer(
             id=f"{DEV_ID_PREFIX}{body.name}", login=body.name.lower(), display_name=body.name
         )
-        await log_in(viewer, response)
+        await log_in(viewer, request, response)
         return viewer
 
     @app.post("/api/logout")
@@ -482,6 +534,13 @@ class PlayerWeb:
                 "Links to the player page in chat only work on this computer: set public_url in "
                 "config/web.toml to the address viewers use"
             )
+        if self.settings.internet_host is not None:
+            logger.info("Viewers open the player page at %s/", self.settings.public_url)
+            if self.settings.login == "device_code":
+                logger.warning(
+                    'Player page: set login = "redirect" in config/web.toml for the internet; '
+                    "strangers can use up the device code logins"
+                )
         if self._twitch.client_id is None:
             logger.warning("Player page: Twitch logins need client_id in config/twitch.toml")
         if self.settings.dev_login:

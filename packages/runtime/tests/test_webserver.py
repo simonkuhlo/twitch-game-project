@@ -67,6 +67,14 @@ def test_foreign_host_names_are_refused_on_loopback(client: TestClient):
     assert client.get("/page", headers={"Host": "evil.example"}).status_code == 400
 
 
+def test_extra_names_can_be_trusted_on_loopback():
+    app = FastAPI()
+    harden(app, host="127.0.0.1", trusted_names=["game.example"])
+    client = TestClient(app, base_url="http://127.0.0.1")
+    for host, status in {"game.example": 404, "127.0.0.1": 404, "evil.example": 400}.items():
+        assert client.get("/", headers={"Host": host}).status_code == status, host
+
+
 def test_any_host_name_when_bound_to_another_address(tmp_path_factory: pytest.TempPathFactory):
     client = TestClient(make_app(tmp_path_factory, "0.0.0.0"), base_url="http://192.168.1.5")
     assert client.get("/page", headers={"Host": "mypc.local"}).status_code == 200

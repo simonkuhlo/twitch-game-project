@@ -7,12 +7,15 @@ display name once, and revoke the token right away. Nothing is stored but the se
   :meth:`TwitchLogin.start_device` gets a code the viewer confirms on twitch.tv/activate,
   :meth:`TwitchLogin.poll_device` asks Twitch whether they did. No redirect, so it works
   from any address the page is reached at.
-- **Redirect** (implicit grant flow): :meth:`TwitchLogin.authorize_url` sends the viewer to
-  Twitch, which returns an access token in the URL fragment of ``redirect_url``; the page
-  posts it to us and :meth:`TwitchLogin.viewer_from_token` checks it.
+- **Redirect** (authorization code flow with PKCE): :meth:`TwitchLogin.authorize_url` sends the
+  viewer to Twitch with the hash of a random secret (the *verifier*). Twitch sends the browser
+  back with a one-time code, and :meth:`TwitchLogin.token_from_code` trades code + verifier for
+  a token. The verifier replaces a client secret: a stolen code is useless without it.
 """
 
+import base64
 import contextlib
+import hashlib
 import json
 import logging
 from dataclasses import dataclass
@@ -76,17 +79,37 @@ class TwitchLogin:
         self._client_id = app.client_id
         self._http = http
 
-    def authorize_url(self, redirect_url: str, state: str) -> str:
+    def authorize_url(self, redirect_url: str, state: str, verifier: str) -> str:
+        digest = hashlib.sha256(verifier.encode()).digest()
         query = urlencode(
             {
                 "client_id": self._client_id,
                 "redirect_uri": redirect_url,
-                "response_type": "token",
+                "response_type": "code",
                 "scope": "",
                 "state": state,
+                "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+                "code_challenge_method": "S256",
             }
         )
         return f"{self._app.auth_url}/authorize?{query}"
+
+    async def token_from_code(self, code: str, verifier: str, redirect_url: str) -> str:
+        """The access token for the code Twitch sent the browser back with."""
+        response = await self._ask(
+            "POST",
+            f"{self._app.auth_url}/token",
+            data={
+                "client_id": self._client_id,
+                "code": code,
+                "code_verifier": verifier,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_url,
+            },
+        )
+        if not response.is_success:
+            raise LoginFailedError(f"Twitch login failed: {_message(response)}")
+        return response.json()["access_token"]
 
     async def start_device(self) -> DeviceLogin:
         response = await self._ask(

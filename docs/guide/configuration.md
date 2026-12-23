@@ -211,7 +211,6 @@ The [player page](player-page.md), where viewers log in with Twitch and use what
 host = "127.0.0.1"
 port = 8092
 login = "device_code"
-redirect_url = "http://localhost:8092/login/callback"
 dev_login = false
 assets_override_dir = "assets"
 ```
@@ -221,13 +220,13 @@ assets_override_dir = "assets"
 | `enabled` | `true`/`false` | `true` | Serve the player page |
 | `host` | text | `"127.0.0.1"` | Network address. `127.0.0.1`: this computer only. `"0.0.0.0"`: also phones and other computers in your network (LAN). The page is plain HTTP, so only open it to a network you trust; see [Player page → Security](player-page.md#security) |
 | `port` | number | `8092` | Port of the player page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
-| `public_url` | URL or omit | omitted | The address viewers open the page at, e.g. `"http://192.168.1.5:8092"`; links in chat (such as the cards feature's `!inventory`) start with it. Only scheme, host and port, no path. When omitted, links are built from `host` and `port`, with `localhost` for `127.0.0.1` and `0.0.0.0`, which only works on this computer. Set it when `host` is `"0.0.0.0"`. It only changes links: `host` decides who can reach the page |
+| `public_url` | URL or omit | omitted | The address viewers open the page at, e.g. `"https://game.example.com"` ([on the internet](internet.md)) or `"http://192.168.1.5:8092"` (your network); links in chat (such as the cards feature's `!inventory`) start with it. Only scheme, host and port, no path. When omitted, links are built from `host` and `port`, with `localhost` for `127.0.0.1` and `0.0.0.0`, which only works on this computer. Set it when `host` is `"0.0.0.0"`. The page answers to this name, but it doesn't open the page to anyone: `host` or a tunnel does. An HTTPS address counts as being on the internet, see [Security](player-page.md#security) |
 | `login` | `"device_code"` or `"redirect"` | `"device_code"` | How viewers log in with Twitch; see [Player page → Logging in](player-page.md#logging-in). Both need `client_id` in [`twitch.toml`](#twitchtoml) |
-| `redirect_url` | text | `"http://localhost:8092/login/callback"` | For `login = "redirect"`: where Twitch sends viewers back. Must be registered in your Twitch application exactly like this. Change the port here if you change `port` |
-| `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page |
+| `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page; refused together with an HTTPS `public_url` |
 | `session_days` | number ≥ 1 | `30` | How long a login lasts |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). The same folder as [`overlay.toml`](#overlaytoml). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
+| `admin_from_internet` | `true`/`false` | `false` | Offer the admin area at an HTTPS `public_url` too. When off, admins use it on this computer or in your network only |
 
 ## `manager.toml`
 

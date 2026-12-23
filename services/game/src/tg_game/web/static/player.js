@@ -54,7 +54,16 @@ export function Page({ feature, title, children, admin = false }) {
 
 // --- Login -------------------------------------------------------------------
 
+// Why a redirect login came back without a viewer: /login/callback adds ?login=<reason>.
+const LOGIN_PROBLEMS = {
+  declined: "The login was cancelled.",
+  expired: "The login took too long or was started elsewhere. Try again.",
+  unavailable: "Twitch isn't answering right now. Try again in a moment.",
+  failed: "Twitch didn't accept the login. Try again.",
+};
+
 export function Login({ session, onLogin }) {
+  const problem = LOGIN_PROBLEMS[new URLSearchParams(location.search).get("login")];
   return html`
     <section class="card login">
       <h2>Log in with Twitch</h2>
@@ -64,7 +73,8 @@ export function Login({ session, onLogin }) {
           Twitch app's client ID).</p>`}
       ${session.twitch_ready && session.login === "device_code" && html`<${DeviceLogin} onLogin=${onLogin} />`}
       ${session.twitch_ready && session.login === "redirect" && html`
-        <a class="button" href="/login/twitch">Log in with Twitch</a>`}
+        <a class="button" href=${`/login/twitch?next=${encodeURIComponent(location.pathname)}`}>Log in with Twitch</a>
+        ${problem && html`<p class="error">${problem}</p>`}`}
       ${session.dev_login && html`<${DevLogin} onLogin=${onLogin} />`}
     </section>`;
 }
