@@ -72,14 +72,14 @@ export function Rewards({ id, enabled, revision, shown, drafts, setDrafts, setUn
       ${!data.packs.length && html`<p class="muted">The collection has no packs yet. Add one under <b>Packs, rarities and credits</b> and save.</p>`}
       <fieldset disabled=${data.locked}>
         ${data.packs.map((pack) => html`
-          <${PackReward} key=${pack.id} pack=${pack} set=${set(pack)}
+          <${PackReward} key=${pack.id} pack=${pack} set=${set(pack)} limits=${data}
             reward=${pack.id in drafts ? drafts[pack.id] : pack.reward}
             problems=${(result?.problems || []).filter((p) => p.path[0] === pack.id)} />`)}
       </fieldset>
     </section>`;
 }
 
-function PackReward({ pack, reward, set, problems }) {
+function PackReward({ pack, reward, set, limits, problems }) {
   const edit = (key) => (value) => set({ ...reward, [key]: value });
   const text = (key) => (e) => edit(key)(e.target.value);
   const input = (label) => `${label} for ${pack.name}`; // several packs are on the page
@@ -96,11 +96,11 @@ function PackReward({ pack, reward, set, problems }) {
       ${reward && html`
         <div class="fields">
           <label>Title</label>
-          <input aria-label=${input("Title")} maxlength="45" value=${reward.title} onInput=${text("title")} />
+          <input aria-label=${input("Title")} maxlength=${limits.title_limit} value=${reward.title} onInput=${text("title")} />
           <label>Cost</label>
           <${NumberField} aria-label=${input("Cost")} min="1" step="1" value=${reward.cost} onChange=${edit("cost")} />
           <label>Description</label>
-          <input aria-label=${input("Description")} maxlength="200" value=${reward.prompt} onInput=${text("prompt")} />
+          <input aria-label=${input("Description")} maxlength=${limits.prompt_limit} value=${reward.prompt} onInput=${text("prompt")} />
         </div>
         <details open=${reward.cooldown_seconds !== null || reward.background_color !== null || undefined}>
           <summary>More</summary>
