@@ -5,10 +5,13 @@
 // Cards have an editor of their own: common fields, weapon stats and character stats have
 // inputs, and so do the name and description of a passive; rules (triggers and effects) of
 // traits and passives and a character's slot groups are edited as JSON. Everything else
-// (credits, packs, rarities, types) is the kit's schema form.
+// (credits, packs, rarities, types) is the kit's schema form. The packs' channel point rewards
+// are not part of the collection: their tab (rewards.js) loads and saves on its own.
 
 import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
 import { SchemaForm, firstUnreadable } from "/static/common/form/form.js";
+import { NumberField } from "./fields.js";
+import { Rewards } from "./rewards.js";
 import { API, CollectionActions, ImageField, ImportCollection, errorText } from "./sharing.js";
 
 loadStyles("/f/cards/admin-tools.css");
@@ -75,9 +78,9 @@ export function AdminPage() {
     ${selected && html`<${CollectionPage} key=${`${selected}:${revision}`} id=${selected} onSaved=${reload} onRemoved=${removed} />`}`;
 }
 
-// Whether the open editor has changes that would be lost; set by Editor.
-let unsaved = false;
-const mayLeave = () => !unsaved || window.confirm("Discard the unsaved changes?");
+// Whether the open collection has changes that would be lost; set while rendering.
+const unsaved = { collection: false, rewards: false };
+const mayLeave = () => !(unsaved.collection || unsaved.rewards) || window.confirm("Discard the unsaved changes?");
 
 function NewCollection({ onCreated }) {
   const [id, setId] = useState("");
@@ -111,16 +114,24 @@ function CollectionPage({ id, onSaved, onRemoved }) {
   const [loaded, setLoaded] = useState(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("cards");
-  const reload = () => api("GET", `${API}/${id}`).then((data) => { setLoaded(data); setError(""); })
+  const [revision, setRevision] = useState(0); // the rewards load again with each
+  const [drafts, setDrafts] = useState({}); // pack id -> its changed reward, null: none
+  const [unopened, setUnopened] = useState(0); // packs nobody can open
+  unsaved.rewards = Object.keys(drafts).length > 0;
+  const reload = () => api("GET", `${API}/${id}`)
+    .then((data) => { setLoaded(data); setError(""); setRevision((n) => n + 1); })
     .catch((e) => setError(errorText(e)));
-  useEffect(() => { reload(); return () => { unsaved = false; }; }, []);
+  useEffect(() => { reload(); return () => { unsaved.collection = unsaved.rewards = false; }; }, []);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
   if (!loaded) return html`<p class="muted">Loading…</p>`;
-  return html`<${Editor} key=${loaded.version} loaded=${loaded} tab=${tab} setTab=${setTab} onRemoved=${onRemoved}
-    reload=${async () => { await reload(); await onSaved(); }} />`;
+  return html`
+    <${Editor} key=${loaded.version} loaded=${loaded} tab=${tab} setTab=${setTab} onRemoved=${onRemoved}
+      unopened=${unopened} reload=${async () => { await reload(); await onSaved(); }} />
+    <${Rewards} id=${id} enabled=${loaded.enabled} revision=${revision} shown=${tab === "rewards"}
+      drafts=${drafts} setDrafts=${setDrafts} setUnopened=${setUnopened} />`;
 }
 
-function Editor({ loaded, reload, tab, setTab, onRemoved }) {
+function Editor({ loaded, reload, tab, setTab, onRemoved, unopened }) {
   const [images, setImages] = useState(loaded.images);
   const [collection, setCollection] = useState(() => clone(loaded.collection));
   const [generation, setGeneration] = useState(0); // the form starts afresh with each
@@ -130,7 +141,7 @@ function Editor({ loaded, reload, tab, setTab, onRemoved }) {
   const setCards = (next) => setCollection((current) => ({ ...current, cards: next }));
 
   const changed = JSON.stringify(collection) !== JSON.stringify(loaded.collection);
-  unsaved = changed;
+  unsaved.collection = changed;
   const ids = cards.map((c) => c.id);
   const removedOwned = Object.keys(loaded.owned)
     .filter((id) => (loaded.collection.cards || []).some((c) => c.id === id) && !ids.includes(id));
@@ -174,12 +185,15 @@ function Editor({ loaded, reload, tab, setTab, onRemoved }) {
           <button role="tab" aria-selected=${tab === key} class=${tab === key ? "" : "ghost"} onClick=${() => setTab(key)}>
             ${label}${problems.some((p) => isCardProblem(p) === (key === "cards")) && html` <span class="error">!</span>`}
           </button>`)}
+        <button role="tab" aria-selected=${tab === "rewards"} class=${tab === "rewards" ? "" : "ghost"} onClick=${() => setTab("rewards")}>
+          Rewards${unopened > 0 && html` <span class="small">(${unopened} ${unopened === 1 ? "pack" : "packs"} without)</span>`}
+        </button>
       </div>
     </section>
     ${tab === "cards"
       ? html`<${Cards} key=${generation} cards=${cards} setCards=${setCards} rest=${rest} loaded=${loaded} images=${images} setImages=${setImages}
           problems=${problems.filter(isCardProblem)} setJsonErrors=${setJsonErrors} />`
-      : html`
+      : tab === "rest" && html`
         <section class="card">
           <${PackImages} packs=${rest.packs || []} loaded=${loaded} images=${images} setImages=${setImages}
             onChange=${(packs) => { setCollection({ ...collection, packs }); setGeneration(generation + 1); }} />
@@ -392,19 +406,6 @@ function PassiveFields({ passive, weapon, onChange, setError }) {
     <span class="hint">Like a trait's rules; "max_fires" limits a rule per fight.${weapon && " Only for this weapon, unless a rule or effect has \"any_weapon\": true."}</span>`;
 }
 
-// A number box that keeps the text as typed: writing the parsed number back on every keystroke
-// would drop a trailing "." (typing 1.5 gave 15). Shows the card's value again when it changes
-// from outside, e.g. after Discard.
-function NumberField({ value, onChange, step = "any", ...rest }) {
-  const [text, setText] = useState(value == null ? "" : String(value));
-  const shown = parseNumber(text) === (value ?? null) ? text : value == null ? "" : String(value);
-  const input = (e) => {
-    setText(e.target.value);
-    onChange(parseNumber(e.target.value));
-  };
-  return html`<input type="number" step=${step} value=${shown} onInput=${input} ...${rest} />`;
-}
-
 function Choice({ value, options, onChange }) {
   if (options.length === 0) return html`<input value=${value} onInput=${onChange} />`;
   return html`
@@ -438,7 +439,6 @@ function JsonListEditor({ value, onChange, setError }) {
 // --- helpers -------------------------------------------------------------------
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const parseNumber = (text) => (text === "" ? null : Number(text));
 
 function withError(errors, index, message) {
   const next = { ...errors };

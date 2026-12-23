@@ -7,11 +7,13 @@ from pydantic import BaseModel, ValidationError
 
 from tg_contracts import (
     ChannelPointTrigger,
+    ChatCommandTrigger,
     FeatureSettingsReported,
     FeatureSettingsRequested,
     FeatureSettingsSaved,
     PlayCue,
     SaveFeatureSettings,
+    SaveFeatureTriggers,
 )
 from tg_runtime import (
     ConfigError,
@@ -255,6 +257,27 @@ async def test_context_reads_and_saves_settings_through_the_bus(tmp_path: Path, 
     assert result.outcome == "saved"
     assert saved[0].settings == {"greeting": "hey"}
     assert saved[0].feature == "demo"
+
+
+async def test_context_saves_triggers_through_the_bus(tmp_path: Path, config_dir: Path):
+    loaded = make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+    bus = InMemoryBus()
+    saved: list[SaveFeatureTriggers] = []
+
+    async def save(command: SaveFeatureTriggers) -> None:  # stands in for the manager
+        saved.append(command)
+        await bus.publish(
+            FeatureSettingsSaved(
+                request_id=command.message_id, feature=command.feature, outcome="saved"
+            )
+        )
+
+    bus.subscribe(SaveFeatureTriggers, save)
+    trigger = ChatCommandTrigger(command="hi")
+    result = await FeatureContext(loaded, bus).save_triggers("greet", [trigger], version="v1")
+    assert result.outcome == "saved"
+    assert (saved[0].feature, saved[0].action) == ("demo", "greet")
+    assert (saved[0].triggers, saved[0].version) == ((trigger,), "v1")
 
 
 async def test_context_page_url(tmp_path: Path, config_dir: Path):

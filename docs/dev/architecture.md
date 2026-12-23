@@ -111,9 +111,10 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |
 | `BroadcasterIdentified` | Event | Twitch gateway (after login, and on request) | game host | The account the system acts for is `broadcaster` (a `Viewer`). The player page treats it as an admin and remembers it |
 | `FeatureSettingsRequested` | Event | features (`ctx.read_settings`) | manager | "Tell me feature `feature`'s settings as saved"; answered with `FeatureSettingsReported` |
-| `FeatureSettingsReported` | Event | manager | the requesting feature | `request_id` (the request's `message_id`), `settings` (the effective `[settings]` table; `None` for an unknown feature), `version`, `error`, `locked` paths |
+| `FeatureSettingsReported` | Event | manager | the requesting feature | `request_id` (the request's `message_id`), `settings` (the effective `[settings]` table; `None` for an unknown feature), `version`, `error`, `locked` paths, `triggers` (by action name; empty while the config is invalid) and `locked_triggers` (action names) |
 | `SaveFeatureSettings` | Command | features (`ctx.save_settings`) | manager | Write feature `feature`'s whole `settings` table against `version`, with the settings page's checks |
-| `FeatureSettingsSaved` | Event | manager | the requesting feature | `request_id`, `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (paths inside `settings`), the new `version` |
+| `SaveFeatureTriggers` | Command | features (`ctx.save_triggers`) | manager | Write all `triggers` of feature `feature`'s action `action` against `version`, with the same checks; answered with `FeatureSettingsSaved` |
+| `FeatureSettingsSaved` | Event | manager | the requesting feature | `request_id`, `outcome` (`saved`, `unchanged`, `invalid`, `stale`), `message`, `problems` (paths inside what was saved: `settings` or the list of triggers), the new `version` |
 | `BroadcasterRequested` | Event | game host (on start, if the player page is on) | Twitch gateway | "Tell me the broadcaster"; answered with `BroadcasterIdentified` once signed in |
 | `PlayCue` | Command | features | overlay | Show cue `cue` (e.g. `cards.pack_opened`) with `data`, for `duration_ms` if given (else the cue's configured duration) |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |

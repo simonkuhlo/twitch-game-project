@@ -66,7 +66,14 @@ color = "#3D8BFF"
 name = "Epic"
 color = "#B05CFF"
 
-# Give each pack a reward or command, e.g. in config/features/cards.toml:
+# What the Card catalog page suggests when a pack gets a reward.
+[settings.new_reward]
+title = "Open {pack}"
+cost = 300
+prompt = ""
+
+# Give each pack a reward on the Card catalog page (tab Rewards), or a reward or command here in
+# config/features/cards.toml:
 # [[actions.open_pack.triggers]]
 # kind = "channel_points"
 # title = "Open Starter Pack"

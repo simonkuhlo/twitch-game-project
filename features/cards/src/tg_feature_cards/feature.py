@@ -38,6 +38,7 @@ from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble_feature
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import ReplaySettings, replay_data
+from tg_feature_cards.rewards import OPEN_PACK, NewReward, packs_without_trigger
 from tg_feature_cards.sharing import CollectionLimits
 from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
 
@@ -151,6 +152,7 @@ class CardsSettings(CardsRules):
     """Card ids new players receive once (card id -> number of copies). Character cards
     included."""
     new_collection: NewCollection = NewCollection()
+    new_reward: NewReward = NewReward()
     collection_limits: CollectionLimits = CollectionLimits()
 
     @model_validator(mode="before")
@@ -171,8 +173,16 @@ class CardsGame(CardsRules, Catalog):
 
 def validate(feature: LoadedFeature[CardsSettings]) -> None:
     """The enabled collections are valid, and settings and triggers refer to what they have."""
-    for warning in assemble_feature(feature).warnings:
+    assembled = assemble_feature(feature)
+    for warning in assembled.warnings:
         logger.warning("%s", warning)
+    # Not a warning: a pack may be meant for the admin area only.
+    if left := packs_without_trigger(assembled.collections, feature.triggers(OPEN_PACK)):
+        logger.info(
+            "No reward or command opens these packs: %s. Set rewards on the %s page, tab Rewards",
+            ", ".join(left),
+            feature.settings.catalog_title,
+        )
 
 
 def reveal_data(
@@ -244,7 +254,7 @@ def _collections(
     return collections_router(
         library,
         ctx.settings,
-        ctx.feature.triggers("open_pack"),
+        ctx.feature.triggers(OPEN_PACK),
         assembled.collections,
         storage,
         ctx,
@@ -426,6 +436,6 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         )
         await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
 
-    ctx.action("open_pack", open_pack)
+    ctx.action(OPEN_PACK, open_pack)
     ctx.action("show_collection", show_collection)
     ctx.action("show_loadout", show_loadout)

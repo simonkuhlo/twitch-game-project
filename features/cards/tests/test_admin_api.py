@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from pydantic import JsonValue
 
-from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, Viewer
+from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, TriggerSpec, Viewer
 from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.domain import Card, Pack
@@ -314,6 +314,11 @@ class FakeManager:
         assert version == "v1"
         self.saved = dict(settings)
         return FeatureSettingsSaved(request_id=uuid4(), feature="cards", outcome="saved")
+
+    async def save_triggers(
+        self, action: str, triggers: Sequence[TriggerSpec], *, version: str
+    ) -> FeatureSettingsSaved:
+        raise NotImplementedError  # see test_rewards.py
 
 
 @pytest.fixture

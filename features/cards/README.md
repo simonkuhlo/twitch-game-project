@@ -18,7 +18,7 @@ The game ships without cards. Until an enabled [collection](#collections) has at
 2. **New collection**: give it a name and an id. It is created with the rarities and types of `new_collection` and enabled.
 3. Add at least one character, then weapons, traits and packs, and *Save*.
 4. Restart the system in the manager.
-5. Give each pack a reward: see [`cards.open_pack`](#cardsopen_pack).
+5. Give each pack a channel point reward on the tab **Rewards** of the same page, *Save rewards*, and restart again. More: [`cards.open_pack`](#cardsopen_pack).
 
 If someone gave you an exported collection, use **Import a collection** instead of steps 2 and 3, see [Sharing collections](#sharing-collections).
 
@@ -203,10 +203,10 @@ On the [Card catalog page](#card-catalog-editor), **Export** downloads a collect
 
 **The file** contains `collection.toml`, the images its cards and packs use, and `export.toml` (`format`, the version of the file format, and `id`, the collection's id). Rewards, commands, settings, player data, comments and other files in the folder are not in it. Before the download, the page points out missing credits, missing images, and images an import would refuse (those are left out).
 
-**Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: see [`cards.open_pack`](#cardsopen_pack).
+**Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: set them on the page's tab [**Rewards**](#card-catalog-editor).
 
 - **You already have a collection with this id:** either *update* it, after seeing which cards are new, changed and removed and how many copies players own, or install the file under another id. Updating replaces the whole collection, your own changes included. Players keep their copies; those of cards that still exist stay usable.
-- **Updates that don't fit are refused**, e.g. if a reward opens a pack the new version doesn't have. Change the reward in the manager and restart first.
+- **Updates that don't fit are refused**, e.g. if a reward opens a pack the new version doesn't have. Switch the reward off on the tab **Rewards** first.
 - **Files from others are not trusted.** Refused are: names leading out of the folder, links, anything but PNG, JPG and WebP images (SVG can contain scripts), images whose content is something else, packs with more than `max_pack_cards` cards, and everything over the [limits](#settings).
 
 **Nothing is deleted.** *Remove collection*, and updating one, move the old folder to `data/cards/removed/<id>-<date>/`. To get it back, move it to `data/cards/collections/<id>/`. Delete what you don't need any more yourself.
@@ -237,7 +237,7 @@ The viewer opens a pack:
 4. The [`pack_opened`](#cardspack_opened) cue shows them in the overlay.
 5. A channel point redemption is marked fulfilled. If something fails before the cards are stored (e.g. the database isn't writable), the handler fails and the game host refunds the redemption; no cue is shown.
 
-There are no default triggers, since no packs ship. Give each pack a channel point reward (or chat command) in the manager or in `config/features/cards.toml`:
+There are no default triggers, since no packs ship. The simple way to give a pack a channel point reward is the tab **Rewards** of the [Card catalog page](#card-catalog-editor). Everything else, like a chat command that opens a pack, goes into the manager's settings or `config/features/cards.toml`, where the tab saves its rewards too:
 
 ```toml
 [[actions.open_pack.triggers]]
@@ -247,7 +247,7 @@ cost = 300
 args = { pack = "western/starter" }
 ```
 
-Every trigger of this action must have an `args.pack`. A pack that an enabled collection doesn't have is refused when the config is loaded; a pack of a collection that isn't enabled is a warning, and redeeming it is refunded.
+Every trigger of this action must have an `args.pack`. A pack that an enabled collection doesn't have is refused when the config is loaded; a pack of a collection that isn't enabled is a warning, and redeeming it is refunded. A pack that no trigger opens is fine (you may only hand it out in the admin area), but the log and `tgame check` name such packs: `No reward or command opens these packs: western/armory`.
 
 Dev console: `open_pack Alice pack=western/starter`, or `open_pack Alice` for the first trigger's pack.
 
@@ -653,6 +653,8 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
 | `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `images` (paths of those there), `image_types`, `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
 | `PUT /collections/<id>` | `{"collection": {...}, "version": "<from GET>"}` | Writes the whole file: `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` inside the collection, e.g. `["cards", 3, "damage"]`, and `message`). Refused too if the enabled collections no longer fit the settings, e.g. a reward opens a deleted pack |
+| `GET /collections/<id>/rewards` | | `packs` (of the saved collection: `id` with prefix, `name`, `reward` (`title`, `cost`, `prompt`, `cooldown_seconds`, `background_color`) or `null`, `suggested` reward, `others`: what else opens it), `version` (of the config file), `locked` (set in a `.local.toml` file or environment variable), `restart_needed`. `409` while the collection or the saved settings are invalid, `503` while no manager runs |
+| `PUT /collections/<id>/rewards` | `{"rewards": {"<pack id>": {...} or null}, "version": "<from GET>"}` | Sets or removes the rewards of the given packs through the manager; all other triggers stay. Answers `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` is the pack id and the field). `404` for an unknown pack, `409` / `503` as above |
 | `PUT /collections/<id>/enabled` | `{"enabled": true}` | Changes `collections` through the manager. `409` if the settings can't be saved, `503` while no manager runs |
 | `DELETE /collections/<id>` | | Disables it and moves its folder; `folder`: where to |
 | `POST /collections/<id>/images?name=<file name>` | the image | Stores it under `images/`, never over another one; answers `image` (the path) and `images`. `413` / `422` if it is too big or not an allowed image |
@@ -661,7 +663,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin_api.py`, `collections_api.py` and `sharing_api.py` (routes), `sharing.py` (the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/sharing.js` (the tool pages), `pages/admin-tools.css`.
+Code: `admin_api.py`, `collections_api.py`, `rewards_api.py` and `sharing_api.py` (routes), `rewards.py` (triggers seen per pack), `sharing.py` (the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -685,10 +687,13 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 
 - **Cards**: search and filter by kind, rarity colours, *New card*, *Duplicate* and *Delete*, an image chosen from the collection's or uploaded, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON.
 - **Packs, rarities and credits**: images of the packs, a form for everything else in the collection, and buttons to put the rarities in order.
+- **Rewards**: every saved pack with a switch *Redeemable*. Switched on, the pack gets a channel point reward with a title, cost and description (suggested by `new_reward`), and under *More* a cooldown and a color. The tab's name says how many packs viewers can't open. Chat commands and further rewards that open a pack are named, but edited in the manager.
+
+Rewards belong to your channel, not to the collection, so the tab has **its own *Save rewards***: it writes the `open_pack` triggers to `config/features/cards.toml` through the manager, and like everything here they are used after a system restart. Two rewards can't have the same title. A pack that still has a reward can't be deleted: switch it off and save the rewards first (no restart needed in between).
 
 *Save* checks the collection and writes its `collection.toml`; problems come back next to the card or field. Comments in the file are lost. Uploaded images are stored in the folder at once; one no card uses does no harm and isn't exported. You can also put images into the folder yourself, which the page shows. Changes are used **after a system restart** (the page says so while the file differs from what runs). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
 
-Creating, enabling, disabling and removing need the manager (`tgame run` or `tgame dev`), because they change the setting `collections`; editing doesn't.
+Creating, enabling, disabling, removing and the rewards need the manager (`tgame run` or `tgame dev`), because they change the config file; editing a collection doesn't.
 
 ## Settings
 
@@ -699,6 +704,7 @@ Creating, enabling, disabling and removing need the manager (`tgame run` or `tga
 | `collections` | list of collection ids | `[]` | The enabled [collections](#collections), folders in `data/cards/collections/`. The first one's name and color count for a rarity several define |
 | `default_character` | id of a character card, or omit | the first character of the enabled collections | Every player can play it without owning it; the character of players who haven't chosen one. E.g. `"western/drifter"` |
 | `new_collection` | table | Common, Uncommon, Rare, Epic and the types `rifle`, `revolver`, `pistol`, `shotgun`, `arrow`, `melee`; `single`, `double`, `triple` | The `rarities`, `weapon_types` and `action_types` a collection created on the Card catalog page starts with |
+| `new_reward` | table | `title = "Open {pack}"`, `cost = 300`, `prompt = ""` | The reward the Card catalog page suggests when a pack becomes redeemable. `{pack}` is the pack's name; a title is cut to 45 characters |
 | `collection_limits` | table | see below | How big imported collections and uploaded images may be |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ "western/colt" = 1 }` (the quotes are needed because of the `/`) |

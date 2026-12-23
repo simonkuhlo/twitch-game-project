@@ -138,12 +138,13 @@ def add_sharing_routes(router: APIRouter, admin_: CollectionAdmin) -> None:
         if collection_id not in library.ids() and library.folder(collection_id).exists():
             return [f"There is a folder {collection_id!r} that isn't a collection."]
         settings = await admin_.saved_settings()
+        triggers = await admin_.saved_triggers()
         if collection_id not in settings.collections:
             settings = settings.model_copy(
                 update={"collections": (*settings.collections, collection_id)}
             )
         try:
-            admin_.check(settings, collection_id, package.collection)
+            admin_.check(settings, triggers, collection_id, package.collection)
         except ConfigError as error:
             return [str(error)]
         return []

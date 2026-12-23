@@ -34,6 +34,7 @@ from tg_contracts import (
     Message,
     PlayCue,
     SaveFeatureSettings,
+    SaveFeatureTriggers,
     TriggerSpec,
 )
 from tg_runtime.bus import EventBus, Handler, Subscription, request
@@ -349,8 +350,9 @@ class FeatureContext[S: BaseModel]:
         )
 
     async def read_settings(self) -> FeatureSettingsReported:
-        """This feature's settings as saved in its config file (with the defaults and every
-        other layer), to edit them; not necessarily what runs now (see :meth:`save_settings`).
+        """This feature's settings and the triggers of its actions as saved in its config file
+        (with the defaults and every other layer), to edit them; not necessarily what runs now
+        (see :meth:`save_settings` and :meth:`save_triggers`).
 
         Raises :class:`~tg_runtime.bus.NoReplyError` if nobody owns the configuration (the
         manager answers; there is none in some tests and tools).
@@ -372,6 +374,17 @@ class FeatureContext[S: BaseModel]:
         :meth:`read_settings`.
         """
         command = SaveFeatureSettings(feature=self.key, settings=dict(settings), version=version)
+        return await request(self._bus, command, FeatureSettingsSaved, reply_within=2)
+
+    async def save_triggers(
+        self, action: str, triggers: Sequence[TriggerSpec], *, version: str
+    ) -> FeatureSettingsSaved:
+        """Write all triggers of this feature's action ``action`` (as :meth:`read_settings`
+        gave them, changed) to its config file, like :meth:`save_settings` does with the
+        settings."""
+        command = SaveFeatureTriggers(
+            feature=self.key, action=action, triggers=tuple(triggers), version=version
+        )
         return await request(self._bus, command, FeatureSettingsSaved, reply_within=2)
 
     async def play_cue(

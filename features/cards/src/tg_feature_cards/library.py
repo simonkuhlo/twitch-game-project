@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from tg_contracts import TriggerSpec
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
+from tg_feature_cards.rewards import OPEN_PACK
 from tg_feature_cards.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_runtime import ConfigError, LoadedFeature
 from tg_runtime.settings import RawConfig, format_validation_error, read_toml, validate
@@ -187,7 +188,7 @@ def load_enabled(library: CollectionLibrary, enabled: Sequence[str]) -> dict[str
 def assemble_feature(feature: LoadedFeature[CardsSettings]) -> Assembled:
     """The game the loaded feature and its enabled collections make, see :func:`assemble`."""
     enabled = load_enabled(CollectionLibrary(feature.files_dir), feature.settings.collections)
-    return assemble(feature.settings, feature.triggers("open_pack"), enabled)
+    return assemble(feature.settings, feature.triggers(OPEN_PACK), enabled)
 
 
 def assemble(
