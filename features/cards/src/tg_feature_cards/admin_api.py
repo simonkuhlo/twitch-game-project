@@ -30,7 +30,7 @@ import logging
 import random
 import sqlite3
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Annotated, Protocol
+from typing import Annotated, Protocol
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, JsonValue, ValidationError
@@ -59,10 +59,8 @@ from tg_feature_cards.duels import ArenaFull, DuelSettings
 from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_feature_cards.replay import DATA_VERSION, ReplaySettings
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
+from tg_feature_cards.settings import CardsGame
 from tg_runtime import CurrentAdmin, FeatureStorage, NoReplyError, log_fields
-
-if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsGame
 
 logger = logging.getLogger(__name__)
 

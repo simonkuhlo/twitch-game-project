@@ -7,7 +7,7 @@ import pytest
 
 from tg_feature_cards import CardsGame, feature
 from tg_feature_cards.domain import Collection
-from tg_feature_cards.feature import CardsRules
+from tg_feature_cards.settings import CardsRules
 from tg_runtime import ConfigStore
 from tg_runtime.settings import read_toml
 

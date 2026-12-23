@@ -16,7 +16,7 @@ Exports, imports and images: ``sharing_api.py``.
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, JsonValue, ValidationError
@@ -27,12 +27,10 @@ from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, 
 from tg_feature_cards.library import CollectionLibrary
 from tg_feature_cards.rewards_api import add_reward_routes
 from tg_feature_cards.saving import SettingsAccess
+from tg_feature_cards.settings import CardsSettings
 from tg_feature_cards.sharing import IMAGE_SUFFIXES
 from tg_feature_cards.sharing_api import add_sharing_routes
 from tg_runtime import ConfigError, CurrentAdmin, FeatureStorage, log_fields
-
-if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsSettings
 
 logger = logging.getLogger(__name__)
 

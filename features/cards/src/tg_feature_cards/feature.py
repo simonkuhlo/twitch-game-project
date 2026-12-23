@@ -1,21 +1,20 @@
-"""The feature's settings and action handlers: the Twitch-facing side of the card game."""
+"""The action handlers, and what the feature gives the game host: the Twitch-facing side of the
+card game."""
 
 import logging
 import random
 import sqlite3
 from collections.abc import Sequence
 from functools import partial
-from itertools import batched
-from typing import Literal, cast
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import Field, JsonValue, model_validator
+from pydantic import JsonValue
 
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.chat import (
-    ChatTexts,
     format_loadout,
     format_player_page,
     format_player_page_unavailable,
@@ -23,152 +22,20 @@ from tg_feature_cards.chat import (
 from tg_feature_cards.collections_api import collections_router
 from tg_feature_cards.domain import (
     Card,
-    CardKind,
-    Catalog,
-    Character,
     Pack,
-    Rarity,
-    StrictModel,
-    WeaponCard,
-    is_equipable,
     roll_pack,
 )
-from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
-from tg_feature_cards.duels import DuelSettings, setup_duels
+from tg_feature_cards.domain.combat import Combatant, CombatResult
+from tg_feature_cards.duels import setup_duels
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble_feature
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replay import ReplaySettings, replay_data
-from tg_feature_cards.rewards import OPEN_PACK, NewReward, packs_without_trigger
-from tg_feature_cards.sharing import CollectionLimits
+from tg_feature_cards.reveal import reveal_data
+from tg_feature_cards.rewards import OPEN_PACK, packs_without_trigger
+from tg_feature_cards.settings import CardsSettings
 from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
 
 logger = logging.getLogger(__name__)
-
-
-class RevealSettings(StrictModel):
-    """How the overlay shows an opened pack: all cards at once in a grid, in pages if needed."""
-
-    cards_per_page: int = Field(default=6, ge=1)
-    """Cards shown at once. A pack with more cards shows them in several pages, one by one."""
-    page_ms: int = Field(default=6000, ge=500)
-    """How long each page is shown, in milliseconds."""
-    card_variant: Literal["compact", "detailed"] = "compact"
-    """Card face the reveal draws: ``compact`` (image, name, one line; reads well on stream)
-    or ``detailed`` (header, image, info bar, stats). Template ``cues/card-<variant>.html``."""
-
-
-class DefaultImages(StrictModel):
-    """Overlay images (relative to the assets folder) for cards and packs without their own."""
-
-    weapon: str = "images/weapon.svg"
-    trait: str = "images/trait.svg"
-    burn_trait: str = "images/burn_trait.svg"
-    pack: str = "images/pack.svg"
-    character: str = "images/character.svg"
-    """For character cards without their own ``image`` (also in the duel replay)."""
-
-    def of(self, kind: CardKind) -> str:
-        match kind:
-            case "weapon":
-                return self.weapon
-            case "trait":
-                return self.trait
-            case "burn_trait":
-                return self.burn_trait
-            case "character":
-                return self.character
-
-
-class BalancingSettings(StrictModel):
-    """The admin area's *Balancing* page."""
-
-    default_runs: int = Field(default=200, ge=1)
-    """Duels per pair the page suggests."""
-    max_duels: int = Field(default=50_000, ge=1)
-    """Most duels one run of the page may simulate (pairs times runs); about 4000 per second."""
-
-
-class SimulatorSettings(StrictModel):
-    """The admin area's *Simulators* page."""
-
-    max_per_side: int = Field(default=5, ge=1)
-    """Most fighters on one side of a test duel. The more there are, the smaller the overlay
-    shows them."""
-
-
-class NewCollection(StrictModel):
-    """What a collection created on the *Card catalog* page starts with."""
-
-    rarities: dict[str, Rarity] = Field(default_factory=dict[str, Rarity])
-    """From most common to rarest."""
-    weapon_types: tuple[str, ...] = ()
-    action_types: tuple[str, ...] = ()
-
-
-class CardsRules(StrictModel):
-    """The settings the running game uses as they are."""
-
-    auto_equip: bool = True
-    """Put newly pulled equipable cards into free matching slots of the player's active
-    character."""
-    combat: CombatRules = CombatRules()
-    duels: DuelSettings = DuelSettings()
-    reveal: RevealSettings = RevealSettings()
-    images: DefaultImages = DefaultImages()
-    texts: ChatTexts = ChatTexts()
-    player_page_url: str | None = None
-    """Link the ``show_collection`` command posts in chat (the player page's cards view).
-    When not set, the address is taken from the running web server (``config/web.toml``)."""
-    page_title: str = Field(default="Your cards", min_length=1)
-    """Name of this feature's part of the player page, in its navigation."""
-    admin_title: str = Field(default="Cards", min_length=1)
-    """Heading of this feature's panel on a player in the admin area."""
-    balancing_title: str = Field(default="Balancing", min_length=1)
-    """Name of the admin area's balancing page."""
-    catalog_title: str = Field(default="Card catalog", min_length=1)
-    """Name of the admin area's card catalog editor."""
-    simulators_title: str = Field(default="Simulators", min_length=1)
-    """Name of the admin area's overlay simulator page."""
-    balancing: BalancingSettings = BalancingSettings()
-    simulators: SimulatorSettings = SimulatorSettings()
-
-    def image_of(self, card: Card) -> str:
-        return card.image or self.images.of(card.kind)
-
-
-_MOVED = ("rarities", "weapon_types", "action_types", "cards", "packs")
-
-
-class CardsSettings(CardsRules):
-    """``[settings]`` of ``config/features/cards.toml``."""
-
-    collections: tuple[str, ...] = ()
-    """Ids of the enabled collections (folders in ``data/cards/collections/``). If two define
-    the same rarity, the first one's name and color count."""
-    default_character: str | None = None
-    """Id of the character card every player can play, owned or not (``western/hero``). New
-    players start with it. Omitted: the first character of the enabled collections."""
-    starter_cards: dict[str, int] = Field(default_factory=dict)
-    """Card ids new players receive once (card id -> number of copies). Character cards
-    included."""
-    new_collection: NewCollection = NewCollection()
-    new_reward: NewReward = NewReward()
-    collection_limits: CollectionLimits = CollectionLimits()
-
-    @model_validator(mode="before")
-    @classmethod
-    def _content_is_in_collections(cls, data: object) -> object:
-        if isinstance(data, dict) and (moved := [key for key in _MOVED if key in data]):
-            raise ValueError(
-                f"{', '.join(moved)}: cards and packs belong into a collection now, see "
-                "'Moving an old card list' in features/cards/README.md"
-            )
-        return cast(object, data)
-
-
-class CardsGame(CardsRules, Catalog):
-    """What the running game works with: the rules and the catalog of all enabled
-    collections. Made by :func:`~tg_feature_cards.library.assemble`."""
 
 
 def validate(feature: LoadedFeature[CardsSettings]) -> None:
@@ -183,66 +50,6 @@ def validate(feature: LoadedFeature[CardsSettings]) -> None:
             ", ".join(left),
             feature.settings.catalog_title,
         )
-
-
-def reveal_data(
-    settings: CardsGame, viewer: str, pack: Pack, cards: Sequence[Card]
-) -> dict[str, JsonValue]:
-    """The ``pack_opened`` cue's data. Its pages are shown one after another."""
-    shown: list[JsonValue] = [
-        {
-            "name": card.name,
-            "kind": card.kind,
-            "kind_name": settings.texts.kinds.of(card.kind),
-            "rarity": settings.rarities[card.rarity].name,
-            "color": settings.rarities[card.rarity].color,
-            "image": settings.image_of(card),
-            "description": card.description,
-            "passive": (
-                {"name": card.passive.name, "description": card.passive.description}
-                if isinstance(card, WeaponCard | Character) and card.passive
-                else None
-            ),
-            "size": card.size if is_equipable(card) else None,
-            "weapon": (
-                {
-                    "weapon_type": card.weapon_type,
-                    "action_type": card.action_type,
-                    "damage": card.damage,
-                    "accuracy": card.accuracy,
-                    "cycle_time": card.cycle_time,
-                    "reload_time": card.reload_time,
-                    "max_loaded_ammo": card.max_loaded_ammo,
-                    "crit_multiplier": card.crit_multiplier,
-                }
-                if isinstance(card, WeaponCard)
-                else None
-            ),
-            "character": (
-                {
-                    "stats": card.stats.model_dump(),
-                    "slots": [{"name": g.name, "amount": g.amount} for g in card.slots],
-                }
-                if isinstance(card, Character)
-                else None
-            ),
-        }
-        for card in cards
-    ]
-    pages: list[JsonValue] = [
-        {"cards": list(page)}
-        for page in batched(shown, settings.reveal.cards_per_page, strict=False)
-    ]
-    return {
-        "viewer": viewer,
-        "pack": pack.name,
-        "pack_image": pack.image or settings.images.pack,
-        "count": len(cards),
-        "page_ms": settings.reveal.page_ms,
-        "page_count": len(pages),
-        "variant": settings.reveal.card_variant,
-        "pages": pages,
-    }
 
 
 def _collections(

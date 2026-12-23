@@ -9,7 +9,8 @@ database (``store.py``), the action handlers and settings (``feature.py``), chat
 from pathlib import Path
 
 from tg_feature_cards.domain import COLLECTIONS_FOLDER
-from tg_feature_cards.feature import CardsGame, CardsSettings, setup, validate
+from tg_feature_cards.feature import setup, validate
+from tg_feature_cards.settings import CardsGame, CardsSettings
 from tg_runtime import FeatureDefinition
 
 feature = FeatureDefinition(

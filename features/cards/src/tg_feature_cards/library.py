@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -22,12 +22,10 @@ from tg_contracts import TriggerSpec
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
 from tg_feature_cards.rewards import OPEN_PACK
+from tg_feature_cards.settings import CardsGame, CardsRules, CardsSettings
 from tg_feature_cards.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_runtime import ConfigError, LoadedFeature
 from tg_runtime.settings import RawConfig, format_validation_error, read_toml, validate
-
-if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsGame, CardsSettings
 
 FILE_NAME = COLLECTION_FILE
 REMOVED_FOLDER = "removed"
@@ -202,8 +200,6 @@ def assemble(
     imported yet): that is a warning and the reference is ignored, so the game still starts.
     An unknown id in a collection that is there is a mistake: :class:`ConfigError`.
     """
-    from tg_feature_cards.feature import CardsGame, CardsRules
-
     enabled = {i: collections[i] for i in settings.collections if i in collections}
     merged = merge(enabled)
     warnings = [

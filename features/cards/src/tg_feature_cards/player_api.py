@@ -12,7 +12,7 @@ pack simply has an empty inventory.
 """
 
 import sqlite3
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -30,10 +30,8 @@ from tg_feature_cards.domain import (
     is_equipable,
     loadout_problems,
 )
+from tg_feature_cards.settings import CardsGame
 from tg_runtime import CurrentViewer, FeatureStorage
-
-if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsGame
 
 
 class RarityInfo(BaseModel):
