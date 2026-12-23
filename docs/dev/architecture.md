@@ -198,7 +198,7 @@ While running:
 - **`CurrentScenarioRequested`**: it republishes `ScenarioChanged`.
 - **`BroadcasterIdentified`**: it hands the broadcaster to the player page (`PlayerWeb.set_broadcaster`), which stores it in `data/web.sqlite3` and then makes it an admin: stored first, so the game stopping in between never leaves an admin that is not remembered.
 
-`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases.
+`GameHost.scenario` exposes the active scenario (used by the dev console's `status`). On stop, the host cancels its subscriptions and all subscriptions features made through their context, and closes the features' databases. It does the same when starting fails, e.g. because one feature's `setup` raises: the features set up before it, and what the failing one had already opened, are closed.
 
 **Player page** (`tg_game.web`, settings `web.toml` → `WebSettings`): a FastAPI app on uvicorn in the same event loop, served by the game host because feature routes call feature code directly (decision #56). `PlayerWeb.serving(contributions, admin_contributions)` binds the port itself (a taken port is an `OSError`, so a failed `game` service, not an exit) and stops with the host. See [Player page](../guide/player-page.md) for what users see.
 
