@@ -26,6 +26,9 @@ uv run tgame            # start the manager UI, which runs everything, until Ctr
 uv run tgame dev        # the same + a console to trigger actions by hand
 ```
 
+On Windows, `scripts\run.cmd`, `dev.cmd` and `check.cmd` do the same with a double-click
+([Shortcuts](docs/guide/cli.md#shortcuts-windows)).
+
 The manager UI runs at http://127.0.0.1:8091/: services, live events and settings.
 The overlay runs at http://127.0.0.1:8090/ (add `?debug` for a visible background).
 Use that URL as a Browser Source in OBS.
@@ -36,4 +39,5 @@ Use that URL as a Browser Source in OBS.
 - `packages/runtime` (`tg_runtime`): bus, service lifecycle, settings, feature API
 - `services/`: game host, overlay, OBS gateway, Twitch gateway, manager
 - `features/`: one self-contained package per feature (currently `cards`, the card game)
+- `scripts/`: double-click shortcuts for Windows
 - `config/`: the configuration you edit; `assets/`: overrides for feature assets
