@@ -2,15 +2,17 @@
 // the drag ghost. It only draws the card; counts, buttons and drag handlers belong to the
 // page around it (app.js).
 //
-//   detailed   header (name, size), image, info bar (kind, rarity), details (by kind)
+//   detailed   header (name, size), image, info bar (kind, rarity), details (by kind). The
+//              details have pages, e.g. stats and passive, with tabs to switch between them.
 //   compact    image, name. Default size from card.css; the page may stretch it, e.g. over
 //              several loadout cells.
 //
-// The details row differs by kind: add or change an entry of DETAILS for a kind's own look.
+// The details differ by kind: add or change an entry of PAGES for a kind's own pages.
 // The overlay's card faces (assets/cues/card-detailed.html, card-compact.html) have the same
-// rows and fields; the overlay's compact card adds one line by kind.
+// rows and fields, but no pages (nobody can click there): the passive is below the stats. The
+// overlay's compact card adds one line by kind.
 
-import { html } from "/static/player.js";
+import { html, useState } from "/static/player.js";
 
 export function Card({ card, rarity, variant = "detailed" }) {
   const style = `--rarity: ${rarity?.color || "#888"}`;
@@ -22,7 +24,6 @@ export function Card({ card, rarity, variant = "detailed" }) {
         <div class="card-name">${card.name}</div>
       </div>`;
   }
-  const Details = DETAILS[card.kind] || Description;
   return html`
     <div class=${classes} style=${style}>
       <div class="card-header">
@@ -34,7 +35,7 @@ export function Card({ card, rarity, variant = "detailed" }) {
         <span>${card.kind_name}</span>
         <span class="card-rarity">${rarity?.name || card.rarity}</span>
       </div>
-      <div class="card-details"><${Details} card=${card} /></div>
+      <${Details} card=${card} />
     </div>`;
 }
 
@@ -46,16 +47,42 @@ export function MissingCard({ id }) {
     </div>`;
 }
 
-// --- details by kind ---------------------------------------------------------------
+// --- details -----------------------------------------------------------------------
 
-function Description({ card }) {
-  return html`<p class="card-description">${card.description}</p>`;
+// The current page of the card's details, and the tabs if there is more than one. The tabs are
+// buttons, so pressing one doesn't start a drag (drag.js).
+function Details({ card }) {
+  const [current, setCurrent] = useState(0);
+  const pages = (PAGES[card.kind] || descriptionPages)(card);
+  const page = pages[current] || pages[0];
+  return html`
+    <div class="card-details">${page?.content}</div>
+    ${pages.length > 1 && html`
+      <div class="card-tabs">
+        ${pages.map((p, i) => html`
+          <button type="button" aria-pressed=${p === page} onClick=${() => setCurrent(i)}>${p.label}</button>`)}
+      </div>`}`;
 }
 
-function WeaponDetails({ card }) {
+// The pages by kind: lists of { label, content }, without the ones the card has nothing for.
+
+function descriptionPages(card) {
+  return card.description
+    ? [{ label: "Info", content: html`<p class="card-text">${card.description}</p>` }]
+    : [];
+}
+
+function passivePages({ passive }) {
+  if (!passive) return [];
+  return [{
+    label: "Passive",
+    content: html`<b class="card-passive">${passive.name}</b><p class="card-text">${passive.description}</p>`,
+  }];
+}
+
+function weaponPages(card) {
   const w = card.weapon;
-  if (!w) return html`<${Description} card=${card} />`;
-  return html`
+  const stats = w && html`
     <${StatTable} rows=${[
       ["Type", w.weapon_type],
       ["Action", w.action_type],
@@ -65,14 +92,13 @@ function WeaponDetails({ card }) {
       ["Reload", `${w.reload_time}s`],
       ["Ammo", w.max_loaded_ammo],
       ["Crit", `×${w.crit_multiplier}`],
-    ]} />
-    <${Passive} passive=${card.passive} />`;
+    ]} />`;
+  return [...statsPages(stats), ...passivePages(card), ...descriptionPages(card)];
 }
 
-function CharacterDetails({ card }) {
+function characterPages(card) {
   const c = card.character;
-  if (!c) return html`<${Description} card=${card} />`;
-  return html`
+  const stats = c && html`
     <div class="card-columns">
       <${StatTable} rows=${[
         ["Health", c.stats.max_health],
@@ -81,19 +107,11 @@ function CharacterDetails({ card }) {
         ["Acts", `${c.stats.action_rate}s`],
       ]} />
       <${StatTable} rows=${c.slots.map((s) => [s.name, s.amount])} />
-    </div>
-    <${Passive} passive=${card.passive} />`;
+    </div>`;
+  return [...statsPages(stats), ...passivePages(card), ...descriptionPages(card)];
 }
 
-// A weapon's or character's passive. The text is cut off when long; hovering shows all of it.
-function Passive({ passive }) {
-  if (!passive) return null;
-  return html`
-    <div class="card-passive" title=${`${passive.name}: ${passive.description}`}>
-      <b>${passive.name}</b>
-      <p>${passive.description}</p>
-    </div>`;
-}
+const statsPages = (content) => (content ? [{ label: "Stats", content }] : []);
 
 function StatTable({ rows }) {
   return html`
@@ -104,9 +122,9 @@ function StatTable({ rows }) {
     </table>`;
 }
 
-const DETAILS = {
-  weapon: WeaponDetails,
-  trait: Description,
-  burn_trait: Description,
-  character: CharacterDetails,
+const PAGES = {
+  weapon: weaponPages,
+  trait: descriptionPages,
+  burn_trait: descriptionPages,
+  character: characterPages,
 };
