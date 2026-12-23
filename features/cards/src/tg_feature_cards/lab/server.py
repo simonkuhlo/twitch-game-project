@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from tg_feature_cards.feature import CardsGame
 from tg_feature_cards.lab.fights import Fight
@@ -42,6 +42,17 @@ class Replay(BaseModel):
     """What the overlay would get."""
     duration_ms: int
     captions: list[ShownCaption]
+
+
+class ReplayChoices(BaseModel):
+    """The game's settings that can be tried out in the lab."""
+
+    speed: float = Field(gt=0)
+    intro_ms: int = Field(ge=0)
+    outro_ms: int = Field(ge=0)
+    usual_rate: Literal["card", "lasting"]
+    busy_below_ms: int = Field(ge=0)
+    card_ms: int = Field(ge=100)
 
 
 class Template(BaseModel):
@@ -90,32 +101,24 @@ def create_lab(
 
     @app.get("/api/replay")
     async def replay(  # pyright: ignore[reportUnusedFunction]
-        fight: int, usual_rate: Literal["card", "lasting"], busy_below_ms: int, card_ms: int
+        fight: int, settings: Annotated[ReplayChoices, Query()]
     ) -> Replay:
-        """The replay at normal speed: the page changes the speed itself, to slow everything
-        down. So times that count for the viewer arrive multiplied by the speed."""
         if not 0 <= fight < len(fights):
             raise HTTPException(404)
         shown = fights[fight]
-        settings = ReplaySettings(
-            usual_rate=usual_rate,
-            busy_below_ms=max(busy_below_ms, 0),
-            card_ms=max(card_ms, 100),
-            intro_ms=game.duels.replay.intro_ms,
-            outro_ms=game.duels.replay.outro_ms,
-            texts=game.duels.replay.texts,
-        )
+        replay = game.duels.replay.model_copy(update=settings.model_dump())
         data, duration_ms = replay_data(
             shown.result,
             shown.fighters,
-            replay=settings,
+            replay=replay,
             image_of=game.image_of,
             color_of=lambda card: game.rarities[card.rarity].color,
         )
+        ms = replay.ms_per_second(shown.result.duration)
         captions = [
             ShownCaption(
-                at_ms=settings.intro_ms + round(1000 * caption.start),
-                until_ms=settings.intro_ms + round(1000 * caption.until),
+                at_ms=replay.intro_ms + round(ms * caption.start),
+                until_ms=replay.intro_ms + round(ms * caption.until),
                 text=caption.text,
             )
             for caption in shown.captions

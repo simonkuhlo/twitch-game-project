@@ -1,0 +1,17 @@
+/* End: the result is stamped on, large and at an angle. */
+.duel-result {
+  rotate: -5deg;
+  border: 6px double var(--duel-crit);
+  border-radius: 8px;
+  color: var(--duel-crit);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  animation: duel-stamp 380ms cubic-bezier(.5, 0, .9, .5) calc(var(--end) + 300ms) both;
+}
+
+@keyframes duel-stamp {
+  0% { opacity: 0; transform: scale(2.6); }
+  55% { opacity: 1; transform: scale(0.94); }
+  75% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}

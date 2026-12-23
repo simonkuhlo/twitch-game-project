@@ -161,12 +161,22 @@ async def test_the_page_gets_the_template_and_the_real_replay(client: httpx2.Asy
     assert template.json()["text"] == template_of(Look(layout="full", scale=1.2))
     assert (await client.get("/api/template", params={"scale": 9})).status_code == 422
 
-    params = {"fight": 0, "usual_rate": "card", "busy_below_ms": 0, "card_ms": 900}
+    params: dict[str, str | int] = {
+        "fight": 0,
+        "speed": 2,
+        "intro_ms": 700,
+        "outro_ms": 0,
+        "usual_rate": "card",
+        "busy_below_ms": 0,
+        "card_ms": 900,
+    }
     replay = (await client.get("/api/replay", params=params)).json()
     assert replay["data"]["card_ms"] == 900
-    assert replay["duration_ms"] > replay["data"]["end_ms"]
+    assert replay["duration_ms"] == replay["data"]["end_ms"]
+    assert replay["data"]["intro_ms"] == 700
     first = replay["data"]["attacks"][0]
     caption = replay["captions"][0]
+    assert first["at_ms"] == 700 + 1500 / 2, "the fight at double speed, the intro not"
     assert caption["at_ms"] < first["at_ms"] < caption["until_ms"]
     assert (await client.get(f"/assets/{first['weapon_image']}")).status_code == 200
     assert (await client.get("/api/replay", params=params | {"fight": 7})).status_code == 404
@@ -235,6 +245,11 @@ def test_a_look_is_designed_exported_and_opened_again(lab_url: str, page: Page, 
     page.locator("#file").set_input_files(file)
     expect(duel).to_have_attribute("data-corner", "top-left")
     expect(duel).to_have_attribute("data-activation", "loadout")
+
+    page.get_by_role("button", name="Effects").click()
+    page.get_by_text("Stamp", exact=True).click()
+    result = page.frame_locator("#stage").locator(".duel-result")
+    expect(result).to_have_css("opacity", "1")  # it jumps to the end
 
     page.get_by_role("button", name=re.compile("Pause|Play")).focus()
     page.keyboard.press("ArrowRight")

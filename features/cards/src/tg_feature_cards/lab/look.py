@@ -40,9 +40,22 @@ class Look(StrictModel):
     """How a weapon shows that it is cycling or reloading."""
     shots: Literal["tracer", "trail", "muzzle"] = "tracer"
     melee: Literal["slash", "lunge", "swing"] = "slash"
+    intro: Literal["fade", "entrance", "versus"] = "entrance"
+    """How a fight starts, in the time ``intro_ms`` gives it."""
+    result: Literal["banner", "spotlight", "stamp"] = "spotlight"
+    """How it ends."""
 
 
-STYLED = ("layout", "activation", "action_rate", "weapon_progress", "shots", "melee")
+STYLED = (
+    "layout",
+    "activation",
+    "action_rate",
+    "weapon_progress",
+    "shots",
+    "melee",
+    "intro",
+    "result",
+)
 """The options with a style file per choice, in the order the files are put together: a later
 one may change what an earlier one says."""
 

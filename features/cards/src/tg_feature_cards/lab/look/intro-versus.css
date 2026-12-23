@@ -1,0 +1,33 @@
+/* Start: the fighters face each other in the middle with a "VS", then take their places. */
+.duel-portrait { --enter: duel-face-off var(--intro) ease-in-out backwards; }
+.duel-info { --enter: tg-show calc(0.2 * var(--intro)) ease-out calc(0.8 * var(--intro)) backwards; }
+.duel-versus {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: calc(50% - var(--lift));
+  translate: -50% -50%;
+  color: var(--duel-crit);
+  font-size: calc(0.5 * var(--size) * var(--fit));
+  font-weight: 900;
+  line-height: 1;
+  -webkit-text-stroke: 8px var(--tg-panel);
+  paint-order: stroke fill;
+  opacity: 0;
+  animation: duel-versus calc(0.75 * var(--intro)) ease-out;
+}
+
+@keyframes duel-face-off {
+  0% { opacity: 0; translate: 0; scale: 1; }
+  15%, 65% {
+    opacity: 1;
+    /* Inside the fighter, which --fit makes smaller */
+    translate: calc(var(--toward) * max(0px, var(--apart) / var(--fit) - var(--size)));
+    scale: 1.12;
+  }
+}
+@keyframes duel-versus {
+  0%, 15% { opacity: 0; transform: scale(3); }
+  32%, 80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.8); }
+}

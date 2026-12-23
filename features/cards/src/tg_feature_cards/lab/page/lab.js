@@ -22,15 +22,21 @@ const OPTIONS = [
   { tab: "parts", setting: "usual_rate", key: "usual", label: "Green and red compare with", start: gameReplay.usual_rate, choices: [["card", "Character card"], ["lasting", "Rate without temporary effects"]] },
   { tab: "effects", look: true, key: "shots", label: "Shots", choices: [["tracer", "Tracer"], ["trail", "Smoke trail"], ["muzzle", "Flash and impact"]] },
   { tab: "effects", look: true, key: "melee", label: "Melee", choices: [["slash", "Slash"], ["lunge", "Lunge and slash"], ["swing", "Swung weapon"]] },
+  { tab: "effects", look: true, key: "intro", label: "Start of the fight", choices: [["fade", "Fade in"], ["entrance", "Entrance"], ["versus", "Face-off"]] },
+  { tab: "effects", look: true, key: "result", label: "End of the fight", choices: [["banner", "Banner"], ["spotlight", "Winner steps forward"], ["stamp", "Stamp"]] },
 ];
 
-// `cards` and `limit` are seconds the viewer sees, so after the speed is applied.
+// `cards` and `limit` are seconds the viewer sees, also in slow motion.
 const times = (value) => `${value.toFixed(2)}x`;
+const seconds = (value) => `${value.toFixed(1)} s`;
 const SLIDERS = {
-  speed: { min: 0.1, max: 2, step: 0.05, start: Math.min(Math.max(gameReplay.speed, 0.1), 2), text: times },
+  speed: { min: 0.1, max: 2, step: 0.05, start: 1, text: times },
   scale: { tab: "show", look: true, label: "Scale", min: 0.5, max: 1.5, step: 0.05, text: times },
   gap: { tab: "show", look: true, label: "Gap between the sides", min: 0.5, max: 2, step: 0.05, text: times },
-  cards: { tab: "parts", setting: "card_ms", label: "How long a card flashes", min: 0.1, max: 3, step: 0.1, start: gameReplay.card_ms / 1000, text: (value) => `${value.toFixed(1)} s` },
+  pace: { tab: "show", setting: "speed", label: "Fight speed", min: 0.1, max: 3, step: 0.05, start: gameReplay.speed, text: times },
+  opening: { tab: "effects", setting: "intro_ms", label: "Time for the start", min: 0, max: 5, step: 0.1, start: gameReplay.intro_ms / 1000, text: seconds },
+  ending: { tab: "effects", setting: "outro_ms", label: "Time for the end", min: 0, max: 10, step: 0.1, start: gameReplay.outro_ms / 1000, text: seconds },
+  cards: { tab: "parts", setting: "card_ms", label: "How long a card flashes", min: 0.1, max: 3, step: 0.1, start: gameReplay.card_ms / 1000, text: seconds },
   limit: { tab: "parts", setting: "busy_below_ms", label: "Stay filled when refilling faster than", min: 0, max: 1.5, step: 0.05, start: gameReplay.busy_below_ms / 1000, text: (value) => (value ? `${value.toFixed(2)} s` : "Never") },
 };
 
@@ -67,6 +73,7 @@ let clock = null; // an animation without effect that lasts as long as the repla
 let captions = [];
 let playing = true;
 let shown = ""; // the HTML on the stage
+let fightEnd = 0; // when the result comes
 let latest = 0; // the newest refresh; older ones that finish later are ignored
 
 function setTime(ms) {
@@ -109,6 +116,9 @@ async function refresh(position = clock?.currentTime ?? 0) {
       get("/api/template", currentLook()),
       get("/api/replay", {
         fight: chosen.fight,
+        speed: chosen.pace,
+        intro_ms: Math.round(chosen.opening * 1000),
+        outro_ms: Math.round(chosen.ending * 1000),
         usual_rate: chosen.usual,
         busy_below_ms: Math.round(chosen.limit * 1000 * speed),
         card_ms: Math.max(Math.round(chosen.cards * 1000 * speed), 100),
@@ -121,6 +131,7 @@ async function refresh(position = clock?.currentTime ?? 0) {
       stage.innerHTML = `<div class="cue">${html}</div>`;
       captions = replay.captions;
       seek.max = replay.duration_ms;
+      fightEnd = replay.data.end_ms;
       clock = stage.animate([], { duration: replay.duration_ms, fill: "both" });
     }
     // The gradient on busy progress moves at the same visible pace at every speed.
@@ -129,7 +140,7 @@ async function refresh(position = clock?.currentTime ?? 0) {
     const round = parseFloat(page.defaultView.getComputedStyle(duel).getPropertyValue("--duel-shimmer"));
     duel.style.setProperty("--duel-shimmer", `${round * speed}ms`);
     animations = [clock, ...page.getAnimations().filter((a) => a !== clock)];
-    setTime(position);
+    setTime(typeof position === "function" ? position() : position);
   } catch (error) {
     say(error.message, true);
   }
@@ -159,11 +170,14 @@ function showTab() {
 form.append(tabBar, ...Object.values(panels));
 showTab();
 
-// The game's settings come last, below a note that they aren't in the exported file.
-const settings = document.createElement("div");
-settings.className = "settings";
-settings.innerHTML = "<p>Settings of the game, not part of the look. Save them on the Simulators page.</p>";
-const place = ({ tab, setting }) => (setting ? settings : panels[tab]);
+// The game's settings come last in a tab, below a note that they aren't in the exported file.
+const settings = {};
+for (const tab of Object.keys(panels)) {
+  settings[tab] = document.createElement("div");
+  settings[tab].className = "settings";
+  settings[tab].innerHTML = "<p>Settings of the game, not part of the look. Save them on the Simulators page.</p>";
+}
+const place = ({ tab, setting }) => (setting ? settings : panels)[tab];
 
 for (const option of OPTIONS) {
   const group = document.createElement("fieldset");
@@ -186,7 +200,7 @@ for (const [key, slider] of Object.entries(SLIDERS)) {
   row.innerHTML = `<span>${slider.label}</span><input id="${key}" type="range"><output id="${key}-value"></output>`;
   place(slider).append(row);
 }
-panels.parts.append(settings);
+for (const [tab, box] of Object.entries(settings)) panels[tab].append(box);
 
 function showChoices() {
   for (const { key } of OPTIONS) form.querySelector(`input[name="${key}"][value="${chosen[key]}"]`).checked = true;
@@ -200,8 +214,10 @@ form.addEventListener("change", ({ target }) => {
   if (!(target.name in chosen)) return; // sliders have their own listeners
   chosen[target.name] = target.value;
   remember();
-  if (target.name === "fight") playing = true;
-  refresh(target.name === "fight" ? 0 : undefined);
+  // Show what was chosen: a new fight and how one starts from the beginning, the end at the end.
+  const from = { fight: 0, intro: 0, result: () => fightEnd - 300 }[target.name];
+  if (from !== undefined) playing = true;
+  refresh(from);
 });
 for (const [key, { min, max, step, look, start }] of Object.entries(SLIDERS)) {
   const slider = byId(key);

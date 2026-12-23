@@ -48,6 +48,14 @@
 
 .duel-backdrop { position: absolute; inset: 0; }
 
+/* The styles for the start and the end of a fight are independent, but may both move the same
+   element: each sets its own variable. */
+:is(.duel-backdrop, .duel-fighter, .duel-portrait, .duel-info) {
+  --enter: none;
+  --leave: none;
+  animation: var(--enter), var(--leave);
+}
+
 /* --- Fighter --------------------------------------------------------------------- */
 
 .duel-fighter {
@@ -81,7 +89,7 @@
 
 .duel-fighter[data-side="1"] .duel-portrait > img { transform: scaleX(-1); }
 .duel-portrait[data-died="true"] > img { animation: duel-knocked-out 350ms ease-in var(--died) forwards; }
-.duel-fighter[data-won="true"] .duel-portrait { animation: duel-glow 900ms ease-out var(--end) forwards; }
+.duel-fighter[data-won="true"] .duel-portrait { --leave: duel-glow 900ms ease-out var(--end) forwards; }
 
 .duel-info { position: absolute; box-sizing: border-box; }
 
@@ -102,6 +110,7 @@
   overflow: hidden;
   border: 2px solid var(--tg-border);
   border-radius: var(--tg-radius);
+  background: var(--tg-track);
 }
 .duel-health > i {
   --pct: 100%;
@@ -344,7 +353,9 @@
 }
 [data-outcome="miss"] > .duel-slash { transform: scale(var(--grow)) rotate(22deg) translateX(-178px); } /* too short */
 
-/* --- The end ---------------------------------------------------------------------- */
+/* --- The start and the end ---------------------------------------------------------- */
+
+.duel-versus { display: none; }
 
 .duel-result {
   position: absolute;

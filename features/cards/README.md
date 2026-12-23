@@ -553,14 +553,16 @@ A page to design what the duel replay looks like. It replays fights with pause, 
 uv run tgame-combat-lab [--port N] [--no-browser] [--fights FILE] [--config DIR] [--data DIR] [--assets DIR]
 ```
 
-It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the enabled collections and the configured rules. What you see is what the overlay shows: the lab uses the same replay data, template and template engine. Stop it with Ctrl+C.
+It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the enabled collections and the configured rules. What you see is what the overlay shows: the lab uses the same replay data, template and template engine. **Playback** is slow motion for everything; at 1x it plays like on the overlay. Stop it with Ctrl+C.
 
 | Part | What it is for |
 |------|----------------|
 | **Fight** | *Every attack* shows a miss, a block, a hit and a critical hit in turn, as shots and as melee. The others are real fights from [`lab/fights.toml`](src/tg_feature_cards/lab/fights.toml) with fixed seeds; a fight whose cards you don't have is left out |
 | **Presentation** | Layout (compact box, full screen, or a small box in a corner), scale, gap between the sides. The background is only for the lab |
-| **Components** | How used cards are shown (they flash, the whole loadout is visible, or weapons are visible and traits flash), the action rate (around the portrait, a badge, off), cycling and reloading (ring, bar, off). Below them, *settings of the game* to try out: they aren't part of the look, save them on the [Simulators](#simulators) page |
-| **Effects** | The look of shots (tracer, smoke trail, flash and impact) and melee attacks (slash, lunge and slash, swung weapon) |
+| **Components** | How used cards are shown (they flash, the whole loadout is visible, or weapons are visible and traits flash), the action rate (around the portrait, a badge, off), cycling and reloading (ring, bar, off). |
+| **Effects** | The look of shots (tracer, smoke trail, flash and impact) and melee attacks (slash, lunge and slash, swung weapon), how a fight starts (fade in, entrance, face-off) and how it ends (banner, the winner steps forward, stamp). Choosing a start or an end plays it |
+
+The framed *settings of the game* in each tab (fight speed, times for the start and the end, …) are there to try out. They start with your saved settings and aren't part of the look: save them on the [Simulators](#simulators) page.
 
 **Exporting a look:**
 
@@ -851,7 +853,7 @@ The cue is markup in [`assets/cues/pack_opened.html`](src/tg_feature_cards/asset
 
 ### `cards.duel`
 
-Replays a duel: both fighters with name, image, health bar, their next action and their weapons and traits, in the look made with the [combat lab](#combat-lab). In the standard look, a shot is a short bright streak to the target and a melee attack a slash on it; a miss is grey and goes past. Hits are greyish yellow, critical hits bigger and red, and damage numbers are the only text over a fighter. A blocked hit shows a shield, a fighter saved by a trait lights up green, a dead one turns grey. At the end come the result ("Bob wins!") and a glow on the winner. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
+Replays a duel: both fighters with name, image, health bar, their next action and their weapons and traits, in the look made with the [combat lab](#combat-lab). In the standard look, a shot is a short bright streak to the target and a melee attack a slash on it; a miss is grey and goes past. Hits are greyish yellow, critical hits bigger and red, and damage numbers are the only text over a fighter. A blocked hit shows a shield, a fighter saved by a trait lights up green, a dead one turns grey. At the start the box unfolds, the fighters step in and their health fills up. At the end the winner grows and glows, everyone else fades, and the result ("Bob wins!") appears. All of it is pure CSS: the fight is known in advance, so every change has its own time, used as an `animation-delay`.
 
 Sizes are made for a 1920x1080 browser source and scale to others.
 

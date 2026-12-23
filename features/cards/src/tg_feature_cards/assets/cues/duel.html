@@ -1,4 +1,4 @@
-<!-- combat-lab {"data_version": 1, "look": {"layout": "compact", "corner": "bottom-right", "scale": 1.0, "gap": 1.0, "activation": "mixed", "action_rate": "around", "weapon_progress": "ring", "shots": "tracer", "melee": "slash"}} -->
+<!-- combat-lab {"data_version": 1, "look": {"layout": "compact", "corner": "bottom-right", "scale": 1.0, "gap": 1.0, "activation": "mixed", "action_rate": "around", "weapon_progress": "ring", "shots": "tracer", "melee": "slash", "intro": "entrance", "result": "spotlight"}} -->
 <!--
   Cue "cards.duel": replays a fought duel. Made by the combat lab, which can open this file
   again (features/cards/README.md, "Combat lab"). Don't edit the game's own copy: change the
@@ -59,6 +59,14 @@
 
 .duel-backdrop { position: absolute; inset: 0; }
 
+/* The styles for the start and the end of a fight are independent, but may both move the same
+   element: each sets its own variable. */
+:is(.duel-backdrop, .duel-fighter, .duel-portrait, .duel-info) {
+  --enter: none;
+  --leave: none;
+  animation: var(--enter), var(--leave);
+}
+
 /* --- Fighter --------------------------------------------------------------------- */
 
 .duel-fighter {
@@ -92,7 +100,7 @@
 
 .duel-fighter[data-side="1"] .duel-portrait > img { transform: scaleX(-1); }
 .duel-portrait[data-died="true"] > img { animation: duel-knocked-out 350ms ease-in var(--died) forwards; }
-.duel-fighter[data-won="true"] .duel-portrait { animation: duel-glow 900ms ease-out var(--end) forwards; }
+.duel-fighter[data-won="true"] .duel-portrait { --leave: duel-glow 900ms ease-out var(--end) forwards; }
 
 .duel-info { position: absolute; box-sizing: border-box; }
 
@@ -113,6 +121,7 @@
   overflow: hidden;
   border: 2px solid var(--tg-border);
   border-radius: var(--tg-radius);
+  background: var(--tg-track);
 }
 .duel-health > i {
   --pct: 100%;
@@ -355,7 +364,9 @@
 }
 [data-outcome="miss"] > .duel-slash { transform: scale(var(--grow)) rotate(22deg) translateX(-178px); } /* too short */
 
-/* --- The end ---------------------------------------------------------------------- */
+/* --- The start and the end ---------------------------------------------------------- */
+
+.duel-versus { display: none; }
 
 .duel-result {
   position: absolute;
@@ -466,9 +477,29 @@
 }
 
 /* Melee: only the slash on the target, which every style has. */
+
+/* Start: the box unfolds, the fighters come in from their sides, then their health fills up. */
+.duel-backdrop { --enter: duel-unfold calc(0.3 * var(--intro)) ease-out both; }
+.duel-fighter { --enter: duel-step-in calc(0.4 * var(--intro)) cubic-bezier(.2, .9, .3, 1.1) calc(0.12 * var(--intro)) backwards; }
+.duel-info { --enter: tg-show calc(0.2 * var(--intro)) ease-out calc(0.42 * var(--intro)) backwards; }
+.duel-health > i:first-child { animation: duel-fill calc(0.4 * var(--intro)) ease-out calc(0.55 * var(--intro)) both; }
+
+@keyframes duel-unfold { from { opacity: 0; transform: scaleX(0.3); } }
+@keyframes duel-step-in { from { opacity: 0; translate: calc(var(--toward) * -0.6 * var(--size)); } }
+@keyframes duel-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* End: the winner steps forward, everyone else fades into the background. */
+.duel-fighter[data-won="false"] { --leave: duel-step-back 700ms ease-in-out var(--end) forwards; }
+.duel-fighter[data-won="true"] .duel-portrait {
+  transform-origin: 50% 100%; /* grows upwards, not over the name */
+  --leave: duel-glow 700ms ease-out var(--end) forwards, duel-step-up 700ms var(--tg-ease-pop) var(--end) forwards;
+}
+
+@keyframes duel-step-back { to { opacity: 0.35; filter: grayscale(1); } }
+@keyframes duel-step-up { to { scale: 1.15; } }
 </style>
 <div class="duel" data-layout="compact" data-corner="bottom-right" data-activation="mixed"
-  style="--scale: 1; --gap: 1; --rows: {{ rows }}; --end: {{ end_ms }}ms; --total: calc({{ end_ms }}ms + {{ outro_ms }}ms); --card: {{ card_ms }}ms">
+  style="--scale: 1; --gap: 1; --rows: {{ rows }}; --intro: {{ intro_ms }}ms; --end: {{ end_ms }}ms; --total: calc({{ end_ms }}ms + {{ outro_ms }}ms); --card: {{ card_ms }}ms">
   <div class="duel-scene">
     <div class="duel-backdrop tg-panel"></div>
     {{#each fighters}}
@@ -522,6 +553,7 @@
       <b class="duel-smoke"></b><b class="duel-line"></b><b class="duel-muzzle"></b><b class="duel-slash"></b><b class="duel-impact"></b>
     </div>
     {{/each}}
+    <div class="duel-versus">VS</div>
     <div class="duel-result">{{ result }}</div>
   </div>
 </div>

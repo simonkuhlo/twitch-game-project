@@ -1,5 +1,5 @@
 <div class="duel" data-layout="[[layout]]" data-corner="[[corner]]" data-activation="[[activation]]"
-  style="--scale: [[scale]]; --gap: [[gap]]; --rows: {{ rows }}; --end: {{ end_ms }}ms; --total: calc({{ end_ms }}ms + {{ outro_ms }}ms); --card: {{ card_ms }}ms">
+  style="--scale: [[scale]]; --gap: [[gap]]; --rows: {{ rows }}; --intro: {{ intro_ms }}ms; --end: {{ end_ms }}ms; --total: calc({{ end_ms }}ms + {{ outro_ms }}ms); --card: {{ card_ms }}ms">
   <div class="duel-scene">
     <div class="duel-backdrop tg-panel"></div>
     {{#each fighters}}
@@ -53,6 +53,7 @@
       <b class="duel-smoke"></b><b class="duel-line"></b><b class="duel-muzzle"></b><b class="duel-slash"></b><b class="duel-impact"></b>
     </div>
     {{/each}}
+    <div class="duel-versus">VS</div>
     <div class="duel-result">{{ result }}</div>
   </div>
 </div>
