@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from tg_contracts import SettingsProblem, TriggerSpec
+from tg_contracts import REWARD_PROMPT_LIMIT, REWARD_TITLE_LIMIT, SettingsProblem, TriggerSpec
 from tg_feature_cards.rewards import (
     OPEN_PACK,
     PackReward,
@@ -47,6 +47,9 @@ class CollectionRewards(BaseModel):
     """Set in a local config file or an environment variable, so not changeable here."""
     restart_needed: bool
     """The saved triggers differ from what the running system uses."""
+    title_limit: int = REWARD_TITLE_LIMIT
+    prompt_limit: int = REWARD_PROMPT_LIMIT
+    """Characters a reward's title and description may have."""
 
 
 class RewardsSave(BaseModel):

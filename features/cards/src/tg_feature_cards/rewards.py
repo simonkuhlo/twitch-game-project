@@ -10,14 +10,18 @@ from typing import Self
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from tg_contracts import ChannelPointTrigger, SettingsProblem, TriggerSpec
+from tg_contracts import (
+    REWARD_PROMPT_LIMIT,
+    REWARD_TITLE_LIMIT,
+    ChannelPointTrigger,
+    SettingsProblem,
+    TriggerSpec,
+)
 from tg_feature_cards.domain import Collection, StrictModel, collection_of
 from tg_runtime import ConfigError
 
 OPEN_PACK = "open_pack"
 """The action that opens a pack."""
-
-_TITLE_LIMIT = 45  # of a reward on Twitch, see ChannelPointTrigger
 
 
 class NewReward(StrictModel):
@@ -27,7 +31,7 @@ class NewReward(StrictModel):
     """``{pack}`` is the pack's name. Cut to the 45 characters Twitch allows."""
     cost: int = Field(default=300, ge=1)
     """Channel points."""
-    prompt: str = Field(default="", max_length=200)
+    prompt: str = Field(default="", max_length=REWARD_PROMPT_LIMIT)
     """Description shown with the reward; ``{pack}`` works here too."""
 
     @model_validator(mode="after")
@@ -53,9 +57,9 @@ class PackReward(BaseModel):
 
 def suggested(new: NewReward, pack_name: str) -> PackReward:
     return PackReward(
-        title=new.title.format(pack=pack_name)[:_TITLE_LIMIT].strip(),
+        title=new.title.format(pack=pack_name)[:REWARD_TITLE_LIMIT].strip(),
         cost=new.cost,
-        prompt=new.prompt.format(pack=pack_name)[:200],
+        prompt=new.prompt.format(pack=pack_name)[:REWARD_PROMPT_LIMIT],
     )
 
 

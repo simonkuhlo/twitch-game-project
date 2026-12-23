@@ -1,8 +1,9 @@
 """Keeps the documentation in step with the code.
 
 Fails when a settings field, an installed feature, or a feature's action, cue or setting
-is not mentioned in the docs. Mentions count only inside `code spans`, so a field is
-documented when its name appears like `this` in a table or text.
+is not mentioned in the docs, or when a link or table in them is broken. Mentions count
+only inside `code spans`, so a field is documented when its name appears like `this` in a
+table or text.
 """
 
 import re

@@ -28,9 +28,18 @@ from tg_contracts.generic import (
     Viewer,
 )
 from tg_contracts.messages import Command, Event, Message
-from tg_contracts.triggers import ChannelPointTrigger, ChatCommandTrigger, TriggerKind, TriggerSpec
+from tg_contracts.triggers import (
+    REWARD_PROMPT_LIMIT,
+    REWARD_TITLE_LIMIT,
+    ChannelPointTrigger,
+    ChatCommandTrigger,
+    TriggerKind,
+    TriggerSpec,
+)
 
 __all__ = [
+    "REWARD_PROMPT_LIMIT",
+    "REWARD_TITLE_LIMIT",
     "ActionTriggerBinding",
     "ActionTriggered",
     "BroadcasterIdentified",
