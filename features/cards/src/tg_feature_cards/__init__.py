@@ -1,9 +1,10 @@
 """Cards: viewers open packs, collect cards and equip them on their character.
 
 Everything the card game needs lives in this package, except the cards: those are collections
-in the data folder (``library.py``). Here are the rules (``domain/``, no IO), the
-database (``store.py``), the action handlers and settings (``feature.py``), chat texts
-(``chat.py``), ``defaults.toml`` and the overlay templates and images in ``assets/``.
+in the data folder (``collections/``). Here are the rules (``domain/``, no IO), the database
+(``store.py``), the settings (``settings.py``), the action handlers (``feature.py``), duels
+(``duels/``), the admin area (``admin/``), chat texts (``chat.py``), ``defaults.toml`` and the
+overlay templates and images in ``assets/``.
 """
 
 from pathlib import Path

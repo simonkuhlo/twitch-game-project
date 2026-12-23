@@ -570,7 +570,7 @@ The framed *settings of the game* in each tab (fight speed, times for the start 
 - **Download** saves the same file somewhere else, e.g. to keep several looks. **Open a file** continues with an exported one: the choices are stored in its first line. The lab starts with the look the game uses.
 - **Standard look** goes back to what the game ships.
 
-The first line also has the version of the replay's data (`DATA_VERSION` in [`replay.py`](src/tg_feature_cards/replay.py)). If the game changes that data later, the Simulators page says that the look needs a new export: open it in the lab and press *Use in game* again. Changes made to an exported file by hand are lost then.
+The first line also has the version of the replay's data (`DATA_VERSION` in [`duels/replay.py`](src/tg_feature_cards/duels/replay.py)). If the game changes that data later, the Simulators page says that the look needs a new export: open it in the lab and press *Use in game* again. Changes made to an exported file by hand are lost then.
 
 **Changing the lab:** a look is put together from the files in [`lab/look/`](src/tg_feature_cards/lab/look/): the markup `duel.html`, `base.css` for all looks, and one file per choice (`<option>-<choice>.css`). For a new choice, add the file, the value in [`look.py`](src/tg_feature_cards/lab/look.py) and the button in [`page/lab.js`](src/tg_feature_cards/lab/page/lab.js). The game's own `assets/cues/duel.html` is the standard look; `uv run tgame-combat-lab --standard` writes it again after a change (a test checks it).
 
@@ -663,7 +663,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin_api.py`, `collections_api.py`, `rewards_api.py` and `sharing_api.py` (routes), `rewards.py` (triggers seen per pack), `sharing.py` (the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
+Code: `admin/` (routes of the panel, Balancing and Simulators), `collections/` (`api.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -805,7 +805,7 @@ What it looks like isn't a setting: see [Combat lab](#combat-lab).
 | `leaderboard_entry` | `{rank}`, `{player}`, `{wins}`, `{losses}`, `{draws}` | One entry of it |
 | `leaderboard_empty` | | No duels yet |
 
-The defaults are in [`duels.py`](src/tg_feature_cards/duels.py) (class `DuelTexts`).
+The defaults are in [`duels/stream.py`](src/tg_feature_cards/duels/stream.py) (class `DuelTexts`).
 
 `[settings.reveal]`:
 
@@ -909,15 +909,21 @@ src/tg_feature_cards/
   domain/         the rules, no IO, no bus, no asyncio: cards, collections and merging them, catalog checks, characters and
                   loadouts, packs and the pack roll, traits, duel matchmaking, balancing
     combat/       the combat engine: stats and modifiers, the simulation, the timeline
-  feature.py      settings model and action handlers (the Twitch-facing side)
-  duels.py        duels on stream: challenges, the fight, the replay queue, stats
-  library.py      collections on disk, and the catalog the enabled ones make
-  replay.py       a fight's timeline → the data of the `cards.duel` cue
+  settings.py     every setting of the feature, and the game the running system works with
+  feature.py      connects everything: actions, cues, player page, admin area
+  reveal.py       an opened pack → the data of the `cards.pack_opened` cue
   chat.py         chat replies from configured texts
   store.py        the database (see Data)
-  sharing.py      a collection as one file: packing, unpacking, its checks
-  player_api.py   player page API; admin_api.py, collections_api.py, sharing_api.py: admin area APIs
-                  (collection_admin.py: what the last two share; saving.py: changing the settings)
+  player_api.py   player page API
+  saving.py       changing the feature's own settings through the manager
+  collections/    library.py: collections on disk, and the game's catalog of the enabled ones;
+                  sharing.py: a collection as one file; rewards.py: triggers seen per pack;
+                  api.py, sharing_api.py, rewards_api.py: the Card catalog page's API
+                  (admin.py: what they share)
+  duels/          stream.py: challenges, the fight, the replay queue, stats; replay.py: a fight's
+                  timeline → the data of the `cards.duel` cue; history.py: fought duels for the pages
+  admin/          the rest of the admin area's API, one module per tool: players.py, balancing.py,
+                  simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command
   lab/            the `tgame-combat-lab` dev command: its page, and the duel look in parts
   pages/          player page and admin modules; assets/: cue templates and card images
