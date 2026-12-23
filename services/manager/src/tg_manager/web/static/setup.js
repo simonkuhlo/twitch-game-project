@@ -7,6 +7,7 @@ import {
 } from "/static/common/kit.js";
 import { useStore } from "./store.js";
 import { useShell } from "./shell.js";
+import { Copy, Status, Wizard, useProblem } from "./setup-kit.js";
 
 /** @typedef {import("./types.js").StateSnapshot} StateSnapshot */
 /** @typedef {import("./types.js").SetupDetails} SetupDetails */
@@ -45,7 +46,6 @@ export function Setup() {
   const [details, setDetails] = useState(/** @type {SetupDetails | null} */ (null));
   const [scenes, setScenes] = useState(/** @type {ObsScenesInfo | null} */ (null));
   const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState(() => location.hash.slice(1));
 
   const reload = useCallback(async () => {
     try {
@@ -76,41 +76,7 @@ export function Setup() {
 
   /** @type {StepProps} */
   const props = { state, details, scenes, reload };
-  const go = (key) => {
-    history.replaceState(null, "", `#${key}`);
-    setOpen(key);
-  };
-  const index = Math.max(0, STEPS.findIndex((s) => s.key === open));
-  const step = STEPS[index];
-  const done = step.done(props);
-  return html`
-    <main class="single">
-      <section class="panel setup">
-        <ol class="setup-steps" aria-label="Setup steps">
-          ${STEPS.map((s, i) => {
-            const isDone = s.done(props);
-            return html`
-              <li key=${s.key} class=${isDone ? "done" : ""}>
-                <button aria-current=${s === step ? "step" : null} onClick=${() => go(s.key)}>
-                  <span class="mark" title=${isDone ? "Done" : "Not done"}>${isDone ? "✓" : i + 1}</span>${s.title}
-                </button>
-              </li>`;
-          })}
-        </ol>
-        <div class="setup-step" key=${step.key}>
-          <h3>${step.title}</h3>
-          <${step.component} ...${props} />
-          <div class="setup-nav">
-            ${index > 0 && html`<button onClick=${() => go(STEPS[index - 1].key)}>Back</button>`}
-            ${index < STEPS.length - 1 && html`
-              <button class=${done ? "primary" : ""} onClick=${() => go(STEPS[index + 1].key)}>
-                ${done ? "Next" : "Skip this step"}</button>`}
-            <span class="grow"></span>
-            ${!state.setup_finished && index < STEPS.length - 1 && html`<${LeaveButton} />`}
-          </div>
-        </div>
-      </section>
-    </main>`;
+  return html`<${Wizard} steps=${STEPS} props=${props} leave=${!state.setup_finished && html`<${LeaveButton} />`} />`;
 }
 
 function LeaveButton({ label = "Don't show again", class: cls = "" }) {
@@ -120,39 +86,6 @@ function LeaveButton({ label = "Don't show again", class: cls = "" }) {
     showState(await api("POST", "/api/setup/finish"));
     navigate("/");
   }}>${label}<//>`;
-}
-
-// --- building blocks ------------------------------------------------------------------------
-
-function Status({ tone = "", children }) {
-  return html`<div class=${`status ${tone}`.trim()} role=${tone === "bad" ? "alert" : "status"}>${children}</div>`;
-}
-
-/** Runs an action and keeps its error for the step: [problem, run(action) → action, clear]. */
-function useProblem() {
-  const [problem, setProblem] = useState("");
-  const guarded = (action) => async () => {
-    setProblem("");
-    try {
-      await action();
-    } catch (error) {
-      const places = (error.errors ?? []).map((e) => `${e.path.join(".")}: ${e.message}`);
-      setProblem([error.message, ...places].join(". "));
-    }
-  };
-  return [problem, guarded];
-}
-
-function Copy({ text }) {
-  const [copied, setCopied] = useState(false);
-  return html`
-    <div class="copy">
-      <code>${text}</code>
-      <button class="small" onClick=${async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-      }}>${copied ? "Copied" : "Copy"}</button>
-    </div>`;
 }
 
 // --- OBS ------------------------------------------------------------------------------------
@@ -411,5 +344,8 @@ function FinishStep(/** @type {StepProps} */ props) {
     </ul>
     <p class="muted">You can come back at any time: <b>Setup</b> at the top.
       ${player && html` The game's features are set up on the <a href=${player} target="_blank" rel="noopener">player page</a>, under Admin.`}</p>
+    <h4>Optional: let viewers open the player page from anywhere</h4>
+    <p class="muted">So far only this computer can open it. To put it on the internet, with a domain of your own or
+      a free address, follow <a href="/setup/internet">the internet setup</a>. The game works without it.</p>
     <${LeaveButton} class=${played ? "primary" : ""} label=${state.setup_finished ? "To the dashboard" : "Finish setup"} />`;
 }

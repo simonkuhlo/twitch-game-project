@@ -425,6 +425,46 @@ async def test_admin_area_from_the_internet(tmp_path: Path, twitch: FakeTwitch, 
             assert response.status_code == (200 if admin else 403)
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+async def test_reach_tells_which_run_answers_and_whether_admins_could_enter(
+    tmp_path: Path, allowed: bool
+):
+    settings = WebSettings(public_url=PUBLIC, admin_from_internet=allowed)
+    sessions = SessionStore(tmp_path / "web.sqlite3", days=1)
+    app = create_app(settings, sessions, None, [], run_id="this-run")
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as client:
+        for base, headers, admin_open in [
+            ("http://localhost:8092", {}, True),
+            ("http://localhost:8092", {"X-Forwarded-For": "203.0.113.7"}, allowed),
+            (PUBLIC, {}, allowed),
+        ]:
+            response = await client.get(f"{base}/api/reach", headers=headers)
+            assert response.json() == {"run": "this-run", "admin_open": admin_open}
+            assert "no-store" in response.headers["cache-control"]
+    await sessions.close()
+
+
+async def test_logins_are_announced(tmp_path: Path, twitch: FakeTwitch):
+    seen: list[tuple[str, bool]] = []
+
+    async def on_login(viewer: Viewer, from_internet: bool) -> None:
+        seen.append((viewer.login, from_internet))
+
+    sessions = SessionStore(tmp_path / "web.sqlite3", days=1)
+    settings = WebSettings(login="redirect", public_url=PUBLIC)
+    async with httpx2.AsyncClient(transport=twitch.transport) as http:
+        app = create_app(settings, sessions, TwitchLogin(APP, http), [], on_login=on_login)
+        for base in (PUBLIC, "http://localhost:8092"):
+            transport = httpx2.ASGITransport(app=app)
+            async with httpx2.AsyncClient(transport=transport, base_url=base) as client:
+                answer = await start_redirect(client, twitch)
+                await client.get("/login/callback", params=answer | {"code": "stolen"})
+                answer = await start_redirect(client, twitch)
+                await client.get("/login/callback", params=answer)
+    assert seen == [("alice", True), ("alice", False)], "successful logins only"
+    await sessions.close()
+
+
 def test_dev_login_is_refused_on_the_internet():
     with pytest.raises(ValidationError, match="dev_login"):
         WebSettings(dev_login=True, public_url=PUBLIC)

@@ -12,11 +12,21 @@ is the OBS password, which goes into the git-ignored ``obs.local.toml``.
 import asyncio
 import logging
 from collections.abc import Mapping
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue, SecretStr
 
 from tg_game import ScenariosSettings, WebSettings
-from tg_manager.api import ObsSetup, ObsSetupRequest, SetupDetails, TwitchSetup
+from tg_manager import internet
+from tg_manager.api import (
+    InternetCheck,
+    InternetSetup,
+    ObsSetup,
+    ObsSetupRequest,
+    SetupDetails,
+    TwitchSetup,
+)
 from tg_manager.config_editor import ConfigPath
 from tg_manager.manager import Manager, NoSystemError
 from tg_obs_gateway import (
@@ -32,6 +42,8 @@ from tg_twitch_gateway import TwitchSettings, forget_login
 logger = logging.getLogger(__name__)
 
 LOGIN_CALLBACK = "/login/callback"
+START_TIMEOUT_S = 10
+"""How long a check waits for the player page after a restart."""
 
 
 class SetupError(Exception):
@@ -52,8 +64,10 @@ class Setup:
         web = store.load("web", WebSettings)
         scenarios = store.load("scenarios", ScenariosSettings)
         addresses = [f"http://localhost:{web.port}"]
-        if web.public_url is not None:
-            addresses.append(web.public_url)
+        # Twitch redirects to localhost or to HTTPS addresses only.
+        on_internet = web.public_url if web.internet_host is not None else None
+        if on_internet is not None:
+            addresses.append(on_internet)
         return SetupDetails(
             obs=ObsSetup(
                 enabled=obs.enabled,
@@ -67,6 +81,12 @@ class Setup:
                 enabled=twitch.enabled,
                 client_id=twitch.client_id,
                 redirect_urls=[f"{address}{LOGIN_CALLBACK}" for address in addresses],
+            ),
+            internet=InternetSetup(
+                address=on_internet,
+                port=web.port,
+                dev_login=web.dev_login,
+                admin_from_internet=web.admin_from_internet,
             ),
         )
 
@@ -141,6 +161,43 @@ class Setup:
         forget_login(self._manager.store.load("twitch", TwitchSettings))
         await self._manager.start_service("twitch")
 
+    # --- the player page on the internet ---------------------------------------------------
+
+    async def go_online(self, address: str) -> None:
+        """Save the address viewers use, and the login that works best there."""
+        values: dict[ConfigPath, JsonValue] = {
+            ("enabled",): True,
+            ("public_url",): _internet_address(address),
+            ("login",): "redirect",
+        }
+        await self._save("web", values, service="game")
+
+    async def go_offline(self) -> None:
+        """Forget the address. The tunnel itself can only be stopped by the streamer."""
+        values: dict[ConfigPath, JsonValue] = {("public_url",): None, ("login",): "device_code"}
+        await self._save("web", values)
+        if self._manager.store.load("web", WebSettings).public_url is not None:
+            await self._save("web", values)  # the local file hid one in the config file
+
+    async def check_internet(self) -> InternetCheck:
+        settings = self._manager.store.load("web", WebSettings)
+        if settings.public_url is None or settings.internet_host is None:
+            raise SetupError("Enter the address of the player page first")
+        system = self._manager.system
+        if system is None:
+            raise NoSystemError("The system isn't running")
+        web = system.game.web
+        if web is None:
+            raise SetupError("The player page is switched off")
+        try:
+            async with asyncio.timeout(START_TIMEOUT_S):
+                while web.bound_port is None:  # noqa: ASYNC110 - it starts within a moment
+                    await asyncio.sleep(0.05)
+        except TimeoutError:
+            raise SetupError("The player page isn't running. Start the system first") from None
+        async with internet.new_client() as http:
+            return await internet.check_address(http, settings.public_url, web.run_id)
+
     # --- the end -------------------------------------------------------------------------
 
     async def play_test_cue(self) -> None:
@@ -166,3 +223,27 @@ class Setup:
         services = {s.name: s.state for s in manager.snapshot().services}
         if changed or (service is not None and services.get(service) != "running"):
             await manager.restart_system()
+
+
+def _internet_address(text: str) -> str:
+    """What the streamer typed as an HTTPS address; the settings check the rest."""
+    text = text.strip()
+    address = text if "://" in text else f"https://{text}"
+    try:
+        parts = urlsplit(address)
+        host = parts.hostname or ""
+    except ValueError:
+        host, parts = "", urlsplit("")
+    if parts.scheme != "https":
+        raise SetupError("The address must start with https://, or viewers can't log in")
+    if "." not in host or host.endswith(".localhost") or _is_ip(host) or " " in host:
+        raise SetupError("Enter the whole address, like game.example.com")
+    return address
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ip_address(host)
+    except ValueError:
+        return False
+    return True

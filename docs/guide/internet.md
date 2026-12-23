@@ -2,9 +2,18 @@
 
 By default only this computer can open the [player page](player-page.md). This guide puts it at an address of your own, e.g. `https://game.example.com`, so viewers can use it from anywhere and log in with one click. Replace `game.example.com` with your address everywhere below.
 
-The game stays on your PC. A **Cloudflare Tunnel** connects it: a small program, `cloudflared`, opens an *outgoing* connection to Cloudflare, and Cloudflare sends visitors of your address through it. You open no ports in your router, viewers don't see your home IP address, and Cloudflare takes care of HTTPS. Cloudflare can read the traffic, because HTTPS ends there.
+**The easy way:** the manager's [internet setup](manager.md#internet-setup) (**http://127.0.0.1:8091/setup/internet**) leads through the following with the values to copy, saves the settings and checks the result. The rest of this page describes the same by hand.
 
-Only the player page goes online. The [manager](manager.md) and the [overlay](overlay.md) are on other ports, which the tunnel doesn't know. The page works while the game and `cloudflared` are running.
+The game stays on your PC. A **tunnel** connects it: a small program opens an *outgoing* connection to a service, which sends visitors of your address through it. You open no ports in your router, viewers don't see your home IP address, and HTTPS is included. There are two ways:
+
+| | Cloudflare Tunnel | Tailscale Funnel |
+|---|---|---|
+| Address | On a domain of your own, `game.example.com` | Free, `my-pc.tail1234.ts.net` |
+| You need | A domain managed by Cloudflare (steps 1 and 2) | A Tailscale account ([below](#without-a-domain-tailscale-funnel) instead of steps 1 and 2) |
+| Limits | | In beta; limited bandwidth, Tailscale doesn't say how much |
+| Who can read the traffic | Cloudflare, because HTTPS ends there | Nobody in between: HTTPS ends on your PC |
+
+Only the player page goes online. The [manager](manager.md) and the [overlay](overlay.md) are on other ports, which the tunnel doesn't know. The page works while the game and the tunnel are running.
 
 ## 1. Move your domain to Cloudflare (once)
 
@@ -23,6 +32,17 @@ The registration stays where it is; only the DNS moves.
    - **Service URL**: `http://localhost:8092`
 
 Cloudflare creates the DNS record for the subdomain by itself. Publish **only** port 8092: 8090 (overlay) and 8091 (manager) have no login.
+
+## Without a domain: Tailscale Funnel
+
+Instead of steps 1 and 2:
+
+1. Install [Tailscale](https://tailscale.com/download/windows) and log in. The free plan is enough.
+2. The address will contain the name of your computer, visible to viewers. To change it, rename the computer in Tailscale's admin console first.
+3. Run `tailscale funnel --bg 8092` in a terminal. The first time, it shows a link where you allow Funnel.
+4. The command shows your address (`https://….ts.net`). It can take up to 10 minutes until it works everywhere.
+
+It keeps running after a restart of the computer. Publish **only** port 8092. More: [Tailscale's documentation](https://tailscale.com/docs/features/tailscale-funnel).
 
 ## 3. Register the addresses with Twitch (once)
 
@@ -48,8 +68,8 @@ Open the address on a phone with Wi-Fi off and log in with Twitch. `https://game
 
 ## Taking it offline
 
-- **For now**: stop the game, or stop the tunnel with `sc.exe stop cloudflared` in a terminal opened as administrator. It starts again with the computer.
-- **For good**: delete the route in the dashboard and remove `public_url`.
+- **For now**: stop the game. Or stop the tunnel: Tailscale with `tailscale funnel --https=443 off`, Cloudflare with `sc.exe stop cloudflared` in a terminal opened as administrator. It starts again with the computer.
+- **For good**: **Take it offline** in the [internet setup](manager.md#internet-setup) (or remove `public_url`), and stop the Tailscale tunnel or delete the route in the Cloudflare dashboard.
 
 `cloudflared` doesn't update itself on Windows; install a new version now and then.
 

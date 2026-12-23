@@ -7,6 +7,8 @@ from fastapi import APIRouter
 
 from tg_manager.api import (
     FallbackRequest,
+    InternetCheck,
+    InternetRequest,
     ObsScenesInfo,
     ObsSetupRequest,
     OverlayRequest,
@@ -102,6 +104,23 @@ def setup_router(manager: Manager) -> APIRouter:
         with _explained():
             await setup.change_account()
             return manager.snapshot()
+
+    @router.put("/internet")
+    async def go_online(request: InternetRequest) -> SetupDetails:  # pyright: ignore[reportUnusedFunction]
+        with _explained():
+            await setup.go_online(request.address)
+            return setup.details()
+
+    @router.delete("/internet")
+    async def go_offline() -> SetupDetails:  # pyright: ignore[reportUnusedFunction]
+        with _explained():
+            await setup.go_offline()
+            return setup.details()
+
+    @router.post("/internet/check")
+    async def check_internet() -> InternetCheck:  # pyright: ignore[reportUnusedFunction]
+        with _explained():
+            return await setup.check_internet()
 
     @router.post("/test-cue")
     async def test_cue() -> StateSnapshot:  # pyright: ignore[reportUnusedFunction]

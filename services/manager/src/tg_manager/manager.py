@@ -31,6 +31,7 @@ from tg_contracts import (
     OperatorPromptCleared,
     OperatorPromptRaised,
     OverlayPagesChanged,
+    PlayerLoggedIn,
     SaveFeatureSettings,
     SaveFeatureTriggers,
     ScenarioChanged,
@@ -160,6 +161,7 @@ class Manager:
         self._scenario: ScenarioInfo | None = None
         self._account: AccountInfo | None = None
         self._overlay_pages = 0
+        self._internet_login: str | None = None
         self._prompts: dict[str, OperatorPromptRaised] = {}
         self._connections: dict[tuple[str, str], ConnectionStateChanged] = {}
         self._history: deque[HistoryEntry] = deque(maxlen=settings.history_size)
@@ -174,6 +176,7 @@ class Manager:
         self._scenario = None
         self._account = None
         self._overlay_pages = 0
+        self._internet_login = None
         self._setup_finished = self._setup_record.is_finished()
         self._prompts.clear()
         self._connections.clear()
@@ -291,6 +294,7 @@ class Manager:
             web_uis=web_uis,
             account=self._account,
             overlay_pages=self._overlay_pages,
+            internet_login=self._internet_login,
             setup_finished=self._setup_finished,
         )
 
@@ -352,6 +356,7 @@ class Manager:
             (ScenarioChanged, self._on_scenario),
             (BroadcasterIdentified, self._on_account),
             (OverlayPagesChanged, self._on_overlay_pages),
+            (PlayerLoggedIn, self._on_player_login),
             (OperatorPromptRaised, self._on_prompt_raised),
             (OperatorPromptCleared, self._on_prompt_cleared),
             (FeatureSettingsRequested, self._on_settings_requested),
@@ -396,6 +401,11 @@ class Manager:
     async def _on_overlay_pages(self, event: OverlayPagesChanged) -> None:
         self._overlay_pages = event.count
         self._publish_state()
+
+    async def _on_player_login(self, event: PlayerLoggedIn) -> None:
+        if event.from_internet:
+            self._internet_login = event.viewer.display_name
+            self._publish_state()
 
     async def _on_prompt_raised(self, event: OperatorPromptRaised) -> None:
         self._prompts[event.key] = event

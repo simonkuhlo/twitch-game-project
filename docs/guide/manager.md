@@ -10,7 +10,7 @@ Then open **http://127.0.0.1:8091/**. (`tgame` alone is short for `tgame run`; `
 
 The manager keeps running while services are stopped, restarted or failing, so the page always works as long as `tgame` runs. If it can't start at all (the port is taken), `tgame` prints why and exits.
 
-It has three pages, linked in the header: the **Dashboard** (`/`: services, scenario, events and log), **[Settings](#settings)** (`/settings`) and **[Setup](#guided-setup)** (`/setup`). The header and the banners are the same on all of them. Switching pages doesn't reload: the event log and the log keep what they showed, and the browser's back button works. An address the manager doesn't know shows a short note with a link to the dashboard.
+Its pages are linked in the header: the **Dashboard** (`/`: services, scenario, events and log), **[Settings](#settings)** (`/settings`) and **[Setup](#guided-setup)** (`/setup`). The header and the banners are the same on all of them. Switching pages doesn't reload: the event log and the log keep what they showed, and the browser's back button works. An address the manager doesn't know shows a short note with a link to the dashboard.
 
 ## Guided setup
 
@@ -30,6 +30,19 @@ The *Setup* page (**http://127.0.0.1:8091/setup**) leads through connecting ever
 - A value that a `.local.toml` file sets is changed there, since that file wins. A value set by an environment variable has to be changed there by you.
 
 That the setup was finished or dismissed is remembered in `data/setup.json`; delete the file to see the setup on the next start again.
+
+## Internet setup
+
+An optional page of its own (**http://127.0.0.1:8091/setup/internet**), linked from the last step of the guided setup and from the settings. It leads through putting the player page at a public address, so viewers can open it from anywhere. What happens there, and the same by hand: [Player page on the internet](internet.md).
+
+| Step | What it does |
+|------|--------------|
+| **Set up the tunnel** | Explains Cloudflare Tunnel (with a domain of your own) or Tailscale Funnel (without one), with the values to copy |
+| **Enter the address** | Saves it as `public_url` with `login = "redirect"` in [`web.toml`](configuration.md#webtoml), and restarts the services |
+| **Tell Twitch** | Shows the exact redirect URLs for your Twitch application |
+| **Check it** | Opens the address and says whether it leads to this game, or what is wrong; whether the admin area is closed there; and whether somebody has logged in there since the services started. **Take it offline** removes the address again |
+
+The page can't see whether other ports are published too. Only ever publish the player page's.
 
 ## The header
 

@@ -11,6 +11,7 @@ dependencies = [
     "tg-overlay",
     "tg-twitch-gateway",
     "fastapi>=0.120",
+    "httpx2>=2.18",
     "pydantic>=2.12",
     "pydantic-core>=2.41",
     "starlette>=0.40",

@@ -97,6 +97,9 @@ class StateSnapshot(_Wire):
     """``None`` while no gateway is signed in."""
     overlay_pages: int
     """Open overlay pages (OBS Browser Sources, browser tabs)."""
+    internet_login: str | None
+    """Who logged in to the player page at its internet address last, since the system was
+    built. ``None``: nobody yet."""
     setup_finished: bool
     """Whether the guided setup was finished or dismissed; until then ``/`` opens it."""
 
@@ -244,6 +247,16 @@ class TwitchSetup(_Wire):
     """What an own application needs as OAuth Redirect URLs."""
 
 
+class InternetSetup(_Wire):
+    address: str | None
+    """The HTTPS ``public_url``. ``None``: the player page isn't on the internet."""
+    port: int
+    """The player page's port: the only one a tunnel may publish."""
+    dev_login: bool
+    """On, it has to be turned off first."""
+    admin_from_internet: bool
+
+
 class SetupDetails(_Wire):
     """The settings the setup page shows (``GET /api/setup``)."""
 
@@ -252,6 +265,7 @@ class SetupDetails(_Wire):
     """Scenario name → its scenes."""
     fallback: str | None
     twitch: TwitchSetup
+    internet: InternetSetup
 
 
 class ObsSetupRequest(BaseModel):
@@ -286,6 +300,34 @@ class OverlayResult(_Wire):
 class TwitchSetupRequest(BaseModel):
     client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{5,64}$")
     """Omitted: keep the current one."""
+
+
+class InternetRequest(BaseModel):
+    address: str = Field(min_length=1, max_length=300)
+    """``game.example.com`` or ``https://game.example.com``."""
+
+
+type Reached = Literal[
+    "reached",
+    "unknown_address",
+    "no_https",
+    "unreachable",
+    "no_tunnel",
+    "game_not_found",
+    "wrong_port",
+    "other_game",
+    "other_site",
+]
+"""Where the public address leads: to this game, or why not (explained in ``internet.js``)."""
+
+
+class InternetCheck(_Wire):
+    address: str
+    outcome: Reached
+    status: int | None = None
+    """The HTTP status, if something answered."""
+    admin_open: bool | None = None
+    """Whether admins can use the admin area there; only known when ``reached``."""
 
 
 # --- errors --------------------------------------------------------------------------

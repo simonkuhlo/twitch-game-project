@@ -200,6 +200,14 @@ class OverlayPagesChanged(Event):
     count: int
 
 
+class PlayerLoggedIn(Event):
+    """Somebody logged in to the player page."""
+
+    viewer: Viewer
+    from_internet: bool
+    """At the page's address on the internet (an HTTPS ``public_url``)."""
+
+
 # --- System --------------------------------------------------------------
 
 type ServiceState = Literal["stopped", "running", "stopping", "failed"]

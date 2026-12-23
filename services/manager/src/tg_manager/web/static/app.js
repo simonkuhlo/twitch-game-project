@@ -120,11 +120,12 @@ function Header({ path }) {
   const { act } = useShell();
   const [label, tone] = state ? systemStatus(state) : ["…", ""];
   const services = state ? state.services : [];
+  const current = pages.find((p) => p.path === path)?.parent ?? path;
   return html`
     <header>
       <h1>tgame manager</h1>
       <nav>
-        ${pages.map((p) => html`<a href=${p.path} class=${p.path === path ? "active" : ""}>${p.title}</a>`)}
+        ${pages.filter((p) => !p.parent).map((p) => html`<a href=${p.path} class=${p.path === current ? "active" : ""}>${p.title}</a>`)}
       </nav>
       <span id="system-status"><${StatusPill} tone=${tone}>${label}<//></span>
       <div class="buttons">
