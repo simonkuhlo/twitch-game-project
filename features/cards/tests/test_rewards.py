@@ -223,6 +223,7 @@ async def test_every_pack_is_listed_with_what_opens_it(client: httpx2.AsyncClien
     assert (rare["reward"], rare["others"]) == (None, [])
     assert (rare["suggested"]["title"], rare["suggested"]["cost"]) == ("Open Rare", 300)
     assert (data["locked"], data["restart_needed"]) == (False, False)
+    assert (data["title_limit"], data["prompt_limit"]) == (45, 200)
 
 
 async def test_saving_changes_only_the_given_packs(
