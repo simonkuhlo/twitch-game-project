@@ -601,7 +601,7 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 | **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection; overlay pack opening with `reveal.card_variant = "detailed"` |
 | **compact** | Image, name; in the overlay also one short line by kind | Player page loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
-On the player page the details have **pages** with tabs at the bottom of the card, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for, and no tabs if that is just one. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
+On the player page the details have **pages** with tabs directly below the info bar, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for; the tabs also show if that is just one, so all cards look alike. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
 
 The details depend on the kind:
 

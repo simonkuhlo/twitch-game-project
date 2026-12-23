@@ -137,9 +137,8 @@ def test_the_details_have_a_page_for_everything_the_card_has(
 
     duelist = entry(page, game, "duelist")
     expect(duelist.locator(".card-tabs button")).to_have_text(["Stats", "Passive"])
-    for single in ("longbow", "quick_hand"):
-        expect(entry(page, game, single).locator(".card-face")).to_be_visible()
-        expect(entry(page, game, single).locator(".card-tabs")).to_have_count(0)
+    for single, label in (("longbow", "Stats"), ("quick_hand", "Info")):
+        expect(entry(page, game, single).locator(".card-tabs button")).to_have_text([label])
 
 
 @pytest.mark.browser
