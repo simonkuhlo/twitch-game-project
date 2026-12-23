@@ -2,7 +2,7 @@
 
 A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except registering it in the root `pyproject.toml` (installation and import rules) and enabling it in `config/app.toml`.
 
-The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `defaults.toml`, `store.py` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO.
+The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `settings.py`, `defaults.toml`, `store.py` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO, and `admin/`, `collections/` and `duels/` how to group a larger feature by topic. Once other modules need the settings, move them out of `feature.py` into `settings.py`: `feature.py` imports everything, so nothing can import it back.
 
 ## 1. Create the package
 
@@ -134,7 +134,7 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
 | `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
 
-Handlers are `async` functions. Return quickly: the game host waits for a handler before routing the next action, so long waits (e.g. until an overlay cue has finished) belong in a task started with `ctx.spawn`. The cards feature's duel replay queue is an example (`features/cards/src/tg_feature_cards/duels.py`). If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
+Handlers are `async` functions. Return quickly: the game host waits for a handler before routing the next action, so long waits (e.g. until an overlay cue has finished) belong in a task started with `ctx.spawn`. The cards feature's duel replay queue is an example (`features/cards/src/tg_feature_cards/duels/stream.py`). If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
 
 **Logging:** use `logging.getLogger(__name__)`. Lines logged while an action handler runs automatically carry `service=game`, `action`, `viewer` and `redemption` as fields, so you don't need to repeat them in the message. To add your own, `logger.info("Rolled %s", item, extra=log_fields(rarity=rarity))` (`from tg_runtime import log_fields`). See [Architecture → Logging](architecture.md#logging).
 
@@ -270,7 +270,7 @@ ctx.admin(
 - **`find_players(query, limit)`** returns up to `limit` of your players whose login or display name contains `query` (any case; empty: anyone). The search merges all features' answers by id, exact logins first. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
 - **`panel`** is a module in your `pages` folder exporting `PlayerPanel({ player })` (`player` is a `Viewer`: `id`, `login`, `display_name`). It is shown under `title` for the selected player. Import helpers from `/static/player.js` like a page does; `ActionButton` disables itself while its request runs and can ask for confirmation. `/static/admin.css` styles tables, `.row`, `button.danger` and `.notice` inside the panel.
 - **`tools`** maps titles to modules in the same folder that export `AdminPage()`: pages of the admin area that aren't about one player (the cards feature's *Balancing* and *Card catalog*). They show as tabs next to *Players*. This is where a feature's admin pages go; the manager UI has no feature pages (decision #80). A tool page runs inside the shared admin page, so it loads its own styles with `loadStyles("/f/<key>/x.css")` from `/static/player.js`. Take titles from settings, like every text.
-- Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/test_admin_api.py`.
+- Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/admin/`.
 
 ### Editing the feature's own settings and triggers
 

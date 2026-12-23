@@ -4,21 +4,18 @@ refer to them, and the players who own their cards."""
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from tg_contracts import TriggerSpec
 from tg_feature_cards import store
+from tg_feature_cards.collections.library import CollectionLibrary, assemble
+from tg_feature_cards.collections.rewards import OPEN_PACK, check_packs_left, trigger_name
 from tg_feature_cards.domain import Collection, collection_of
-from tg_feature_cards.library import CollectionLibrary, assemble
-from tg_feature_cards.rewards import OPEN_PACK, check_packs_left, trigger_name
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
+from tg_feature_cards.settings import CardsSettings
 from tg_runtime import ConfigError, FeatureStorage, NoReplyError
-
-if TYPE_CHECKING:  # feature.py imports this module
-    from tg_feature_cards.feature import CardsSettings
 
 logger = logging.getLogger(__name__)
 

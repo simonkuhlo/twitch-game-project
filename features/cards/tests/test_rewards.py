@@ -28,10 +28,10 @@ from tg_contracts import (
     Viewer,
 )
 from tg_feature_cards import CardsSettings, feature, store
-from tg_feature_cards.collections_api import collections_router
+from tg_feature_cards.collections.api import collections_router
+from tg_feature_cards.collections.library import CollectionLibrary, load_enabled
+from tg_feature_cards.collections.rewards import NewReward, suggested
 from tg_feature_cards.domain import Collection
-from tg_feature_cards.library import CollectionLibrary, load_enabled
-from tg_feature_cards.rewards import NewReward, suggested
 from tg_runtime import (
     ConfigStore,
     EmbeddedServer,

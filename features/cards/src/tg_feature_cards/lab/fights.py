@@ -20,7 +20,7 @@ from tg_feature_cards.domain.combat import (
     Waiting,
     simulate,
 )
-from tg_feature_cards.feature import CardsGame
+from tg_feature_cards.settings import CardsGame
 from tg_feature_cards.simulate import parse_fighter
 
 logger = logging.getLogger(__name__)

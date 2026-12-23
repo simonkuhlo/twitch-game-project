@@ -27,7 +27,7 @@ from tg_feature_cards.chat import fit_chat_message
 from tg_feature_cards.domain import Catalog, Loadout, StrictModel
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, combatant, simulate
 from tg_feature_cards.domain.duels import Challenge, Challenges, Duelist
-from tg_feature_cards.replay import ReplaySettings
+from tg_feature_cards.duels.replay import ReplaySettings
 from tg_runtime import FeatureContext, FeatureStorage, log_fields
 
 logger = logging.getLogger(__name__)

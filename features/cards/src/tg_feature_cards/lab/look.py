@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from tg_feature_cards.domain import StrictModel
-from tg_feature_cards.replay import DATA_VERSION
+from tg_feature_cards.duels.replay import DATA_VERSION
 
 PARTS = Path(__file__).parent / "look"
 STANDARD = Path(__file__).parent.parent / "assets/cues/duel.html"
