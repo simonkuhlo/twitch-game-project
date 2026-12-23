@@ -5,6 +5,7 @@ Routes (one router module each):
 - ``/api/state``, ``POST /api/system/{start,stop,restart}``,
   ``POST /api/services/{name}/{start,stop}``                        (:mod:`.system`)
 - ``GET /api/config``, ``GET|PUT /api/config/{section}``              (:mod:`.config`)
+- ``/api/setup`` and below: the guided setup                         (:mod:`.setup`)
 - ``/ws``: history, state snapshots, bus messages, log lines         (:mod:`.ws`)
 - ``/static/common/*``: the shared frontend kit (``tg_runtime``)
 - ``/static/*``: the manager's scripts and styles
@@ -28,6 +29,7 @@ from tg_manager.manager import Manager
 from tg_manager.web.config import config_router
 from tg_manager.web.errors import install_error_handlers
 from tg_manager.web.pages import STATIC_DIR, pages_router
+from tg_manager.web.setup import setup_router
 from tg_manager.web.system import system_router
 from tg_manager.web.ws import ws_router
 from tg_runtime import EmbeddedServer, harden, local_url, mount_kit
@@ -43,6 +45,7 @@ def create_app(manager: Manager) -> FastAPI:
     install_error_handlers(app)
     app.include_router(system_router(manager))
     app.include_router(config_router(manager))
+    app.include_router(setup_router(manager))
     app.include_router(ws_router(manager))
     mount_kit(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

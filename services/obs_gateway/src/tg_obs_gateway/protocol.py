@@ -14,6 +14,7 @@ is JSON over WebSocket. Every message is ``{"op": <opcode>, "d": {...}}``:
 import base64
 import hashlib
 import json
+from itertools import count
 from typing import Any
 
 from pydantic import BaseModel
@@ -46,6 +47,14 @@ AUTHENTICATION_FAILED = 4009
 
 class ObsAuthError(Exception):
     """OBS rejected us or needs a password we don't have. Retrying won't help."""
+
+
+class ObsPasswordNeededError(ObsAuthError):
+    """OBS needs a password, but none is set."""
+
+
+class ObsRequestError(Exception):
+    """OBS refused a request, e.g. because a scene doesn't exist (any more)."""
 
 
 class ObsMessage(BaseModel):
@@ -84,7 +93,7 @@ async def open_session(
         challenge = hello.d.get("authentication")
         if challenge is not None:
             if not password:
-                raise ObsAuthError(
+                raise ObsPasswordNeededError(
                     "OBS requires a password: set `password` in config/obs.local.toml"
                 )
             identify["authentication"] = auth_response(
@@ -104,3 +113,26 @@ async def open_session(
         await connection.close()
         raise
     return connection
+
+
+class ObsSession:
+    """Requests on an open connection, one after the other, each waiting for its answer."""
+
+    def __init__(self, connection: ClientConnection) -> None:
+        self._connection = connection
+        self._ids = count(1)
+
+    async def request(self, kind: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The answer's data. Raises :class:`ObsRequestError` if OBS refuses."""
+        request_id = f"{kind}-{next(self._ids)}"
+        message = {"requestType": kind, "requestId": request_id, "requestData": data or {}}
+        await send(self._connection, OpCode.REQUEST, message)
+        while True:
+            answer = await receive(self._connection)
+            if answer.op != OpCode.REQUEST_RESPONSE or answer.d.get("requestId") != request_id:
+                continue
+            status = answer.d.get("requestStatus", {})
+            if not status.get("result"):
+                reason = status.get("comment") or f"code {status.get('code')}"
+                raise ObsRequestError(f"OBS refused {kind}: {reason}")
+            return answer.d.get("responseData") or {}

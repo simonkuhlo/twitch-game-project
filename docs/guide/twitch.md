@@ -9,6 +9,8 @@ The Twitch gateway connects the game to your channel:
 
 Channel point rewards need an **Affiliate or Partner** channel. Chat commands work on any channel.
 
+**The easy way:** the *Connect Twitch* step of the manager's [guided setup](manager.md#guided-setup) leads through the following, with the exact redirect URLs to copy.
+
 ## 1. Register a Twitch application (once)
 
 1. Go to the [Twitch developer console](https://dev.twitch.tv/console/apps) and log in. Two-factor authentication must be enabled on the account.
@@ -16,7 +18,7 @@ Channel point rewards need an **Affiliate or Partner** channel. Chat commands wo
    - **Name**: anything unique, e.g. `yourname-stream-game`.
    - **OAuth Redirect URLs**: `http://localhost`. It isn't used, but the field is required. (If viewers should log in to the [player page](player-page.md) with `login = "redirect"`, add the addresses listed [there](player-page.md#redirect) too.)
    - **Category**: *Application Integration*.
-   - **Client Type**: **Public**. This matters: the login flow used here works without a client secret only for public clients.
+   - **Client Type**: **Public**. This matters: the login flow used here works without a client secret only for public clients. The game notices the wrong type right after the login (`The Twitch application has the wrong client type`); register a new application then.
 3. Open the application (**Manage**) and copy the **Client ID**.
 
 ## 2. Configure
@@ -47,7 +49,7 @@ INFO    tg_twitch_gateway.service: Created reward 'Open Starter Pack' for cards.
 INFO    tg_twitch_gateway.service: Listening on Twitch for redemptions and chat commands
 ```
 
-The login is saved in `data/twitch-token.json` and renewed automatically, so you won't be asked again. **Treat this file like a password**: it gives access to your channel's rewards and chat. `data/` is git-ignored. Delete the file to log in again, e.g. with another account.
+The login is saved in `data/twitch-token.json` and renewed automatically, so you won't be asked again. **Treat this file like a password**: it gives access to your channel's rewards and chat. `data/` is git-ignored. To log in with another account, use **Use another account** on the setup page, or delete the file. If you change `client_id`, the game asks for a new login by itself, and creates its rewards again: Twitch lets an application change only the rewards it made. Delete the old ones in the Twitch dashboard.
 
 The app asks for these permissions:
 

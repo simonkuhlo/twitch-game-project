@@ -1,0 +1,15 @@
+<!-- Shown by "Play a test" on the manager's setup page (cue overlay.test). Replace it with
+     assets/overlay/cues/test.html. The fade-out fits the 6 s of test_cue in overlay.toml. -->
+<style>
+  .setup-test {
+    padding: 28px 56px;
+    text-align: center;
+    animation: tg-pop-in 500ms var(--tg-ease-pop) both, tg-fade-out 500ms 5400ms forwards;
+  }
+  .setup-test strong { display: block; font-size: 44px; color: var(--tg-accent); }
+  .setup-test span { font-size: 24px; color: var(--tg-muted); }
+</style>
+<div class="tg-panel setup-test">
+  <strong>It works!</strong>
+  <span>Your overlay is connected to the game.</span>
+</div>

@@ -5,7 +5,9 @@ The system uses OBS in two ways:
 1. **It reads the current scene** to decide which [scenario](configuration.md#scenariostoml) is active. This needs obs-websocket, which is built into OBS 28 and newer.
 2. **OBS shows the overlay** as a Browser Source; see [Getting started](getting-started.md#add-the-overlay-to-obs).
 
-The system never changes anything in OBS. It doesn't switch scenes or touch sources; it only listens.
+While it runs, the system only listens: it doesn't switch scenes or touch sources. The only thing it can change in OBS is adding the overlay to a scene, and only when you click **Add to OBS** on the setup page.
+
+**The easy way:** the manager's [guided setup](manager.md#guided-setup) connects OBS, lets you pick the scenes and adds the overlay. The rest of this page describes the same by hand.
 
 ## Set up obs-websocket
 

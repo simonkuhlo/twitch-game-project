@@ -71,6 +71,14 @@ class PromptInfo(_Wire):
     url: str | None
 
 
+class AccountInfo(_Wire):
+    """The channel a platform gateway is signed in to."""
+
+    name: str
+    channel_points: bool | None
+    """Whether it can have channel point rewards; ``None`` if unknown."""
+
+
 class WebUiInfo(_Wire):
     """A web UI that belongs to the system."""
 
@@ -85,6 +93,12 @@ class StateSnapshot(_Wire):
     scenario: ScenarioInfo | None
     prompts: list[PromptInfo]
     web_uis: list[WebUiInfo]
+    account: AccountInfo | None
+    """``None`` while no gateway is signed in."""
+    overlay_pages: int
+    """Open overlay pages (OBS Browser Sources, browser tabs)."""
+    setup_finished: bool
+    """Whether the guided setup was finished or dismissed; until then ``/`` opens it."""
 
 
 # --- events and log lines ------------------------------------------------------------
@@ -209,6 +223,70 @@ class ImportAllResult(_Wire):
     sections: list[SectionChanges]
     warnings: list[str]
     applied: bool
+
+
+# --- guided setup --------------------------------------------------------------------
+
+
+class ObsSetup(_Wire):
+    enabled: bool
+    host: str
+    port: int
+    has_password: bool
+    """The password itself is never sent."""
+
+
+class TwitchSetup(_Wire):
+    enabled: bool
+    client_id: str | None
+    shared_client_id: str | None
+    """The project's own application, if there is one: then nobody has to register one."""
+    redirect_urls: list[str]
+    """What an own application needs as OAuth Redirect URLs."""
+
+
+class SetupDetails(_Wire):
+    """The settings the setup page shows (``GET /api/setup``)."""
+
+    obs: ObsSetup
+    scenarios: dict[str, list[str]]
+    """Scenario name → its scenes."""
+    fallback: str | None
+    twitch: TwitchSetup
+
+
+class ObsSetupRequest(BaseModel):
+    host: str = Field(min_length=1)
+    port: int = Field(ge=1, le=65535)
+    password: str | None = Field(default=None, repr=False)
+    """Omitted: keep the saved one."""
+
+
+class ObsScenesInfo(_Wire):
+    scenes: list[str]
+    current: str | None
+
+
+class ScenesRequest(BaseModel):
+    scenario: str
+    scenes: list[str]
+
+
+class FallbackRequest(BaseModel):
+    scenario: str | None
+
+
+class OverlayRequest(BaseModel):
+    scene: str
+
+
+class OverlayResult(_Wire):
+    outcome: Literal["added", "reused", "exists"]
+
+
+class TwitchSetupRequest(BaseModel):
+    client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{5,64}$")
+    """Omitted: keep the current one."""
 
 
 # --- errors --------------------------------------------------------------------------

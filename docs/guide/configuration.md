@@ -21,7 +21,7 @@ Configuration is read **when the system starts**. After editing, press **Restart
 
 Every file is optional; a missing file means "use the defaults".
 
-Any file can have a **local companion**: `config/obs.local.toml` next to `config/obs.toml`, `config/features/cards.local.toml` next to `config/features/cards.toml`, and so on. Local files are git-ignored. Use them for passwords and for settings that only apply to your machine.
+Any file can have a **local companion**: `config/obs.local.toml` next to `config/obs.toml`, `config/features/cards.local.toml` next to `config/features/cards.toml`, and so on. Local files are git-ignored. Use them for passwords and for settings that only apply to your machine. The [guided setup](manager.md#guided-setup) saves the OBS password there for you.
 
 ## How values are combined
 
@@ -150,6 +150,7 @@ password = "the password from OBS"
 | `password` | text, or omit | none | obs-websocket password, if authentication is enabled in OBS. It never appears in logs |
 | `reconnect_seconds` | number ≥ 0.1 | `2` | Wait before the first reconnect attempt after OBS became unreachable. The wait doubles after each failed attempt (with a little randomness) |
 | `reconnect_max_seconds` | number ≥ 0.1 | `30` | Longest wait between reconnect attempts |
+| `overlay_source` | text | `"Game overlay"` | Name of the Browser Source that the [setup page](manager.md#guided-setup) adds to OBS. If the name is taken, it gets a number |
 
 ## `twitch.toml`
 
@@ -202,6 +203,7 @@ assets_override_dir = "assets"
 | `port` | number | `8090` | Port of the overlay page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `theme_css` | path or omit | omitted | A stylesheet the overlay page loads after the shared theme, to change the look of every cue at once (usually by setting `--tg-*` colours); see [Overlay → Theme](overlay.md#theme). Relative to the current directory like `assets_override_dir`. Read on every page load, so edits show after reloading the Browser Source |
+| `test_cue` | table | see below | What the test on the [setup page](manager.md#guided-setup) shows: a `template` and `duration_ms`, like a [feature's cue](#cuescue). Default: `{ template = "cues/test.html", duration_ms = 6000 }`. The template is replaced by the file `assets/overlay/cues/test.html` |
 
 ## `web.toml`
 
@@ -246,6 +248,7 @@ Read once when `tgame` starts; changes need a restart of `tgame` itself. If this
 |-----|------|---------|---------|
 | `host` | text | `"127.0.0.1"` | Network address of the [manager UI](manager.md). Keep `127.0.0.1` (only this computer); see [Manager → Security](manager.md#security) before changing it |
 | `port` | number | `8091` | Port of the manager UI: `http://<host>:<port>/` |
+| `open_browser` | `"setup"`, `"always"` or `"never"` | `"setup"` | Open the manager UI in the browser when `tgame run` starts. `"setup"`: only until the [guided setup](manager.md#guided-setup) was finished or dismissed |
 | `autostart` | `true`/`false` | `true` | Start all services when `tgame` starts. With `false`, the manager starts with every service stopped; press **Start** in the UI |
 | `history_size` | number 10–100000 | `500` | How many bus messages and log lines the manager keeps for pages that are opened later |
 | `log` | table | see below | Where log lines go; see [Command line → Logs](cli.md#logs) |

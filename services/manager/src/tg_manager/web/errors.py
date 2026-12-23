@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from tg_manager.api import ApiError, FieldError
+from tg_manager.config_editor import SaveRejectedError
 
 
 class ApiProblem(Exception):
@@ -15,6 +16,12 @@ class ApiProblem(Exception):
         super().__init__(detail)
         self.status = status
         self.body = ApiError(detail=detail, errors=errors or [])
+
+
+def rejected(error: SaveRejectedError) -> ApiProblem:
+    """The answer to a save that was refused."""
+    errors = [FieldError(path=list(path), message=text) for path, text in error.errors]
+    return ApiProblem(422, str(error), errors)
 
 
 def _respond(status: int, body: ApiError) -> JSONResponse:

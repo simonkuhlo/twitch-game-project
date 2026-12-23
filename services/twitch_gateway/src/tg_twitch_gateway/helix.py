@@ -82,6 +82,12 @@ class Redemption(BaseModel):
     reward: RedeemedReward
 
 
+class ChannelUser(BaseModel):
+    display_name: str
+    broadcaster_type: str
+    """``partner``, ``affiliate`` or empty."""
+
+
 class Helix:
     def __init__(self, http: httpx2.AsyncClient, auth: TwitchAuth, api_url: str) -> None:
         self._http = http
@@ -121,6 +127,11 @@ class Helix:
                 raise TwitchApiError(response.status_code, error_message(response))
             return response.json() if response.content else {}
         raise AssertionError("unreachable")
+
+    async def get_me(self) -> ChannelUser:
+        """The account that is signed in."""
+        body = await self.request("GET", "/users")
+        return ChannelUser.model_validate(body["data"][0])
 
     # --- Channel point rewards -------------------------------------------------
 

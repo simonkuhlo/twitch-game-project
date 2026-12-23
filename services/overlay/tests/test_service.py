@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import urllib.request
 from pathlib import Path
 
 import websockets
 from pydantic import BaseModel
 
-from tg_contracts import PlayCue
+from tg_contracts import OverlayPagesChanged, PlayCue
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -48,3 +49,41 @@ async def test_cue_reaches_a_connected_page(tmp_path: Path):
 
     assert message["template_url"] == "/assets/demo/hi.html"
     assert message["data"] == {"viewer": "Alice"}
+
+
+async def test_the_test_cue_needs_no_feature_and_open_pages_are_counted(tmp_path: Path):
+    bus = InMemoryBus()
+    counts: asyncio.Queue[int] = asyncio.Queue()
+
+    async def record(event: OverlayPagesChanged) -> None:
+        counts.put_nowait(event.count)
+
+    bus.subscribe(OverlayPagesChanged, record)
+    service = OverlayService(bus, [], OverlaySettings(port=0, assets_override_dir=tmp_path))
+    supervisor = Supervisor(bus)
+    supervisor.add(service)
+    await supervisor.start_all()
+
+    def template() -> str:
+        url = f"http://127.0.0.1:{service.bound_port}{message['template_url']}"
+        with urllib.request.urlopen(url) as response:
+            return response.read().decode()
+
+    try:
+        async with asyncio.timeout(10):
+            await service.listening.wait()
+            async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
+                assert await counts.get() == 1
+                await service.play_test_cue()
+                message = json.loads(await page.recv())
+            assert await counts.get() == 0
+        assert message["cue"] == "overlay.test"
+        assert message["duration_ms"] == 6000
+        assert "It works!" in await asyncio.to_thread(template)
+
+        override = tmp_path / "overlay" / "cues" / "test.html"
+        override.parent.mkdir(parents=True)
+        override.write_text("mine", encoding="utf-8")
+        assert await asyncio.to_thread(template) == "mine"
+    finally:
+        await supervisor.stop_all()

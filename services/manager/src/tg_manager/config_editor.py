@@ -21,6 +21,9 @@ A save with ``replace=True`` (an imported file in *replace* mode, see
 compared with what the section would be without its file, so only values that differ from
 the defaults are written. Secrets already in the file are kept.
 
+:meth:`ConfigEditor.save_values` is for the guided setup: it sets single values and may write
+the local file, which is where secrets belong.
+
 :meth:`ConfigEditor.save_many` saves several sections with one system check: all or none.
 """
 
@@ -156,26 +159,29 @@ class ConfigEditor:
         """Save several sections, checked together: if one fails, nothing is written.
         Returns the changed paths per item."""
         prepared = [self._prepare(item) for item in items]
-        written = [p for p in prepared if p.text is not None]
-        if written:
+        self._check_and_write({p.path: p.text for p in prepared if p.text is not None}, check)
+        return [p.changed for p in prepared]
+
+    def _check_and_write(self, texts: Mapping[Path, str], check: SystemCheck) -> None:
+        """Check the whole system with the new file contents, then write them."""
+        if texts:
             with tempfile.TemporaryDirectory(prefix="tgame-check-") as temp:
                 copy = Path(temp) / "config"
                 shutil.copytree(self._store.config_dir, copy)
-                for p in written:
-                    target = copy / p.path.relative_to(self._store.config_dir)
+                for path, text in texts.items():
+                    target = copy / path.relative_to(self._store.config_dir)
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(cast(str, p.text), encoding="utf-8", newline="")
+                    target.write_text(text, encoding="utf-8", newline="")
                 try:
                     check(copy)
                 except ConfigError as error:
                     message = str(error).replace(str(copy), str(self._store.config_dir))
                     raise SaveRejectedError(message) from error
-        for p in written:
-            p.path.parent.mkdir(parents=True, exist_ok=True)
-            temp_file = p.path.with_name(f"{p.path.name}.saving")
-            temp_file.write_text(cast(str, p.text), encoding="utf-8", newline="")
-            temp_file.replace(p.path)  # atomic: readers never see a half-written file
-        return [p.changed for p in prepared]
+        for path, text in texts.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp_file = path.with_name(f"{path.name}.saving")
+            temp_file.write_text(text, encoding="utf-8", newline="")
+            temp_file.replace(path)  # atomic: readers never see a half-written file
 
     def _prepare(self, item: SaveItem) -> _Prepared:
         section = item.section
@@ -216,6 +222,56 @@ class ConfigEditor:
             if isinstance(value, list | dict):
                 apply_change(document, change_path, _lookup(compact, change_path, value))
         return _Prepared(path, tomlkit.dumps(document), changed)
+
+    def save_values(
+        self,
+        section: ConfigSection,
+        values: Mapping[ConfigPath, JsonValue],
+        *,
+        check: SystemCheck,
+    ) -> list[ConfigPath]:
+        """Set single values, for the guided setup. Returns the paths that changed.
+
+        Unlike :meth:`save`, it may write ``<section>.local.toml``: secrets always go there
+        (never into the config file), and so do values that file already sets, since it wins.
+        Everything else goes into the config file. ``None`` removes a value.
+        """
+        view = self.view(section)
+        prefix = self._store.env_prefix_of(section.key)
+        variables = env_overrides(prefix, self._environ)
+        config_path = self._store.path_of(section.key)
+        local_path = self._store.local_path_of(section.key)
+        config_file, local_file = self._parse_file(config_path), self._parse_file(local_path)
+        local = leaf_paths(local_file.unwrap())
+        changed: list[ConfigPath] = []
+        touched: set[Path] = set()
+        for path, value in values.items():
+            secret = any(_overlaps(path, s) for s in view.secrets)
+            in_local = secret or any(_overlaps(path, p) for p in local)
+            document = local_file if in_local else config_file
+            old = (
+                _lookup(document.unwrap(), path, None)
+                if secret
+                else _lookup(view.value, path, None)
+            )
+            if old == value:
+                continue
+            if any(_overlaps(path, p) for p in leaf_paths(variables)):
+                raise SaveRejectedError(
+                    "Some changes can't be saved",
+                    [(path, f"set by a {prefix}* variable; change it there")],
+                )
+            apply_change(document, path, value)
+            changed.append(path)
+            touched.add(local_path if in_local else config_path)
+        if not changed:
+            return []
+        raw = deep_merge(section.defaults or {}, config_file.unwrap())
+        raw = deep_merge(deep_merge(raw, local_file.unwrap()), variables)
+        _validate(section, raw)
+        files = {config_path: config_file, local_path: local_file}
+        self._check_and_write({path: tomlkit.dumps(files[path]) for path in touched}, check)
+        return changed
 
     def _parse_file(self, path: Path) -> tomlkit.TOMLDocument:
         if not path.is_file():
@@ -264,11 +320,15 @@ class ConfigEditor:
         merged = deep_merge(
             merged, env_overrides(self._store.env_prefix_of(section.key), self._environ)
         )
-        try:
-            return section.model.model_validate(merged)
-        except ValidationError as invalid:
-            errors = [(tuple(e["loc"]), e["msg"]) for e in invalid.errors()]
-            raise SaveRejectedError("The new values are invalid", errors) from invalid
+        return _validate(section, merged)
+
+
+def _validate(section: ConfigSection, raw: RawConfig) -> BaseModel:
+    try:
+        return section.model.model_validate(raw)
+    except ValidationError as invalid:
+        errors = [(tuple(e["loc"]), e["msg"]) for e in invalid.errors()]
+        raise SaveRejectedError("The new values are invalid", errors) from invalid
 
 
 @dataclass(frozen=True)

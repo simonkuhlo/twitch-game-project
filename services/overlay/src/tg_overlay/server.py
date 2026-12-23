@@ -14,7 +14,7 @@ bound to a loopback address, and the WebSocket only accepts pages of this server
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +23,12 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from tg_contracts import PlayCue
-from tg_overlay.cues import CueMessage, CueResolver
+from tg_contracts import OverlayPagesChanged, PlayCue
+from tg_overlay.cues import OVERLAY_KEY, CueMessage, CueResolver
 from tg_runtime import (
     NO_STORE,
     AssetResolver,
+    CueConfig,
     EmbeddedServer,
     EventBus,
     LoadedFeature,
@@ -40,6 +41,8 @@ from tg_runtime import (
 logger = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).parent / "web"
+OWN_ASSETS_DIR = Path(__file__).parent / "assets"
+TEST_CUE = "test"
 
 
 class OverlaySettings(BaseModel):
@@ -54,23 +57,35 @@ class OverlaySettings(BaseModel):
     """Files here replace feature assets with the same path."""
     theme_css: Path | None = None
     """A stylesheet loaded after the shared theme, e.g. to change its --tg-* colours."""
+    test_cue: CueConfig = CueConfig(template="cues/test.html", duration_ms=6000)
+    """What the setup page's test shows. The template is replaced like a feature's:
+    ``assets/overlay/cues/test.html``."""
 
 
 class Broadcaster:
     """Keeps track of connected overlay pages and sends them messages."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_change: Callable[[int], Awaitable[None]] | None = None) -> None:
+        """``on_change`` is told the number of pages whenever it changes."""
         self._sockets: set[WebSocket] = set()
+        self._on_change = on_change
 
     @property
     def connection_count(self) -> int:
         return len(self._sockets)
 
-    def add(self, socket: WebSocket) -> None:
+    async def add(self, socket: WebSocket) -> None:
         self._sockets.add(socket)
+        await self._changed()
 
-    def remove(self, socket: WebSocket) -> None:
-        self._sockets.discard(socket)
+    async def remove(self, socket: WebSocket) -> None:
+        if socket in self._sockets:
+            self._sockets.remove(socket)
+            await self._changed()
+
+    async def _changed(self) -> None:
+        if self._on_change is not None:
+            await self._on_change(self.connection_count)
 
     async def send(self, message: CueMessage) -> None:
         payload = message.model_dump(mode="json")
@@ -79,7 +94,7 @@ class Broadcaster:
                 await connection.send_json(payload)
             except Exception:  # a page that went away mid-send
                 logger.debug("Dropping overlay connection", exc_info=True)
-                self.remove(connection)
+                await self.remove(connection)
 
 
 def create_app(
@@ -117,14 +132,14 @@ def create_app(
     async def websocket(socket: WebSocket) -> None:  # pyright: ignore[reportUnusedFunction]
         if not await accept_same_origin(socket):
             return
-        broadcaster.add(socket)
+        await broadcaster.add(socket)
         try:
             while True:
                 await socket.receive_text()  # we never expect messages; this detects closing
         except WebSocketDisconnect:
             pass
         finally:
-            broadcaster.remove(socket)
+            await broadcaster.remove(socket)
 
     mount_kit(app)
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
@@ -142,14 +157,14 @@ class OverlayService:
     ) -> None:
         self._bus = bus
         self.settings = settings
-        self._cues = CueResolver(features)
-        self._broadcaster = Broadcaster()
+        self._cues = CueResolver(features, {TEST_CUE: settings.test_cue})
+        self._broadcaster = Broadcaster(self._on_pages_changed)
         self.bound_port: int | None = None
         """The actual port while running (useful when configured as 0 = any free port)."""
         self.listening = asyncio.Event()
         self.app = create_app(
             AssetResolver(
-                {f.key: f.assets_dir for f in features},
+                {**{f.key: f.assets_dir for f in features}, OVERLAY_KEY: OWN_ASSETS_DIR},
                 settings.assets_override_dir,
                 {f.key: f.served_folders for f in features},
             ),
@@ -157,6 +172,13 @@ class OverlayService:
             host=settings.host,
             theme_css=settings.theme_css,
         )
+
+    async def _on_pages_changed(self, count: int) -> None:
+        await self._bus.publish(OverlayPagesChanged(count=count))
+
+    async def play_test_cue(self) -> None:
+        """Show ``test_cue``, to see whether the overlay works. Needs no feature."""
+        await self._bus.publish(PlayCue(cue=f"{OVERLAY_KEY}.{TEST_CUE}"))
 
     async def _on_play_cue(self, command: PlayCue) -> None:
         message = self._cues.resolve(command)

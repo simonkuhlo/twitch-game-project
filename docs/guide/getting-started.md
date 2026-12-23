@@ -42,7 +42,7 @@ If something is wrong, you get a message naming the file and key instead; see [C
 uv run tgame
 ```
 
-This starts the **manager UI** at http://127.0.0.1:8091/ and all services. Open it in a browser: it shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
+This starts the **manager UI** at http://127.0.0.1:8091/ and all services. On the first start it opens in your browser and leads you through the [guided setup](manager.md#guided-setup): connecting OBS, choosing scenes, adding the overlay, connecting Twitch, and a test. Every step can be skipped; the sections below describe the same by hand. Afterwards the page shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
 
 On Windows you can also double-click `scripts\run.cmd`; see [Shortcuts](cli.md#shortcuts-windows).
 
@@ -83,6 +83,8 @@ Open http://localhost:8092/. Viewers log in here with Twitch to pick a character
 
 ## Add the overlay to OBS
 
+The [guided setup](manager.md#guided-setup) does this with one click. By hand:
+
 1. Start the system: `uv run tgame` (or `tgame dev`).
 2. In OBS, in the scene where the overlay should appear, click **+** under *Sources* → **Browser**.
 3. Set:
@@ -96,11 +98,11 @@ The port and address come from `config/overlay.toml`; see [Configuration](config
 
 ## Connect OBS
 
-To make the game follow your OBS scenes, set up obs-websocket and map your scenes to scenarios: see [OBS](obs.md).
+To make the game follow your OBS scenes, use the [guided setup](manager.md#guided-setup), or set up obs-websocket and map your scenes to scenarios: see [OBS](obs.md).
 
 ## Connect Twitch
 
-To create channel point rewards and react to redemptions and chat commands, register a Twitch application and log in once: see [Twitch](twitch.md). With Twitch enabled, `tgame check` lists `twitch` among the services.
+To create channel point rewards and react to redemptions and chat commands, use the [guided setup](manager.md#guided-setup), or register a Twitch application and log in once by hand: see [Twitch](twitch.md). With Twitch enabled, `tgame check` lists `twitch` among the services.
 
 ## Next steps
 

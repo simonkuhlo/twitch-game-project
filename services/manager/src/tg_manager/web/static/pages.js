@@ -7,9 +7,11 @@
 
 import { Dashboard } from "./dashboard.js";
 import { Settings } from "./settings.js";
+import { Setup } from "./setup.js";
 
 /** @type {{ path: string, title: string, component: () => unknown }[]} */
 export const pages = [
   { path: "/", title: "Dashboard", component: Dashboard },
   { path: "/settings", title: "Settings", component: Settings },
+  { path: "/setup", title: "Setup", component: Setup },
 ];

@@ -1,12 +1,15 @@
 """Turning feature-agnostic ``PlayCue`` commands into something the browser can play."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from tg_contracts import PlayCue
-from tg_runtime import LoadedFeature
+from tg_runtime import CueConfig, LoadedFeature
+
+OVERLAY_KEY = "overlay"
+"""Stands in the place of a feature key for the overlay's own cues and assets."""
 
 
 class CueMessage(BaseModel):
@@ -23,14 +26,19 @@ class CueMessage(BaseModel):
 
 
 class CueResolver:
-    def __init__(self, features: Sequence[LoadedFeature[Any]]) -> None:
-        self._features = {feature.key: feature for feature in features}
+    def __init__(
+        self,
+        features: Sequence[LoadedFeature[Any]],
+        own_cues: Mapping[str, CueConfig] | None = None,
+    ) -> None:
+        """``own_cues`` are the overlay's own ones, which belong to no feature (``overlay.*``)."""
+        self._cues = {feature.key: feature.config.cues for feature in features}
+        self._cues[OVERLAY_KEY] = dict(own_cues or {})
 
     def resolve(self, command: PlayCue) -> CueMessage | None:
-        """``None`` if no enabled feature configures this cue."""
+        """``None`` if neither an enabled feature nor the overlay itself has this cue."""
         feature_key, _, cue_name = command.cue.partition(".")
-        feature = self._features.get(feature_key)
-        cue = feature.config.cues.get(cue_name) if feature else None
+        cue = self._cues.get(feature_key, {}).get(cue_name)
         if cue is None:
             return None
         assets_url = f"/assets/{feature_key}"

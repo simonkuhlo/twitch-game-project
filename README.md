@@ -29,7 +29,8 @@ uv run tgame dev        # the same + a console to trigger actions by hand
 On Windows, `scripts\run.cmd`, `dev.cmd` and `check.cmd` do the same with a double-click
 ([Shortcuts](docs/guide/cli.md#shortcuts-windows)).
 
-The manager UI runs at http://127.0.0.1:8091/: services, live events and settings.
+The manager UI runs at http://127.0.0.1:8091/: services, live events and settings. On the first
+start it opens the [guided setup](docs/guide/manager.md#guided-setup) for OBS, the overlay and Twitch.
 The overlay runs at http://127.0.0.1:8090/ (add `?debug` for a visible background).
 Use that URL as a Browser Source in OBS.
 

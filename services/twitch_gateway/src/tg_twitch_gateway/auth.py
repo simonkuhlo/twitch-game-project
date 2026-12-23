@@ -63,6 +63,8 @@ class TwitchUser(BaseModel):
 
     user_id: str
     login: str
+    client_id: str
+    """The application the token was made for."""
 
 
 class TokenStore:
@@ -89,6 +91,11 @@ class TokenStore:
     def clear(self) -> None:
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
+
+
+def forget_login(settings: TwitchSettings) -> None:
+    """Delete the stored login, so the gateway asks for a new one when it starts."""
+    TokenStore(settings.token_file).clear()
 
 
 class TwitchAuth:
@@ -134,20 +141,24 @@ class TwitchAuth:
             logger.info("Stored Twitch login lacks permissions this version needs")
 
         self._set(await self._device_flow())
+        # Renew it once right away. With an app of the type "Confidential" everything works
+        # except this, which would only show hours later, when the access token expires.
+        await self.refresh(self.access_token)
         user = await self.validate()
         if user is None:
             raise TwitchAuthError("Twitch rejected the token it just issued")
         return user
 
     async def validate(self) -> TwitchUser | None:
-        """Who the token belongs to; ``None`` if it is invalid or expired."""
+        """Who the token belongs to; ``None`` if it is invalid, expired or another app's."""
         response = await self._http.get(
             f"{self._url}/validate", headers={"Authorization": f"OAuth {self.access_token}"}
         )
         if response.status_code == UNAUTHORIZED:
             return None
         response.raise_for_status()
-        return TwitchUser.model_validate(response.json())
+        user = TwitchUser.model_validate(response.json())
+        return user if user.client_id == self.client_id else None
 
     async def refresh(self, stale_access_token: str) -> None:
         """Get a new access token, unless someone else already replaced ``stale_access_token``.
@@ -172,9 +183,15 @@ class TwitchAuth:
             )
             if response.is_client_error and not is_temporary(response.status_code):
                 self._store.clear()
+                reason = error_message(response)
+                if "client secret" in reason.lower():
+                    raise TwitchAuthError(
+                        f"The Twitch application has the wrong client type ({reason}). It must "
+                        "be 'Public'. Register a new application with that type in the Twitch "
+                        "developer console and use its client ID."
+                    )
                 raise TwitchAuthError(
-                    f"Twitch refused to renew the login ({error_message(response)}). "
-                    "Restart to log in again."
+                    f"Twitch refused to renew the login ({reason}). Restart to log in again."
                 )
             response.raise_for_status()
             self._set(_token(response.json()))

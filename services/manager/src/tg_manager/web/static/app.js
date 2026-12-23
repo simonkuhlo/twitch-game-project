@@ -88,6 +88,15 @@ function App() {
     [act, flash, router.navigate],
   );
 
+  // The first state decides: until the setup is finished or dismissed, the start page is the
+  // setup. Later the user goes where they want, also to the dashboard with an unfinished setup.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (!store.state || arrived.current) return;
+    arrived.current = true;
+    if (!store.state.setup_finished && router.path === "/") router.navigate("/setup");
+  }, [store.state]);
+
   const page = pages.find((p) => p.path === router.path);
   useEffect(() => {
     document.title = `${page ? page.title : "Not found"} · tgame manager`;

@@ -1,7 +1,8 @@
 """The OBS gateway: turns OBS scene switches into ``SceneChanged`` events.
 
-It only reads from OBS. If OBS isn't running or closes, it keeps retrying with backoff, so
-OBS and the game can be started (and restarted) in any order.
+It only reads from OBS (the one-off jobs in :mod:`.assistant` can add the overlay). If OBS isn't
+running or closes, it keeps retrying with backoff, so OBS and the game can be started (and
+restarted) in any order.
 """
 
 import asyncio
@@ -42,6 +43,9 @@ class ObsSettings(BaseModel):
     """Wait before the first reconnect attempt; doubles after each failed one."""
     reconnect_max_seconds: float = Field(default=30.0, ge=0.1)
     """Longest wait between reconnect attempts."""
+
+    overlay_source: str = Field(default="Game overlay", min_length=1)
+    """Name of the Browser Source the setup page adds to OBS."""
 
     @property
     def url(self) -> str:

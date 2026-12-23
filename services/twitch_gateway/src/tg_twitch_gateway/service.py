@@ -44,7 +44,7 @@ from tg_contracts import (
 from tg_runtime import Backoff, ConnectionMonitor, EventBus, log_context
 from tg_twitch_gateway.auth import TwitchAuth, TwitchAuthError, TwitchUser, is_temporary
 from tg_twitch_gateway.eventsub import EventSubClosed, Notification, run_session
-from tg_twitch_gateway.helix import Helix, Redemption, TwitchApiError
+from tg_twitch_gateway.helix import ChannelUser, Helix, Redemption, TwitchApiError
 from tg_twitch_gateway.ledger import Ledger, LedgerEntry, Outcome, RewardTarget
 from tg_twitch_gateway.rewards import (
     Create,
@@ -62,6 +62,8 @@ logger = logging.getLogger(__name__)
 REDEMPTION_ADDED = "channel.channel_points_custom_reward_redemption.add"
 CHAT_MESSAGE = "channel.chat.message"
 LOGIN_PROMPT = "twitch.login"
+REWARD_CHANNELS = {"affiliate", "partner"}
+"""The ``broadcaster_type`` values that may have channel point rewards."""
 SUBSCRIPTIONS = {REDEMPTION_ADDED: "redemptions", CHAT_MESSAGE: "chat commands"}
 """EventSub types we subscribe to (all version 1), and what depends on each."""
 NETWORK_ERRORS = (
@@ -122,6 +124,7 @@ class TwitchGateway:
         self._transport = transport  # tests replace the network with a fake
         self._helix: Helix | None = None
         self._user: TwitchUser | None = None
+        self._channel: ChannelUser | None = None
         self._bindings: tuple[ActionTriggerBinding, ...] | None = None
         self._chat_commands: dict[str, RewardTarget] = {}  # command → action and args
         # reward id → action and args (also from the ledger, for rewards disabled meanwhile)
@@ -171,6 +174,7 @@ class TwitchGateway:
                 self._user = await self._sign_in(auth)
                 self._helix = Helix(http, auth, self._settings.api_url)
                 logger.info("Signed in to Twitch as %s", self._user.login)
+                self._channel = await self._read_channel(self._helix)
                 try:
                     await self._announce_broadcaster()
                     await self._bus.publish(CurrentScenarioRequested())
@@ -187,6 +191,7 @@ class TwitchGateway:
             self._ledger = None
             self._helix = None
             self._user = None
+            self._channel = None
             self.listening.clear()
             self.caught_up.clear()
 
@@ -198,9 +203,21 @@ class TwitchGateway:
         user = self._user
         if user is None:
             return
-        # The token validation only tells the login; it doubles as the display name here.
-        broadcaster = Viewer(id=user.user_id, login=user.login, display_name=user.login)
-        await self._bus.publish(BroadcasterIdentified(broadcaster=broadcaster))
+        channel = self._channel
+        name = user.login if channel is None else channel.display_name
+        broadcaster = Viewer(id=user.user_id, login=user.login, display_name=name)
+        rewards = None if channel is None else channel.broadcaster_type in REWARD_CHANNELS
+        await self._bus.publish(
+            BroadcasterIdentified(broadcaster=broadcaster, channel_points=rewards)
+        )
+
+    async def _read_channel(self, helix: Helix) -> ChannelUser | None:
+        """The channel's name and type. Only informative, so an error doesn't stop anything."""
+        try:
+            return await helix.get_me()
+        except (TwitchApiError, TwitchAuthError, httpx2.TransportError) as error:
+            logger.warning("Can't read the channel's details: %s", error)
+            return None
 
     async def _sign_in(self, auth: TwitchAuth) -> TwitchUser:
         """Sign in, retrying with backoff while Twitch can't be reached."""
