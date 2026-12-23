@@ -13,17 +13,14 @@ SCOPES = (
 )
 """What the gateway's code needs. Not configuration: changing it requires code changes."""
 
-SHARED_CLIENT_ID: str | None = None
-"""Client ID of the project's own Twitch application (client type *Public*), for everyone who
-doesn't register one. ``None``: there is none yet, so ``client_id`` has to be configured."""
-
 
 class TwitchSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
 
     enabled: bool = False
-    client_id: str | None = SHARED_CLIENT_ID
-    """Client ID of the Twitch application (developer console, client type *Public*)."""
+    client_id: str | None = None
+    """Client ID of the streamer's own Twitch application (client type *Public*). None ships
+    with the game: Twitch doesn't want client IDs to be shared."""
     command_prefix: str = Field(default="!", min_length=1, max_length=5)
     token_file: Path = Path("data/twitch-token.json")
     """Where the login is stored. Relative paths are relative to the current directory."""

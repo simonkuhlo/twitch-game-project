@@ -221,8 +221,14 @@ class TwitchAuth:
             f"{self._url}/device", data={"client_id": self.client_id, "scopes": " ".join(SCOPES)}
         )
         if response.is_client_error and not is_temporary(response.status_code):
+            reason = error_message(response)
+            if reason.lower() == "invalid client":
+                raise TwitchAuthError(
+                    "Twitch doesn't know this client ID. Copy the Client ID of your application "
+                    "again (not its name or a client secret)."
+                )
             raise TwitchAuthError(
-                f"Twitch refused to start the login ({error_message(response)}). "
+                f"Twitch refused to start the login ({reason}). "
                 "Is client_id right, and is the app's client type 'Public'?"
             )
         response.raise_for_status()

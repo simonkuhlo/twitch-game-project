@@ -55,6 +55,7 @@ class FakeTwitchApi:
         self.confidential = False
         """The application has the client type *Confidential*: no refresh without a secret."""
         self.broadcaster_type = "affiliate"
+        self.unknown_client = False
         self.refresh_tokens = {"refresh-1": "good"}
         self.device_polls_until_confirmed = 1
         self.rewards: dict[str, dict[str, Any]] = {}
@@ -106,6 +107,8 @@ class FakeTwitchApi:
                     "scopes": SCOPES,
                 },
             )
+        if path == "/oauth2/device" and self.unknown_client:
+            return httpx2.Response(400, json={"status": 400, "message": "invalid client"})
         if path == "/oauth2/device":
             return httpx2.Response(
                 200,
@@ -915,6 +918,13 @@ async def test_a_confidential_application_is_reported_right_after_the_login(tmp_
     with pytest.raises(TwitchAuthError, match="wrong client type"):
         await sign_in(tmp_path, api)
     assert TokenStore(tmp_path / "token.json").load() is None, "it asks again next time"
+
+
+async def test_a_wrong_client_id_is_explained(tmp_path: Path):
+    api = FakeTwitchApi()
+    api.unknown_client = True
+    with pytest.raises(TwitchAuthError, match="doesn't know this client ID"):
+        await sign_in(tmp_path, api)
 
 
 async def test_the_login_of_another_application_is_not_used(tmp_path: Path):

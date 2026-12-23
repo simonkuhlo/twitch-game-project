@@ -27,7 +27,7 @@ from tg_obs_gateway import (
     list_scenes,
 )
 from tg_runtime import is_loopback
-from tg_twitch_gateway import SHARED_CLIENT_ID, TwitchSettings, forget_login
+from tg_twitch_gateway import TwitchSettings, forget_login
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,6 @@ class Setup:
             twitch=TwitchSetup(
                 enabled=twitch.enabled,
                 client_id=twitch.client_id,
-                shared_client_id=SHARED_CLIENT_ID,
                 redirect_urls=[f"{address}{LOGIN_CALLBACK}" for address in addresses],
             ),
         )

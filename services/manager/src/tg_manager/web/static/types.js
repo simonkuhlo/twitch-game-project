@@ -44,7 +44,7 @@
 /**
  * The guided setup (/api/setup):
  * @typedef {{ enabled: boolean, host: string, port: number, has_password: boolean }} ObsSetup
- * @typedef {{ enabled: boolean, client_id: string | null, shared_client_id: string | null,
+ * @typedef {{ enabled: boolean, client_id: string | null,
  *   redirect_urls: string[] }} TwitchSetup
  * @typedef {{ obs: ObsSetup, scenarios: Record<string, string[]>, fallback: string | null,
  *   twitch: TwitchSetup }} SetupDetails

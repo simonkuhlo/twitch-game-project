@@ -13,6 +13,10 @@ import { useShell } from "./shell.js";
 /** @typedef {import("./types.js").ObsScenesInfo} ObsScenesInfo */
 
 const TWITCH_CONSOLE = "https://dev.twitch.tv/console/apps/create";
+const TWITCH_APPS = "https://dev.twitch.tv/console/apps";
+const TWITCH_SECURITY = "https://www.twitch.tv/settings/security";
+/** Like the server's check (TwitchSetupRequest), to say it before sending. */
+const CLIENT_ID = /^[A-Za-z0-9]{5,64}$/;
 
 const service = (/** @type {StateSnapshot} */ state, name) => state.services.find((s) => s.name === name);
 const connected = (state, name) =>
@@ -296,23 +300,8 @@ function TwitchStep(/** @type {StepProps} */ { state, details, reload }) {
     await reload();
   });
 
-  const ownApp = html`
-    <ol>
-      <li>Open the <a href=${TWITCH_CONSOLE} target="_blank" rel="noopener">Twitch developer console</a> and log in.
-        Twitch wants two-factor authentication to be on.</li>
-      <li><b>Name</b>: anything that isn't taken, e.g. your channel's name and "game".</li>
-      <li><b>OAuth Redirect URLs</b>: add exactly ${twitch.redirect_urls.length > 1 ? "these" : "this"}:
-        ${twitch.redirect_urls.map((u) => html`<${Copy} key=${u} text=${u} />`)}</li>
-      <li><b>Category</b>: Application Integration.</li>
-      <li><b>Client Type</b>: <b>Public</b>. With <i>Confidential</i> the login stops working after a few hours.</li>
-      <li>Create it, open it with <b>Manage</b> and copy the <b>Client ID</b>.</li>
-    </ol>
-    <label class="input">Client ID
-      <input value=${clientId} placeholder=${twitch.client_id ?? ""} spellcheck=${false}
-        onInput=${(e) => setClientId(e.currentTarget.value)} />
-    </label>
-    <${ActionButton} class=${twitch.client_id ? "" : "primary"} disabled=${!clientId.trim()}
-      action=${connect(clientId.trim())}>Use this application<//>`;
+  const register = html`<${RegisterApp} urls=${twitch.redirect_urls} clientId=${clientId} setClientId=${setClientId}
+    connect=${connect} primary=${!twitch.client_id} />`;
 
   return html`
     <p>With Twitch, viewers use the game through channel points and chat commands.</p>
@@ -334,8 +323,54 @@ function TwitchStep(/** @type {StepProps} */ { state, details, reload }) {
       <${ActionButton} class="primary" action=${connect(null)}>
         ${running?.state === "failed" ? "Try again" : "Connect Twitch"}<//>`}
     ${twitch.client_id
-      ? html`<details><summary>Use ${twitch.shared_client_id ? "my own" : "another"} Twitch application (advanced)</summary>${ownApp}</details>`
-      : html`<p>The game needs a Twitch application of yours. You register it once, it's free.</p>${ownApp}`}`;
+      ? html`<details open=${running?.state === "failed"}><summary>Use another Twitch application</summary>${register}</details>`
+      : register}`;
+}
+
+/** How to register the streamer's own Twitch application, and the field for its client ID. */
+function RegisterApp({ urls, clientId, setClientId, connect, primary }) {
+  const id = clientId.trim();
+  const odd = id !== "" && !CLIENT_ID.test(id);
+  return html`
+    <div class="register">
+      <p>The game talks to Twitch through a <b>Twitch application</b> that belongs to you. You register it once,
+        and it's free. Think of it as a name tag: it tells Twitch which program is asking.</p>
+
+      <h4>1. Get your account ready</h4>
+      <p>Twitch only lets you register applications if your email address is verified and two-factor authentication
+        is on. Both are in your <a href=${TWITCH_SECURITY} target="_blank" rel="noopener">Twitch security settings</a>.</p>
+
+      <h4>2. Register the application</h4>
+      <p><a class="button" href=${TWITCH_CONSOLE} target="_blank" rel="noopener">Open the registration form</a></p>
+      <p>Log in if Twitch asks you to, then fill in the form like this:</p>
+      <table class="form-guide">
+        <tbody>
+          <tr><th scope="row">Name</th><td>Any name nobody else uses, for example your channel's name followed by
+            "stream game". You see it when you log in.</td></tr>
+          <tr><th scope="row">OAuth Redirect URLs</th><td>
+            ${urls.length > 1 ? "Add each of these, and click " : "Paste this, and click "}<b>Add</b>${urls.length > 1 ? " after each" : ""}:
+            ${urls.map((u) => html`<${Copy} key=${u} text=${u} />`)}</td></tr>
+          <tr><th scope="row">Category</th><td><b>Application Integration</b></td></tr>
+          <tr><th scope="row">Client Type</th><td><b>Public</b>
+            <div class="muted">Important: with <i>Confidential</i> the game can't stay logged in.</div></td></tr>
+        </tbody>
+      </table>
+      <p>Tick <b>I'm not a robot</b> and click <b>Create</b>.</p>
+
+      <h4>3. Copy the client ID</h4>
+      <p>Your application is now in the <a href=${TWITCH_APPS} target="_blank" rel="noopener">list of your
+        applications</a>. Click <b>Manage</b> next to it, copy the <b>Client ID</b> and paste it here. You don't need
+        a client secret, so leave <b>New Secret</b> alone.</p>
+      <label class="input">Client ID
+        <input value=${clientId} spellcheck=${false} autocomplete="off" aria-invalid=${odd ? "true" : null}
+          onInput=${(e) => setClientId(e.currentTarget.value)} />
+      </label>
+      ${odd && html`<p class="muted" role="status">That doesn't look like a client ID. It has only letters and digits,
+        no spaces.</p>`}
+      <${ActionButton} class=${primary ? "primary" : ""} disabled=${id === "" || odd} action=${connect(id)}>
+        Use this application<//>
+      <p class="muted">Next, Twitch shows a code to confirm the login. Connecting restarts the game's services.</p>
+    </div>`;
 }
 
 function LoginPrompt({ prompt }) {

@@ -194,9 +194,9 @@ async def test_twitch_login_from_start_to_finish(
 ):
     with (config / "twitch.toml").open("a", encoding="utf-8") as file:
         file.write(fake_twitch.config())
-    if manager.store.raw("twitch").get("client_id") is None:
-        missing = await client.put("/api/setup/twitch", json={})
-        assert missing.status_code in (200, 409)  # 200 once a shared client ID ships
+    missing = await client.put("/api/setup/twitch", json={})
+    assert missing.status_code == 409
+    assert "Enter the client ID" in missing.json()["detail"]
     assert (await client.put("/api/setup/twitch", json={"client_id": "a b"})).status_code == 422
 
     answer = await client.put("/api/setup/twitch", json={"client_id": "myapp"})
