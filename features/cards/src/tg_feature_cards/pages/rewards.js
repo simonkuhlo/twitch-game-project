@@ -1,6 +1,6 @@
 // The Card catalog page's Rewards tab: which packs of a collection viewers can open with channel
 // points. Rewards are kept in the feature's config file, not in the collection, so this tab has
-// its own Save. The API is in rewards_api.py.
+// its own Save. The API is in collections/rewards_api.py.
 
 import { html, useState, useEffect, api, ActionButton } from "/static/player.js";
 import { NumberField } from "./fields.js";

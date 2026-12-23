@@ -19,11 +19,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from tg_contracts import TriggerSpec
+from tg_feature_cards.collections.rewards import OPEN_PACK
+from tg_feature_cards.collections.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
-from tg_feature_cards.rewards import OPEN_PACK
 from tg_feature_cards.settings import CardsGame, CardsRules, CardsSettings
-from tg_feature_cards.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_runtime import ConfigError, LoadedFeature
 from tg_runtime.settings import RawConfig, format_validation_error, read_toml, validate
 

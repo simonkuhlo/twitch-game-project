@@ -11,8 +11,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from tg_contracts import REWARD_PROMPT_LIMIT, REWARD_TITLE_LIMIT, SettingsProblem, TriggerSpec
-from tg_feature_cards.collection_admin import CollectionAdmin
-from tg_feature_cards.rewards import (
+from tg_feature_cards.collections.admin import CollectionAdmin
+from tg_feature_cards.collections.rewards import (
     OPEN_PACK,
     PackReward,
     other_triggers,

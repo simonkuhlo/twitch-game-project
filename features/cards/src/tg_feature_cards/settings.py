@@ -9,11 +9,11 @@ from typing import Literal, cast
 from pydantic import Field, model_validator
 
 from tg_feature_cards.chat import ChatTexts
+from tg_feature_cards.collections.rewards import NewReward
+from tg_feature_cards.collections.sharing import CollectionLimits
 from tg_feature_cards.domain import Card, CardKind, Catalog, Rarity, StrictModel
 from tg_feature_cards.domain.combat import CombatRules
 from tg_feature_cards.duels import DuelSettings
-from tg_feature_cards.rewards import NewReward
-from tg_feature_cards.sharing import CollectionLimits
 
 
 class RevealSettings(StrictModel):
@@ -139,4 +139,4 @@ class CardsSettings(CardsRules):
 
 class CardsGame(CardsRules, Catalog):
     """What the running game works with: the rules and the catalog of all enabled
-    collections. Made by :func:`~tg_feature_cards.library.assemble`."""
+    collections. Made by :func:`~tg_feature_cards.collections.library.assemble`."""
