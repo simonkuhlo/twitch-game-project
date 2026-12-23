@@ -28,7 +28,6 @@ changes, saved with :meth:`ConfigEditor.save` like any edit (``replace=True`` fo
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Literal, cast
 
 import tomlkit
@@ -46,6 +45,7 @@ from tg_manager.config_editor import (
     diff,
     without_nulls,
 )
+from tg_manager.version import release_of, tgame_version
 from tg_runtime.settings import RawConfig
 
 HEADER = "tgame_export"
@@ -57,13 +57,6 @@ type ExportContent = Literal["changes", "full"]
 
 class ImportRejectedError(SaveRejectedError):
     """The file can't be imported here (wrong section, invalid TOML or values)."""
-
-
-def tgame_version() -> str:
-    try:
-        return version("tg-manager")
-    except PackageNotFoundError:  # pragma: no cover - only when run from a plain checkout
-        return "unknown"
 
 
 @dataclass(frozen=True)
@@ -272,14 +265,15 @@ def parse(text: str) -> tuple[RawConfig | None, RawConfig]:
 
 
 def version_warnings(header: Mapping[str, Any], installed: Mapping[str, str]) -> list[str]:
-    """A warning for every package whose version differs between the file and here."""
+    """A warning for every package whose release differs between the file and here (not for
+    every commit in between)."""
     exported = header.get("versions")
     if not isinstance(exported, dict):
         return []
     return [
         f"Exported with {name} {theirs}, this is {installed[name]}: check the result."
         for name, theirs in cast(dict[str, object], exported).items()
-        if name in installed and theirs != installed[name]
+        if name in installed and release_of(str(theirs)) != release_of(installed[name])
     ]
 
 

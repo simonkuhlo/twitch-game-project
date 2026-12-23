@@ -1,0 +1,48 @@
+# How release notes and the next version are worked out from merged pull requests.
+# Used by .github/workflows/release-draft.yml, explained in docs/dev/workflow.md#releases.
+
+name-template: v$RESOLVED_VERSION
+tag-template: v$RESOLVED_VERSION
+tag-prefix: v
+
+# Pull requests get their release label from the branch name when they are opened.
+autolabeler:
+  - label: release:feature
+    branch: ['/^(feature|feat|goal)\//']
+    stop-on-match: true
+  - label: release:fix
+    branch: ['/^fix\//']
+    stop-on-match: true
+  - label: release:maintenance
+    fallback: true # chore/, docs/, dependabot/, ...
+
+# The highest increment among the pull requests since the last release wins.
+categories:
+  - title: Breaking changes
+    # Before 1.0.0 a breaking change raises the minor version. From 1.0.0 on: major.
+    semver-increment: minor
+    exclusive: true
+    when:
+      label: release:breaking
+  - title: Features
+    semver-increment: minor
+    exclusive: true
+    when:
+      label: release:feature
+  - title: Fixes
+    semver-increment: patch
+    exclusive: true
+    when:
+      label: release:fix
+  - title: Maintenance # everything else, also pull requests without a release label
+    semver-increment: patch
+    collapse-after: 5
+
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE)'
+change-title-escapes: '\<*_&@'
+sort-direction: ascending
+
+template: |
+  $CHANGES
+
+  [All changes](https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...$RESOLVED_TAG)

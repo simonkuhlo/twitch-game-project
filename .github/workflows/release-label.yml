@@ -1,0 +1,23 @@
+# Gives a new pull request its release label (release:feature, release:fix, ...) from the
+# name of its branch. The label decides the next version, see docs/dev/workflow.md#releases.
+
+name: Release label
+
+on:
+  pull_request:
+    # Only when it is opened, so a label corrected by hand stays as it is.
+    types: [opened, reopened]
+
+permissions:
+  contents: read # .github/release-drafter.yml
+  pull-requests: write # add the label
+
+jobs:
+  label:
+    name: Release label
+    # The token of a pull request from a fork can't write labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: release-drafter/release-drafter/autolabeler@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0

@@ -22,7 +22,7 @@ Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_
 
 ### Bugs
 
-Anyone who finds a bug files it with the **Bug** form. It asks for what happened and what should have, the steps to reproduce, how the game was running (`tgame run`, `tgame dev`, tests or CI), the version (commit), the operating system, the feature or area, and log output and configuration with secrets removed.
+Anyone who finds a bug files it with the **Bug** form. It asks for what happened and what should have, the steps to reproduce, how the game was running (`tgame run`, `tgame dev`, tests or CI), the version (`tgame --version`), the operating system, the feature or area, and log output and configuration with secrets removed.
 
 1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; [housekeeping](../housekeeping/tracker.md) catches the ones that were missed.
 2. **Triage**: reproduce it, add the `area:*`/`feature:*` label, ask in the comments if something is missing. Once it is reproduced it gets an `Estimate` and is *Ready* like a task; a fix bigger than 8 points becomes a goal.
@@ -103,6 +103,26 @@ GitHub Actions runs every check on every pull request, on every push to `main`, 
 ## Dependency updates
 
 [Dependabot](https://docs.github.com/code-security/dependabot) ([`.github/dependabot.yml`](../../.github/dependabot.yml)) checks once a month for newer versions and opens **one grouped pull request per ecosystem**: Python packages (`uv.lock`) and the actions used by the workflows. CI runs on these pull requests like on any other; merge them when green, or fix what broke on their branch. Housekeeping checks that none are left lying around.
+
+## Releases
+
+A **release** is a git tag `vX.Y.Z` with a GitHub Release (the notes). Nobody writes a version into a file: GitHub works out the next one from the merged pull requests, and the game asks git which release it runs ([`tgame --version`](../guide/cli.md#version)). There is one version for the whole game. The `version = "0.1.0"` in every `pyproject.toml` is a placeholder that stays as it is.
+
+1. **Opening a pull request** gives it a release label from its branch name ([`release-label.yml`](../../.github/workflows/release-label.yml)). It runs only then, so a label you correct by hand stays.
+
+   | Branch | Label | Next version |
+   |--------|-------|--------------|
+   | `feature/…`, `feat/…`, `goal/…` | `release:feature` | Minor: 0.5.2 → 0.6.0 |
+   | `fix/…` | `release:fix` | Patch: 0.5.2 → 0.5.3 |
+   | Anything else (`chore/…`, Dependabot) | `release:maintenance` | Patch |
+   | Set by hand | `release:breaking` | Minor before 1.0.0. Something streamers have to act on, e.g. a renamed setting |
+
+2. **Merging it** updates the draft of the next release ([`release-draft.yml`](../../.github/workflows/release-draft.yml)): notes grouped by label, and the version from the largest change since the last release. Five features still make one minor step.
+3. **Publishing the draft** (*Releases* → the draft → *Edit* → *Publish release*) creates the tag on the current `main`. Do it when streamers should update, for example after a goal. The version and the notes can be edited before.
+
+Both workflows use [Release Drafter](https://github.com/release-drafter/release-drafter), configured in [`.github/release-drafter.yml`](../../.github/release-drafter.yml). It compares with the last *published* release, so without one the draft stays empty. For 1.0.0, change the version in the draft before publishing it, and set `semver-increment: major` for breaking changes in the configuration.
+
+Releases have no installer or other files yet: the game still runs from a clone, and `git pull` brings the tags along. Tags named `housekeeping/…` are not releases.
 
 ## Security alerts
 

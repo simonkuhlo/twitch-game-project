@@ -3,6 +3,7 @@
 ```
 uv run tgame [check|run|dev] [--config DIR] [-v]
 uv run tgame config export|import ... [--config DIR]
+uv run tgame --version
 ```
 
 Without a command, `tgame` means `tgame run`.
@@ -11,12 +12,26 @@ Without a command, `tgame` means `tgame run`.
 |--------|---------|---------|
 | `--config DIR` | `config` | Folder with the configuration files, relative to the current directory |
 | `-v`, `--verbose` | off | Debug logging (very chatty) |
+| `--version` | | Print the [version](#version) and exit |
 
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | Finished normally (Ctrl+C or `quit` included) |
 | `1` | The manager UI couldn't start, usually because its port is taken (another `tgame` running?) |
 | `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev`. For `config`: the export or import was refused |
+
+## Version
+
+`tgame --version` and `tgame check` print the version of the game; `run` and `dev` log it when they start (`tgame 0.5.0`). It comes from the git tags of your clone:
+
+| Version | Meaning |
+|---------|---------|
+| `0.5.0` | Exactly this [release](https://github.com/simonkuhlo/twitch-game-project/releases) |
+| `0.5.0-3-gabc1234` | Three commits after release 0.5.0, at commit `abc1234` |
+| `0.1.0-gabc1234` | Commit `abc1234`; the clone has no release tags (get them with `git fetch --tags`) |
+| `0.1.0` | Not a git clone, or git isn't installed: only the version written in the package, which doesn't change with releases |
+
+Settings you changed don't show up in it. How releases are made: [Releases](../dev/workflow.md#releases).
 
 ## Shortcuts (Windows)
 
@@ -35,7 +50,7 @@ The scripts in [`scripts/`](../../scripts/) start the most common commands with 
 
 ## `tgame check`
 
-Validates the whole configuration and prints the enabled features, their enabled actions, the scenarios, the services and the [player page](player-page.md) address, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.
+Validates the whole configuration and prints the [version](#version), the enabled features, their enabled actions, the scenarios, the services and the [player page](player-page.md) address, then exits. Use it after editing config files. Invalid configuration prints the error and exits with code 2.
 
 ## `tgame run`
 
@@ -147,6 +162,7 @@ Useful messages:
 
 | Message | Meaning |
 |---------|---------|
+| `tgame <version>` | The [version](#version) that is starting |
 | `Manager UI at http://...` | The manager UI's address |
 | `Configuration is invalid, nothing started` | The error follows; fix it, then press **Start** in the manager UI |
 | `Saved <section>: <keys>` | Settings were saved from the manager UI; they apply after a restart |

@@ -27,6 +27,7 @@ Expected output (a new installation also warns that the card game is not set up:
 
 ```
 Configuration OK
+Version:  0.5.0
 Features: cards
 Actions:  cards.open_pack, cards.show_collection, cards.show_loadout, cards.duel, cards.accept_duel, cards.decline_duel, cards.duel_stats, cards.duel_leaderboard
 Scenarios: lobby
