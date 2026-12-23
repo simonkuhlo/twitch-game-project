@@ -13,18 +13,10 @@ from pydantic import JsonValue
 
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
 from tg_feature_cards import store
-from tg_feature_cards.admin_api import admin_router
-from tg_feature_cards.chat import (
-    format_loadout,
-    format_player_page,
-    format_player_page_unavailable,
-)
+from tg_feature_cards.admin import admin_router
+from tg_feature_cards.chat import format_loadout, format_player_page, format_player_page_unavailable
 from tg_feature_cards.collections_api import collections_router
-from tg_feature_cards.domain import (
-    Card,
-    Pack,
-    roll_pack,
-)
+from tg_feature_cards.domain import Card, Pack, roll_pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels import setup_duels
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble_feature

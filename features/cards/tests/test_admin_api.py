@@ -12,7 +12,7 @@ from pydantic import JsonValue
 
 from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, TriggerSpec, Viewer
 from tg_feature_cards import CardsGame, store
-from tg_feature_cards.admin_api import admin_router
+from tg_feature_cards.admin import admin_router
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels import ArenaFull
