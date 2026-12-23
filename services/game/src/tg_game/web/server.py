@@ -8,6 +8,7 @@ Routes:
 - ``/login/twitch?next=``        starts the redirect login; ``next`` is the page to return to
 - ``/login/callback``            where Twitch sends the browser back; logs in, goes to ``next``
 - ``/api/session``               who is logged in, how to log in, which feature pages exist
+- ``/api/reach``                 which run of the game answers, and how it sees the request
 - ``POST /api/login/device``     start a device code login; ``POST .../{id}`` polls it
 - ``POST /api/login/dev``        log in without Twitch (``dev_login`` only)
 - ``POST /api/logout``
@@ -99,6 +100,20 @@ class SessionInfo(BaseModel):
     """Whether the viewer may use the admin area (``/admin``)."""
 
 
+class Reach(BaseModel):
+    """Lets the manager check a public address: does it lead to this game, and what is open?"""
+
+    run: str
+    """Random and different every time the page is built, so another game can't be mistaken
+    for this one."""
+    admin_open: bool
+    """Whether admins could use the admin area from where the request comes from."""
+
+
+type OnLogin = Callable[[Viewer, bool], Awaitable[None]]
+"""Called after a login with the viewer and whether it was at the internet address."""
+
+
 class AdminToolLink(BaseModel):
     feature: str
     key: str
@@ -150,6 +165,8 @@ def create_app(
     admin_contributions: Sequence[AdminContribution] = (),
     *,
     admins: AdminPolicy | None = None,
+    run_id: str = "",
+    on_login: OnLogin | None = None,
 ) -> FastAPI:
     policy = admins if admins is not None else AdminPolicy(settings.admins)
     app = FastAPI(title="Player page", docs_url=None, redoc_url=None, openapi_url=None)
@@ -170,6 +187,9 @@ def create_app(
         # Tunnels and proxies add X-Forwarded-For, whatever Host they pass on.
         return at_public_address(request) or "x-forwarded-for" in request.headers
 
+    def admin_open(request: Request) -> bool:
+        return settings.admin_from_internet or not from_internet(request)
+
     @app.middleware("http")
     async def identify_viewer(  # pyright: ignore[reportUnusedFunction]
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -177,8 +197,7 @@ def create_app(
         token = request.cookies.get(SESSION_COOKIE)
         viewer = await sessions.viewer(token) if token else None
         request.state.viewer = viewer
-        allowed_here = settings.admin_from_internet or not from_internet(request)
-        request.state.admin = viewer is not None and allowed_here and policy.is_admin(viewer)
+        request.state.admin = viewer is not None and admin_open(request) and policy.is_admin(viewer)
         return await call_next(request)
 
     # Feature pages and assets revalidate too: updates show at once.
@@ -200,6 +219,8 @@ def create_app(
             secure=at_public_address(request),
         )
         logger.info("%s logged in to the player page", viewer.display_name)
+        if on_login is not None:
+            await on_login(viewer, at_public_address(request))
 
     def need_twitch(method: Literal["device_code", "redirect"]) -> TwitchLogin:
         if settings.login != method:
@@ -298,6 +319,11 @@ def create_app(
             pages=pages,
             admin=is_admin(request),
         )
+
+    @app.get("/api/reach")
+    async def reach(request: Request, response: Response) -> Reach:  # pyright: ignore[reportUnusedFunction]
+        response.headers.update(NO_STORE)
+        return Reach(run=run_id, admin_open=admin_open(request))
 
     @app.post("/api/login/device")
     async def start_device() -> DeviceStarted:  # pyright: ignore[reportUnusedFunction]
@@ -465,6 +491,8 @@ class PlayerWeb:
         self.bound_port: int | None = None
         """The actual port while serving (useful when configured as 0 = any free port)."""
         self.app: FastAPI | None = None
+        self.run_id = secrets.token_urlsafe(16)
+        """What ``/api/reach`` answers with; tells this page from every other one."""
 
     @property
     def local_url(self) -> str:
@@ -482,6 +510,8 @@ class PlayerWeb:
         self,
         contributions: Sequence[WebContribution],
         admin_contributions: Sequence[AdminContribution] = (),
+        *,
+        on_login: OnLogin | None = None,
     ) -> AsyncGenerator[None]:
         sessions = SessionStore(self._data_dir / "web.sqlite3", days=self.settings.session_days)
         if self.admins.broadcaster is None:
@@ -498,6 +528,8 @@ class PlayerWeb:
                 contributions,
                 admin_contributions,
                 admins=self.admins,
+                run_id=self.run_id,
+                on_login=on_login,
             )
             server = EmbeddedServer(self.app, host=self.settings.host, port=self.settings.port)
             try:

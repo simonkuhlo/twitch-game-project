@@ -138,6 +138,7 @@ export function Settings() {
           <ul class="all-pages">
             <li><button class=${all ? "active" : ""} onClick=${() => openSection(ALL)}>All pages: export / import</button></li>
             <li><a class="setup-link" href="/setup">Guided setup</a></li>
+            <li><a class="setup-link" href="/setup/internet">Player page on the internet</a></li>
           </ul>
         </div>
         <div id="section">

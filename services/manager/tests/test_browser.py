@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, expect
 
+from tg_manager import internet
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.web import WebServer
 
@@ -245,6 +247,82 @@ def test_a_confidential_twitch_application_is_explained(
     page.get_by_role("button", name="Use this application").click()
     expect(page.get_by_role("alert").first).to_contain_text("wrong client type")
     expect(page.get_by_role("link", name="Open the registration form")).to_be_visible()
+
+
+def test_the_internet_setup(
+    live: LiveSystem, page: Page, fake_twitch: Any, monkeypatch: pytest.MonkeyPatch
+):
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    (live.config / "web.toml").write_text("port = 0\n", encoding="utf-8")
+    with (live.config / "twitch.toml").open("a", encoding="utf-8") as file:
+        file.write(f'enabled = false\nclient_id = "myapp"\n{fake_twitch.config()}')
+    fake_twitch.client_id, fake_twitch.confirmed = "myapp", True
+    public = "https://game.example.com"
+    connected = False
+
+    def player_url() -> str:
+        uis = page.evaluate("fetch('/api/state').then(r => r.json())")["web_uis"]
+        return next(ui["url"] for ui in uis if ui["name"] == "Player page")
+
+    class Tunnel(httpx2.AsyncHTTPTransport):
+        async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+            if not connected:
+                return httpx2.Response(530, text="error code: 1033")
+            request.url = request.url.copy_with(scheme="http", host="127.0.0.1", port=port)
+            return await super().handle_async_request(request)
+
+    monkeypatch.setattr(internet, "new_client", lambda: httpx2.AsyncClient(transport=Tunnel()))
+
+    def step(name: str) -> Locator:
+        return page.locator(".setup-steps li").filter(has_text=name)
+
+    page.goto(f"{live.manager_url}/settings")
+    page.get_by_role("link", name="Player page on the internet").click()
+    expect(page).to_have_url(f"{live.manager_url}/setup/internet")
+    expect(page.get_by_text("Do you get email at this domain?")).to_be_visible()
+    page.get_by_role("radio", name="I have no domain").check()
+    expect(page.get_by_text("tailscale funnel --bg")).to_be_visible()
+    page.reload()
+    expect(page.get_by_role("radio", name="I have no domain")).to_be_checked()
+    page.get_by_role("radio", name="I have a domain").check()
+
+    step("Enter the address").get_by_role("button").click()
+    page.get_by_label("Address").fill("http://game.example.com")
+    page.get_by_role("button", name="Use this address").click()
+    expect(page.locator(".setup-step").get_by_role("alert")).to_contain_text("https://")
+    page.get_by_label("Address").fill("game.example.com")
+    page.get_by_role("button", name="Use this address").click()
+    expect(step("Enter the address")).to_have_class("done")
+    page.get_by_role("button", name="Next").click()
+    expect(page.locator(".copy").filter(has_text=f"{public}/login/callback")).to_be_visible()
+
+    step("Check it").get_by_role("button").click()
+    expect(page.get_by_text("the tunnel isn't connected")).to_be_visible()
+    port = httpx2.URL(player_url()).port
+    connected = True
+    page.get_by_role("button", name="Check again").click()
+    expect(page.get_by_text(f"{public} leads to this game.")).to_be_visible()
+    expect(page.get_by_text("Closed. You reach it on this computer only.")).to_be_visible()
+    expect(step("Set up the tunnel")).to_have_class("done")
+    expect(step("Check it")).not_to_have_class("done")
+
+    # A viewer logs in at the public address; Host is what the tunnel passes on.
+    with httpx2.Client(base_url=player_url(), headers={"Host": "game.example.com"}) as viewer:
+        start = viewer.get("/login/twitch")
+        state = httpx2.URL(start.headers["location"]).params["state"]
+        cookie = start.headers["set-cookie"].split(";")[0]
+        answer = {"code": "c", "state": state}
+        done = viewer.get("/login/callback", params=answer, headers={"Cookie": cookie})
+        assert done.headers["location"] == "/"
+    expect(page.get_by_text("Streamer logged in there.")).to_be_visible()
+    expect(step("Check it")).to_have_class("done")
+
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Take it offline").click()
+    expect(page.get_by_text("isn't on the internet yet")).to_be_visible()
+    assert "public_url" not in (live.config / "web.toml").read_text(encoding="utf-8")
+    assert errors == []
 
 
 # --- manager: dashboard ------------------------------------------------------------------

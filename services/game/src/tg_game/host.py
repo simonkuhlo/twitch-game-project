@@ -19,9 +19,11 @@ from tg_contracts import (
     CompleteRedemption,
     CurrentScenarioRequested,
     CurrentSceneRequested,
+    PlayerLoggedIn,
     ScenarioChanged,
     SceneChanged,
     TriggerSpec,
+    Viewer,
 )
 from tg_game.scenarios import Scenario, ScenarioTable
 from tg_game.web import PlayerWeb
@@ -88,7 +90,7 @@ class GameHost:
             contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
             admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
             web = (
-                self._web.serving(contributions, admin)
+                self._web.serving(contributions, admin, on_login=self._on_login)
                 if self._web is not None
                 else contextlib.nullcontext()
             )
@@ -136,6 +138,9 @@ class GameHost:
     async def _on_broadcaster_identified(self, event: BroadcasterIdentified) -> None:
         if self._web is not None:
             await self._web.set_broadcaster(event.broadcaster)
+
+    async def _on_login(self, viewer: Viewer, from_internet: bool) -> None:
+        await self._bus.publish(PlayerLoggedIn(viewer=viewer, from_internet=from_internet))
 
     # --- Scenarios ---------------------------------------------------------
 

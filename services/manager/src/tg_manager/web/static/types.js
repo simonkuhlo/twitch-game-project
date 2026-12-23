@@ -13,7 +13,8 @@
  * @typedef {{ name: string, channel_points: boolean | null }} AccountInfo
  * @typedef {{ type: "state", system: SystemInfo, services: ServiceInfo[],
  *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[],
- *   account: AccountInfo | null, overlay_pages: number, setup_finished: boolean }} StateSnapshot
+ *   account: AccountInfo | null, overlay_pages: number, internet_login: string | null,
+ *   setup_finished: boolean }} StateSnapshot
  */
 
 /**
@@ -47,7 +48,12 @@
  * @typedef {{ enabled: boolean, client_id: string | null,
  *   redirect_urls: string[] }} TwitchSetup
  * @typedef {{ obs: ObsSetup, scenarios: Record<string, string[]>, fallback: string | null,
- *   twitch: TwitchSetup }} SetupDetails
+ *   twitch: TwitchSetup, internet: InternetSetup }} SetupDetails
+ * @typedef {{ address: string | null, port: number, dev_login: boolean,
+ *   admin_from_internet: boolean }} InternetSetup
+ * @typedef {{ address: string, outcome: "reached" | "unknown_address" | "no_https" | "unreachable"
+ *   | "no_tunnel" | "game_not_found" | "wrong_port" | "other_game" | "other_site",
+ *   status: number | null, admin_open: boolean | null }} InternetCheck
  * @typedef {{ scenes: string[], current: string | null }} ObsScenesInfo
  * @typedef {{ outcome: "added" | "reused" | "exists" }} OverlayResult
  */

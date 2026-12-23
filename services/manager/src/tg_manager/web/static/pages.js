@@ -6,12 +6,15 @@
 // with useShell() (shell.js): act(), flash(), navigate() and a guard against leaving.
 
 import { Dashboard } from "./dashboard.js";
+import { InternetSetup } from "./internet.js";
 import { Settings } from "./settings.js";
 import { Setup } from "./setup.js";
 
-/** @type {{ path: string, title: string, component: () => unknown }[]} */
+/** `parent`: a page below another one, which the header highlights instead.
+ * @type {{ path: string, title: string, component: () => unknown, parent?: string }[]} */
 export const pages = [
   { path: "/", title: "Dashboard", component: Dashboard },
   { path: "/settings", title: "Settings", component: Settings },
   { path: "/setup", title: "Setup", component: Setup },
+  { path: "/setup/internet", title: "Internet setup", component: InternetSetup, parent: "/setup" },
 ];
