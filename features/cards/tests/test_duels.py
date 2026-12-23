@@ -15,8 +15,8 @@ from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
 from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
-from tg_feature_cards.duels import target_login
-from tg_feature_cards.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.stream import target_login
 from tg_runtime import ConfigStore, FeatureContext, InMemoryBus
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")

@@ -19,9 +19,8 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from tg_feature_cards.collection_admin import CollectionAdmin
-from tg_feature_cards.domain import Collection
-from tg_feature_cards.sharing import (
+from tg_feature_cards.collections.admin import CollectionAdmin
+from tg_feature_cards.collections.sharing import (
     Package,
     RefusedError,
     allowed_image,
@@ -32,6 +31,7 @@ from tg_feature_cards.sharing import (
     unpack,
     used_images,
 )
+from tg_feature_cards.domain import Collection
 from tg_runtime import ConfigError, CurrentAdmin, log_fields
 
 logger = logging.getLogger(__name__)

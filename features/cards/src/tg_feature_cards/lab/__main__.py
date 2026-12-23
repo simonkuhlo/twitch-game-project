@@ -11,10 +11,10 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from tg_feature_cards import feature
+from tg_feature_cards.collections.library import assemble_feature
 from tg_feature_cards.lab.fights import FIGHTS, load_fights
 from tg_feature_cards.lab.look import STANDARD, Look, template_of
 from tg_feature_cards.lab.server import HOST, create_lab
-from tg_feature_cards.library import assemble_feature
 from tg_runtime import ConfigError, ConfigStore, EmbeddedServer
 
 

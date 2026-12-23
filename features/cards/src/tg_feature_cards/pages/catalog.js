@@ -1,5 +1,5 @@
 // The cards feature's Card catalog page in the admin area: create collections and edit what is
-// in them. The API (collections_api.py) reads and writes the collection's folder; changes
+// in them. The API (collections/api.py) reads and writes the collection's folder; changes
 // apply when the system restarts.
 //
 // Cards have an editor of their own: common fields, weapon stats and character stats have

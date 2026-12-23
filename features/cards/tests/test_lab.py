@@ -16,10 +16,10 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 from tg_feature_cards import CardsGame
 from tg_feature_cards.domain.combat import Attack
+from tg_feature_cards.duels.replay import DATA_VERSION
 from tg_feature_cards.lab.fights import load_fights, showcase
 from tg_feature_cards.lab.look import PARTS, STANDARD, STYLED, Look, look_of, template_of
 from tg_feature_cards.lab.server import create_lab
-from tg_feature_cards.replay import DATA_VERSION
 from tg_runtime import EmbeddedServer
 
 FEATURE = STANDARD.parent.parent

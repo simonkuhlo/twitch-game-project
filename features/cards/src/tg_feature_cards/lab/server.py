@@ -9,10 +9,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, JsonValue
 
-from tg_feature_cards.feature import CardsGame
+from tg_feature_cards.duels.replay import ReplaySettings, replay_data
 from tg_feature_cards.lab.fights import Fight
 from tg_feature_cards.lab.look import Look, look_of, template_of
-from tg_feature_cards.replay import ReplaySettings, replay_data
+from tg_feature_cards.settings import CardsGame
 from tg_runtime import AssetResolver, harden, mount_kit
 
 PAGE = Path(__file__).parent / "page"

@@ -153,7 +153,7 @@ def summary(results: Sequence[CombatResult], names: Sequence[str]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     # Imported here: the feature package imports FastAPI etc., not needed for parsing --help.
     from tg_feature_cards import feature
-    from tg_feature_cards.library import assemble_feature
+    from tg_feature_cards.collections.library import assemble_feature
 
     parser = argparse.ArgumentParser(
         prog="tgame-duel",

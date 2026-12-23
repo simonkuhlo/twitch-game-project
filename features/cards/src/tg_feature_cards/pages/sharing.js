@@ -1,6 +1,6 @@
 // Parts of the Card catalog page that deal with whole collections and files: enable, disable,
 // export and remove a collection, import one from a file, choose or upload an image.
-// The API is in collection_admin.py and sharing_api.py.
+// The API is in admin.py and sharing_api.py of collections/.
 
 import { html, useState, api, ActionButton } from "/static/player.js";
 

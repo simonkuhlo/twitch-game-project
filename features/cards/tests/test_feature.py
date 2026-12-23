@@ -21,7 +21,8 @@ from tg_contracts import (
 from tg_feature_cards import CardsGame, CardsSettings, feature
 from tg_feature_cards.chat import ChatTexts, format_player_page
 from tg_feature_cards.domain import CardKind, Character, WeaponCard, roll_pack
-from tg_feature_cards.feature import RevealSettings, reveal_data
+from tg_feature_cards.reveal import reveal_data
+from tg_feature_cards.settings import RevealSettings
 from tg_runtime import ConfigStore, FeatureContext, InMemoryBus, discover_features
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
