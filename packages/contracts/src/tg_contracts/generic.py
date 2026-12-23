@@ -110,6 +110,11 @@ class FeatureSettingsReported(Event):
     """Why the saved settings are invalid right now, if they are."""
     locked: tuple[SettingsPath, ...] = ()
     """Paths set in a local file or environment variable: saving can't change them."""
+    triggers: dict[str, tuple[TriggerSpec, ...]] = Field(default_factory=dict)
+    """The effective triggers of each action, by the action's name without the feature
+    (``open_pack``). Empty while the saved configuration is invalid (see ``error``)."""
+    locked_triggers: tuple[str, ...] = ()
+    """Actions whose triggers are set in a local file or environment variable."""
 
 
 class SaveFeatureSettings(Command):
@@ -121,14 +126,26 @@ class SaveFeatureSettings(Command):
     version: str
 
 
+class SaveFeatureTriggers(Command):
+    """Write all triggers of one of a feature's actions to its config file; answered with
+    :class:`FeatureSettingsSaved`. Takes effect when the system is restarted."""
+
+    feature: str
+    action: str
+    """Without the feature: ``open_pack``."""
+    triggers: tuple[TriggerSpec, ...]
+    version: str
+
+
 class FeatureSettingsSaved(Event):
     request_id: UUID
-    """``message_id`` of the :class:`SaveFeatureSettings`."""
+    """``message_id`` of the :class:`SaveFeatureSettings` or :class:`SaveFeatureTriggers`."""
     feature: str
     outcome: Literal["saved", "unchanged", "invalid", "stale"]
     """``stale``: the file changed since the settings were read; read them again."""
     message: str = ""
     problems: tuple[SettingsProblem, ...] = ()
+    """Paths are relative to what was saved: the ``settings`` table or the list of triggers."""
     version: str | None = None
     """The new version (after ``saved`` or ``unchanged``)."""
 

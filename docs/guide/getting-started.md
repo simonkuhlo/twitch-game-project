@@ -67,6 +67,7 @@ The game ships without cards, so make a **collection** (or import one you got fr
 5. Under **Packs, rarities and credits**, add a pack with the id `starter`, a name, `1` as an amount, and the rarity `common`, each with weight `1`. *Save*.
 6. Restart the system in the manager, activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
 7. `show_collection Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
+8. To let viewers open the pack with channel points, open the page's tab **Rewards**, switch the pack to *Redeemable*, choose a title and cost, *Save rewards* and restart. The reward appears on your channel once [Twitch](twitch.md) is set up.
 
 Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.
 

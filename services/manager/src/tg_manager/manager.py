@@ -4,9 +4,9 @@ The manager outlives the :class:`System` it runs. Starting the whole system buil
 one from the configuration files (a new bus, new services), so saved settings take effect
 on the next system start or restart. Starting a single service reuses the current build.
 
-It also answers features that edit their own settings over the bus
-(``FeatureSettingsRequested`` / ``SaveFeatureSettings``), with the same editor and checks as
-the settings page.
+It also answers features that edit their own settings and triggers over the bus
+(``FeatureSettingsRequested`` / ``SaveFeatureSettings`` / ``SaveFeatureTriggers``), with the
+same editor and checks as the settings page.
 """
 
 import asyncio
@@ -14,11 +14,11 @@ import logging
 import os
 import threading
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from tg_contracts import (
     Command,
@@ -30,10 +30,12 @@ from tg_contracts import (
     OperatorPromptCleared,
     OperatorPromptRaised,
     SaveFeatureSettings,
+    SaveFeatureTriggers,
     ScenarioChanged,
     ServiceStateChanged,
     SettingsPath,
     SettingsProblem,
+    TriggerSpec,
 )
 from tg_manager.api import (
     ConnectionInfo,
@@ -57,6 +59,7 @@ from tg_manager.config_editor import (
 from tg_manager.config_transfer import ConfigTransfer
 from tg_manager.system import System, build_system, config_sections
 from tg_runtime import (
+    ActionConfig,
     ConfigError,
     ConfigStore,
     ContextFilter,
@@ -322,6 +325,7 @@ class Manager:
             (OperatorPromptCleared, self._on_prompt_cleared),
             (FeatureSettingsRequested, self._on_settings_requested),
             (SaveFeatureSettings, self._on_save_settings),
+            (SaveFeatureTriggers, self._on_save_triggers),
         ]
 
     async def _on_message(self, message: Message) -> None:
@@ -356,7 +360,7 @@ class Manager:
         if self._prompts.pop(event.key, None) is not None:
             self._publish_state()
 
-    # --- features editing their own settings ------------------------------------
+    # --- features editing their own settings and triggers ------------------------------------
 
     async def _on_settings_requested(self, event: FeatureSettingsRequested) -> None:
         section = self.sections.get(f"features/{event.feature}")
@@ -373,13 +377,49 @@ class Manager:
                     "version": view.version,
                     "error": view.error,
                     "locked": tuple(
-                        p for o in view.overrides if (p := _inside_settings(o.path)) is not None
+                        p for o in view.overrides if (p := _inside(SETTINGS, o.path)) is not None
+                    ),
+                    # Raw values can't be read as triggers for sure, so none while invalid.
+                    "triggers": {} if view.error is not None else _triggers(value),
+                    "locked_triggers": tuple(
+                        name
+                        for name in _actions(value)
+                        if any(_touches(_triggers_path(name), o.path) for o in view.overrides)
                     ),
                 }
             )
         await self._require_system().bus.publish(reply)
 
     async def _on_save_settings(self, command: SaveFeatureSettings) -> None:
+        def edit(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+            return {**value, "settings": command.settings}
+
+        await self._save_for_feature(command, edit, SETTINGS)
+
+    async def _on_save_triggers(self, command: SaveFeatureTriggers) -> None:
+        def edit(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+            actions = _actions(value)
+            action = actions.get(command.action)
+            if not isinstance(action, dict):
+                raise SaveRejectedError(
+                    f"Feature {command.feature!r} has no action {command.action!r}"
+                )
+            triggers: list[JsonValue] = [t.model_dump(mode="json") for t in command.triggers]
+            return {
+                **value,
+                "actions": {**actions, command.action: {**action, "triggers": triggers}},
+            }
+
+        await self._save_for_feature(command, edit, _triggers_path(command.action))
+
+    async def _save_for_feature(
+        self,
+        command: SaveFeatureSettings | SaveFeatureTriggers,
+        edit: Callable[[dict[str, JsonValue]], dict[str, JsonValue]],
+        part: ConfigPath,
+    ) -> None:
+        """Save what ``edit`` makes of the feature's whole config, and answer. ``part`` is
+        what the feature edits; problems in it are reported relative to it."""
         bus = self._require_system().bus
         key = f"features/{command.feature}"
 
@@ -404,9 +444,8 @@ class Manager:
             await bus.publish(answer("invalid", f"There is no feature {command.feature!r}"))
             return
         view = self.editor.view(section)
-        edited = {**(view.value if isinstance(view.value, dict) else {})}
-        edited["settings"] = command.settings
         try:
+            edited = edit(view.value if isinstance(view.value, dict) else {})
             # In a thread: the save builds a whole system from a copy of the config to check it.
             changed = await asyncio.to_thread(
                 self.editor.save,
@@ -420,27 +459,49 @@ class Manager:
             return
         except SaveRejectedError as error:
             problems = tuple(
-                SettingsProblem(path=_settings_path(path), message=text)
+                SettingsProblem(
+                    path=path if (inside := _inside(part, path)) is None else inside, message=text
+                )
                 for path, text in error.errors
             )
             await bus.publish(answer("invalid", str(error), problems=problems))
             return
         version = self.editor.view(section).version
         if changed:
-            logger.info("Feature %s saved its settings to %s", command.feature, key)
+            logger.info("Feature %s saved its configuration to %s", command.feature, key)
             self.config_saved()
         await bus.publish(answer("saved" if changed else "unchanged", version=version))
 
 
-def _settings_path(path: ConfigPath) -> SettingsPath:
-    """Where a problem is, relative to the ``settings`` table if it is inside it."""
-    inside = _inside_settings(path)
-    return path if inside is None else inside
+SETTINGS: ConfigPath = ("settings",)
+"""Where a feature's own settings are in its config."""
 
 
-def _inside_settings(path: ConfigPath) -> SettingsPath | None:
-    """A path below a feature config's ``settings`` table, without that first part."""
-    return tuple(path[1:]) if path[:1] == ("settings",) else None
+def _triggers_path(action: str) -> ConfigPath:
+    return ("actions", action, "triggers")
+
+
+def _inside(part: ConfigPath, path: ConfigPath) -> SettingsPath | None:
+    """``path`` relative to ``part`` of a feature's config; ``None`` if it is elsewhere."""
+    return path[len(part) :] if path[: len(part)] == part else None
+
+
+def _touches(a: ConfigPath, b: ConfigPath) -> bool:
+    """One path is inside the other, or they are equal."""
+    return all(x == y for x, y in zip(a, b, strict=False))
+
+
+def _actions(value: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+    actions = value.get("actions")
+    return actions if isinstance(actions, dict) else {}
+
+
+def _triggers(value: Mapping[str, JsonValue]) -> dict[str, tuple[TriggerSpec, ...]]:
+    """The triggers of each action in a feature's valid config."""
+    return {
+        name: ActionConfig.model_validate(action).triggers
+        for name, action in _actions(value).items()
+    }
 
 
 class NoSystemError(RuntimeError):

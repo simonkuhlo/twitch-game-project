@@ -9,13 +9,11 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from tg_contracts import (
-    ChannelPointTrigger,
-    TriggerSpec,
-)
+from tg_contracts import TriggerSpec
 from tg_feature_cards import store
 from tg_feature_cards.domain import Collection, collection_of
 from tg_feature_cards.library import CollectionLibrary, assemble
+from tg_feature_cards.rewards import OPEN_PACK, check_packs_left, trigger_name
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
 from tg_runtime import ConfigError, FeatureStorage, NoReplyError
 
@@ -54,17 +52,34 @@ class CollectionAdmin:
         except NoReplyError, ValidationError:
             return self.settings
 
+    async def saved_triggers(self) -> Sequence[TriggerSpec]:
+        """Of ``open_pack``, as saved in the config now; without a manager, or while the saved
+        config is invalid, what the system runs with."""
+        try:
+            reported = await self.access.read_settings()
+        except NoReplyError:
+            return self.pack_triggers
+        return self.pack_triggers if reported.error else reported.triggers.get(OPEN_PACK, ())
+
     def existing(self, collection_id: str) -> str:
         if collection_id not in self.library.ids():
             raise HTTPException(404, f"There is no collection {collection_id!r}.")
         return collection_id
 
-    def check(self, settings: CardsSettings, collection_id: str, collection: Collection) -> None:
+    def check(
+        self,
+        settings: CardsSettings,
+        triggers: Sequence[TriggerSpec],
+        collection_id: str,
+        collection: Collection,
+    ) -> None:
         """Raises :class:`ConfigError` if ``collection`` doesn't fit the other collections and
-        the settings that refer to it."""
+        the settings and ``open_pack`` triggers that refer to it."""
+        if collection_id in settings.collections:
+            check_packs_left(triggers, collection_id, collection)
         assemble(
             settings,
-            self.pack_triggers,
+            triggers,
             {**self._others(collection_id), collection_id: collection},
         )
 
@@ -90,10 +105,8 @@ class CollectionAdmin:
     async def usage(self, collection_id: str) -> CollectionUsage:
         settings = await self.saved_settings()
         used_by = [
-            f"the reward {trigger.title!r}"
-            if isinstance(trigger, ChannelPointTrigger)
-            else f"the command !{trigger.command}"
-            for trigger in self.pack_triggers
+            trigger_name(trigger)
+            for trigger in await self.saved_triggers()
             if collection_of(trigger.args.get("pack", "")) == collection_id
         ]
         if collection_of(settings.default_character or "") == collection_id:

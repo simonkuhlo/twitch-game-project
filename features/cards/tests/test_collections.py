@@ -4,7 +4,7 @@ import io
 import sqlite3
 import stat
 import zipfile
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from tg_contracts import (
     FeatureSettingsSaved,
     Message,
     SendChatMessage,
+    TriggerSpec,
     Viewer,
 )
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
@@ -337,8 +338,9 @@ async def test_old_ids_get_their_collection_once(tmp_path: Path):
 class FakeManager:
     """Stands in for the manager answering ``ctx.read_settings`` / ``ctx.save_settings``."""
 
-    def __init__(self, settings: CardsSettings) -> None:
-        self.saved: dict[str, JsonValue] = settings.model_dump(mode="json")
+    def __init__(self, loaded: LoadedFeature[CardsSettings]) -> None:
+        self.saved: dict[str, JsonValue] = loaded.settings.model_dump(mode="json")
+        self.triggers = loaded.triggers("open_pack")
         self.present = True
         self.refuses = False
         self.locked: tuple[tuple[str, ...], ...] = ()
@@ -353,6 +355,7 @@ class FakeManager:
                 "settings": self.saved,
                 "version": "v1",
                 "locked": self.locked,
+                "triggers": {"open_pack": self.triggers},
             }
         )
 
@@ -366,6 +369,11 @@ class FakeManager:
         return FeatureSettingsSaved.model_validate(
             {"request_id": ID, "feature": "cards", "outcome": outcome, "message": "no way"}
         )
+
+    async def save_triggers(
+        self, action: str, triggers: Sequence[TriggerSpec], *, version: str
+    ) -> FeatureSettingsSaved:
+        raise NotImplementedError  # see test_rewards.py
 
 
 ID = "00000000-0000-0000-0000-000000000000"
@@ -381,7 +389,7 @@ def loaded(tmp_path: Path, library: CollectionLibrary) -> LoadedFeature[CardsSet
 
 @pytest.fixture
 def manager(loaded: LoadedFeature[CardsSettings]) -> FakeManager:
-    return FakeManager(loaded.settings)
+    return FakeManager(loaded)
 
 
 @pytest.fixture
@@ -456,8 +464,8 @@ async def test_a_refused_edit_says_where_the_problem_is(
     assert bad_card["outcome"] == "invalid"
     assert bad_card["problems"][0]["path"][:2] == ["cards", 1]
     assert "gives rarity" in (await put(cards=[], packs=[PACK]))["problems"][0]["message"]
-    # Valid by itself, but a reward opens the pack.
-    assert "triggers.0.args.pack" in (await put(packs=[]))["message"]
+    # Valid by itself, but a command opens the pack.
+    assert "the command !o opens the pack 'a/all'" in (await put(packs=[]))["message"]
     assert library.version("a") == before
 
 
@@ -729,7 +737,7 @@ async def test_an_import_that_does_not_fit_is_refused(
     before = everything_in(library.folder("a"))
     content = export_of(packs=[])  # a command opens a/all
     preview = await look(client, content, id="a")
-    assert "has: none" in preview["problems"][0]
+    assert "the command !o opens the pack 'a/all'" in preview["problems"][0]
     refused = await install(client, content, id="a", expected=preview["version"])
     assert refused.status_code == 422
 

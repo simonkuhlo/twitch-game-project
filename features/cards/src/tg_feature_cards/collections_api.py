@@ -25,6 +25,7 @@ from tg_contracts import SettingsProblem, TriggerSpec
 from tg_feature_cards.collection_admin import CollectionAdmin, CollectionUsage
 from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, Collection
 from tg_feature_cards.library import CollectionLibrary
+from tg_feature_cards.rewards_api import add_reward_routes
 from tg_feature_cards.saving import SettingsAccess
 from tg_feature_cards.sharing import IMAGE_SUFFIXES
 from tg_feature_cards.sharing_api import add_sharing_routes
@@ -122,6 +123,7 @@ def collections_router(
     router = APIRouter()
     admin_ = CollectionAdmin(library, settings, pack_triggers, running, storage, access)
     add_sharing_routes(router, admin_)
+    add_reward_routes(router, admin_)
 
     def loaded(collection_id: str) -> tuple[Collection | None, str | None]:
         """The collection, or why its file can't be used."""
@@ -217,8 +219,9 @@ def collections_router(
                 problems=problems,
             )
         current = await admin_.saved_settings()
+        triggers = await admin_.saved_triggers()
         try:  # together with the other collections and the settings that refer to it
-            admin_.check(current, collection_id, edited)
+            admin_.check(current, triggers, collection_id, edited)
         except ConfigError as error:
             return CollectionSaved(outcome="invalid", message=f"Not saved: {error}")
         # No await between this check and the write, so no other save can come in between.

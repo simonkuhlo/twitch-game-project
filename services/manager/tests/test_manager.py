@@ -13,6 +13,8 @@ from pydantic import TypeAdapter
 from websockets.exceptions import InvalidStatus
 
 from tg_contracts import (
+    ChannelPointTrigger,
+    ChatCommandTrigger,
     ConnectionStateChanged,
     Event,
     FeatureSettingsReported,
@@ -21,6 +23,7 @@ from tg_contracts import (
     OperatorPromptCleared,
     OperatorPromptRaised,
     SaveFeatureSettings,
+    SaveFeatureTriggers,
     SceneChanged,
 )
 from tg_manager.api import (
@@ -477,6 +480,68 @@ async def test_invalid_feature_settings_are_refused_with_paths(manager: Manager,
 
     unknown = await ask(manager, FeatureSettingsRequested(feature="nope"), FeatureSettingsReported)
     assert unknown.settings is None
+
+
+async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, config: Path):
+    file = config / "features" / "cards.toml"
+    file.parent.mkdir(exist_ok=True)
+    file.write_text('# mine\n[settings]\npage_title = "Deck"\n', encoding="utf-8")
+    manager.build()
+    request_ = FeatureSettingsRequested(feature="cards")
+    reported = await ask(manager, request_, FeatureSettingsReported)
+    assert reported.triggers["open_pack"] == ()
+    assert reported.triggers["duel"] == (ChatCommandTrigger(command="duel"),)
+    assert reported.locked_triggers == ()
+
+    reward = ChannelPointTrigger(title="Open it", cost=5, args={"pack": "gone/pack"})
+    save = SaveFeatureTriggers(
+        feature="cards", action="open_pack", triggers=(reward,), version=reported.version
+    )
+    saved = await ask(manager, save, FeatureSettingsSaved)
+    assert saved.outcome == "saved", (saved.message, saved.problems)
+    assert manager.snapshot().system.config_changed is True
+    text = file.read_text(encoding="utf-8")
+    assert text.startswith('# mine\n[settings]\npage_title = "Deck"\n')
+    assert "cooldown_seconds" not in text
+    again = await ask(manager, request_, FeatureSettingsReported)
+    assert again.triggers == {**reported.triggers, "open_pack": (reward,)}
+
+    assert (await ask(manager, save, FeatureSettingsSaved)).outcome == "stale"
+    broken = reward.model_copy(update={"args": {}})
+    refused = await ask(
+        manager,
+        save.model_copy(update={"triggers": (broken,), "version": again.version}),
+        FeatureSettingsSaved,
+    )
+    assert (refused.outcome, "args.pack is missing" in refused.message) == ("invalid", True)
+    unknown = await ask(
+        manager,
+        save.model_copy(update={"action": "nope", "version": again.version}),
+        FeatureSettingsSaved,
+    )
+    assert (unknown.outcome, "no action 'nope'" in unknown.message) == ("invalid", True)
+    assert file.read_text(encoding="utf-8") == text
+
+
+async def test_triggers_from_a_local_file_are_locked(manager: Manager, config: Path):
+    file = config / "features" / "cards.local.toml"
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("[actions.open_pack]\ntriggers = []\n", encoding="utf-8")
+    manager.build()
+    reported = await ask(
+        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
+    )
+    assert reported.locked_triggers == ("open_pack",)
+    assert reported.locked == ()
+    save = SaveFeatureTriggers(
+        feature="cards",
+        action="open_pack",
+        triggers=(ChatCommandTrigger(command="o", args={"pack": "a/b"}),),
+        version=reported.version,
+    )
+    refused = await ask(manager, save, FeatureSettingsSaved)
+    assert refused.outcome == "invalid"
+    assert [p.path for p in refused.problems] == [()]
 
 
 async def test_snapshot_exposes_web_ui_links(manager: Manager):

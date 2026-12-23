@@ -325,7 +325,7 @@ triggers = [
 
 #### Trigger args
 
-Every trigger can carry `args`, a table of texts that the action receives along with the viewer. This lets one action have several triggers that do slightly different things. Which args an action understands is documented in its feature's README. Example: the cards feature's `open_pack` action opens the pack named by `args.pack`, so each pack is its own reward:
+Every trigger can carry `args`, a table of texts that the action receives along with the viewer. This lets one action have several triggers that do slightly different things. Which args an action understands is documented in its feature's README. Example: the cards feature's `open_pack` action opens the pack named by `args.pack`, so each pack is its own reward (its [Card catalog page](../../features/cards/README.md#card-catalog-editor) can write these for you):
 
 ```toml
 [actions.open_pack]

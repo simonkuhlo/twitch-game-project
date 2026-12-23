@@ -47,3 +47,10 @@ img.preview { width: 64px; height: 64px; object-fit: contain; }
 .new-collection .row { margin: 8px 0; }
 .import-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .import-preview ul { padding-left: 20px; }
+
+.rewards fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.pack-reward { margin-top: 12px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.pack-reward h3 { margin: 0; }
+.pack-reward details { margin-top: 8px; }
+.pack-reward details .fields { margin-top: 8px; }
+.pack-reward input[type="color"] { width: 56px; height: 32px; padding: 3px; }
