@@ -15,8 +15,8 @@ from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin import admin_router
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
-from tg_feature_cards.duels import ArenaFull
-from tg_feature_cards.replay import DATA_VERSION, ReplaySettings
+from tg_feature_cards.duels.replay import DATA_VERSION, ReplaySettings
+from tg_feature_cards.duels.stream import ArenaFull
 from tg_runtime import FeatureStorage, NoReplyError
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")

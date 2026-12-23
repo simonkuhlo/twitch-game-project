@@ -11,7 +11,7 @@ from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin.catalog import AdminPack, AdminSlot
 from tg_feature_cards.domain import Loadout, clean_loadout, loadout_problems, roll_pack
-from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
+from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_feature_cards.settings import CardsGame
 from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
 

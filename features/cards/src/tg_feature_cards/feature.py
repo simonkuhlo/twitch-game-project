@@ -20,9 +20,9 @@ from tg_feature_cards.collections.library import Assembled, CollectionLibrary, a
 from tg_feature_cards.collections.rewards import OPEN_PACK, packs_without_trigger
 from tg_feature_cards.domain import Card, Pack, roll_pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
-from tg_feature_cards.duels import setup_duels
+from tg_feature_cards.duels.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.stream import setup_duels
 from tg_feature_cards.player_api import player_router
-from tg_feature_cards.replay import ReplaySettings, replay_data
 from tg_feature_cards.reveal import reveal_data
 from tg_feature_cards.settings import CardsSettings
 from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
