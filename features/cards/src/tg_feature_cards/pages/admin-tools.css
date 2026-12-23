@@ -1,4 +1,4 @@
-/* The cards feature's admin tool pages (Balancing, Card catalog). */
+/* The cards feature's admin tool pages (Balancing, Simulators, Card catalog). */
 
 .grow { flex: 1; }
 .small { font-size: 13px; }
@@ -7,6 +7,11 @@ ul.error { margin: 8px 0; padding-left: 20px; }
 .balance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 10px 0; }
 .contender { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .contender .row { margin: 4px 0; }
+.contender select { max-width: 100%; }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 10px 0; align-items: start; }
+@media (max-width: 800px) { .sides { grid-template-columns: minmax(0, 1fr); } }
+.side h3 { margin: 0; }
+.side .contender { margin: 8px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;

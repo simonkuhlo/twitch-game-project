@@ -1,0 +1,9 @@
+/* Start: the box unfolds, the fighters come in from their sides, then their health fills up. */
+.duel-backdrop { --enter: duel-unfold calc(0.3 * var(--intro)) ease-out both; }
+.duel-fighter { --enter: duel-step-in calc(0.4 * var(--intro)) cubic-bezier(.2, .9, .3, 1.1) calc(0.12 * var(--intro)) backwards; }
+.duel-info { --enter: tg-show calc(0.2 * var(--intro)) ease-out calc(0.42 * var(--intro)) backwards; }
+.duel-health > i:first-child { animation: duel-fill calc(0.4 * var(--intro)) ease-out calc(0.55 * var(--intro)) both; }
+
+@keyframes duel-unfold { from { opacity: 0; transform: scaleX(0.3); } }
+@keyframes duel-step-in { from { opacity: 0; translate: calc(var(--toward) * -0.6 * var(--size)); } }
+@keyframes duel-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }

@@ -1,0 +1,2 @@
+/* All equipped cards are always visible and light up when used. */
+.duel-flash { display: none; }

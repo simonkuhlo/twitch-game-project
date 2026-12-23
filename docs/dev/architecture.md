@@ -279,8 +279,8 @@ References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-we
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
 - Handles `PlayCue`. A `CueResolver` maps the cue key to the feature's `[cues.*]` config, producing a `CueMessage` (`cue`, `template_url`, `assets_url`, `duration_ms`, `data`). A `Broadcaster` sends it as JSON to every connected page.
-- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/static/common/*` (the [frontend kit](#frontend-kit), for `theme.css`), `/theme.css` (the file set as `theme_css`, an empty stylesheet when it isn't set, no caching), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` (from `tg_runtime`, shared with the player page) checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
-- The page logic is in `tg_overlay/web/overlay.js`; see [Overlay](../guide/overlay.md) for template rules.
+- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/static/common/*` (the [frontend kit](#frontend-kit), for `theme.css`, `cues.css` and `template.js`), `/theme.css` (the file set as `theme_css`, an empty stylesheet when it isn't set, no caching), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` (from `tg_runtime`, shared with the player page) checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
+- The page logic is in `tg_overlay/web/overlay.js`, the template engine in the kit's `template.js`; see [Overlay](../guide/overlay.md) for template rules.
 - `bound_port` and the `listening` event expose the actual port. Tests use `port = 0` to get any free port.
 
 ## Web servers (`tg_runtime.webserver`)
@@ -315,8 +315,10 @@ import { html, render, useState, api, useSocket, ActionButton } from "/static/co
 | `components.js` | `ActionButton` (runs an async action, disabled meanwhile, optional `confirm`), `StatusPill`, `Banner`, `loadStyles(href)`. They render class names only; each UI's stylesheet styles them |
 | `form/` | The [schema form](#the-schema-form) |
 | `theme.css` | The shared look: `--tg-*` design tokens (colours, radius, shadow, font). `player.css` imports it, the overlay page links it; see [Overlay → Theme](../guide/overlay.md#theme) |
+| `template.js` | `renderTemplate(source, data)`: the [cue template](../guide/overlay.md) engine, for the overlay page and for tools that preview cues. Not part of `kit.js` |
+| `cues.css` | The stage cues are shown on and the building blocks every cue may use. Same users |
 
-The player page's `/static/player.js` re-exports the kit, so feature pages that import from it keep working. The overlay serves the kit too, but uses only `theme.css` from it: OBS shows only templates there.
+The player page's `/static/player.js` re-exports the kit, so feature pages that import from it keep working. The overlay serves the kit too, but uses only `theme.css`, `cues.css` and `template.js` from it: OBS shows only templates there.
 
 ### The schema form
 

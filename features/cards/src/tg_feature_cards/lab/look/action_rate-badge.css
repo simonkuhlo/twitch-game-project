@@ -1,0 +1,11 @@
+/* The time until the next action: a small badge on the portrait. */
+.duel-action {
+  z-index: 1;
+  bottom: -12px;
+  width: 46px;
+  height: 46px;
+  border: 3px solid var(--tg-border);
+  background: var(--tg-panel-2);
+}
+[data-side="0"] .duel-action { left: -12px; }
+[data-side="1"] .duel-action { right: -12px; }

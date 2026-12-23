@@ -1,0 +1,9 @@
+/* End: the winner steps forward, everyone else fades into the background. */
+.duel-fighter[data-won="false"] { --leave: duel-step-back 700ms ease-in-out var(--end) forwards; }
+.duel-fighter[data-won="true"] .duel-portrait {
+  transform-origin: 50% 100%; /* grows upwards, not over the name */
+  --leave: duel-glow 700ms ease-out var(--end) forwards, duel-step-up 700ms var(--tg-ease-pop) var(--end) forwards;
+}
+
+@keyframes duel-step-back { to { opacity: 0.35; filter: grayscale(1); } }
+@keyframes duel-step-up { to { scale: 1.15; } }

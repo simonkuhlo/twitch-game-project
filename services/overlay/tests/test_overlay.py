@@ -91,6 +91,9 @@ def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
     page = client.get("/").text
     assert page.index("/static/common/theme.css") < page.index('/theme.css"')
     assert "--tg-panel" in client.get("/static/common/theme.css").text
+    assert "/static/common/cues.css" in page
+    assert "#stage" in client.get("/static/common/cues.css").text
+    assert "renderTemplate" in client.get("/static/common/template.js").text
     css = client.get("/theme.css")
     assert (css.status_code, css.text) == (200, ""), "no theme_css: an empty stylesheet"
     assert css.headers["content-type"].startswith("text/css")

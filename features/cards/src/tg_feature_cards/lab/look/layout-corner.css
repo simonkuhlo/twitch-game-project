@@ -1,0 +1,46 @@
+/* A small box in a corner: everything about a fighter is below their portrait. */
+.duel {
+  --size: 110px;
+  --face: 0.81;
+  --zoom: calc(var(--screen) * var(--scale));
+  --part: 1;
+  --apart: max(150px * var(--gap), 124px); /* closer, the health bars would touch */
+  --fit: min(max(0.75, 2 - var(--rows)), 2.2 / var(--rows)); /* fits the screen at any scale */
+  --content: 250px; /* one fighter's height, depending on what is shown */
+  --row: calc(var(--content) * var(--fit));
+  --lift: calc(var(--row) / 2 - 70px * var(--fit));
+  --width: calc(2 * var(--apart) + 270px);
+  --height: calc(var(--rows) * var(--row) + 24px);
+  --margin: calc(24px * var(--screen));
+  position: fixed;
+  z-index: -1;
+}
+.duel[data-activation="cards"] { --content: 196px; }
+.duel[data-activation="loadout"] { --content: 284px; }
+.duel[data-corner^="top"] { top: var(--margin); }
+.duel[data-corner^="bottom"] { bottom: var(--margin); }
+.duel[data-corner$="left"] { left: var(--margin); }
+.duel[data-corner$="right"] { right: var(--margin); }
+
+.duel-info { top: 70px; left: -120px; width: 240px; text-align: center; }
+.duel-name { font-size: 22px; }
+/* Many cards share the width: they get smaller instead of leaving the box. */
+:is(.duel-weapons, .duel-traits) { gap: 6px; }
+.duel-weapons > .duel-tile { flex: 0 1 48px; height: auto; aspect-ratio: 1; }
+.duel-traits > .duel-tile { flex: 0 1 28px; height: auto; aspect-ratio: 1; }
+/* No room beside the fighter: traits are small and below each other, next to the portrait. */
+.duel-flash { scale: 0.7; }
+.duel-flash:not([data-lane="0"]) {
+  left: calc(var(--toward) * 68px - 44px);
+  top: calc(-100px + (var(--lane) - 1) * 66px);
+}
+/* At the bottom, so it doesn't hide the names. */
+.duel-result {
+  top: auto;
+  bottom: 8px;
+  translate: -50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 94%;
+  font-size: 30px;
+}

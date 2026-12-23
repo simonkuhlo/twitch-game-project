@@ -1,0 +1,2 @@
+/* Used cards flash on their fighter; nothing else shows the loadout. */
+.duel-weapons, .duel-traits { display: none; }

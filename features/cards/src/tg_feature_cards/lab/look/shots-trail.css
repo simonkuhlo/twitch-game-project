@@ -1,0 +1,25 @@
+/* Shots: the whole line is there at once and hangs in the air as smoke. */
+.duel-line {
+  background: linear-gradient(90deg, transparent, var(--tone) 25%);
+  animation: duel-thin-out 420ms ease-out var(--at);
+}
+.duel-smoke {
+  display: block;
+  left: 0;
+  top: calc(-13px * var(--grow));
+  width: 100%;
+  height: calc(26px * var(--grow));
+  background: linear-gradient(transparent, rgb(120 112 100 / 75%), transparent);
+  mask: linear-gradient(90deg, #000 60%, transparent);
+  animation: duel-drift 900ms ease-out var(--at);
+}
+.duel-attack:not([data-type="melee"]) > .duel-impact { scale: 0.8; animation: duel-burst 260ms ease-out var(--at); }
+
+@keyframes duel-thin-out {
+  from, 25% { opacity: 1; }
+  to { opacity: 0; transform: scaleY(0.2); }
+}
+@keyframes duel-drift {
+  from { opacity: 0.9; transform: scaleY(0.4); }
+  to { opacity: 0; transform: translateY(-8px) scaleY(1.7); }
+}

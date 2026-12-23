@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>The overlay</title>
+  <!-- The overlay page's styles; only the background is the lab's. -->
+  <link rel="stylesheet" href="/static/common/theme.css">
+  <link rel="stylesheet" href="/static/common/cues.css">
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body[data-background="dark"] {
+      background:
+        radial-gradient(ellipse 700px 300px at 70% 45%, #46505a, transparent),
+        linear-gradient(#20272e 0 45%, #2f2a22 60%, #15130f);
+    }
+    body[data-background="bright"] {
+      background:
+        radial-gradient(ellipse 500px 160px at 25% 20%, #fff, transparent),
+        linear-gradient(#8cc4ee 0 45%, #a9c46c 46%, #6e8f3c);
+    }
+    body[data-background="busy"] {
+      background:
+        repeating-linear-gradient(63deg, #7d4b2a 0 38px, #d9b36a 38px 61px, #35505a 61px 120px, #9fb7a0 120px 143px),
+        #444;
+    }
+  </style>
+</head>
+<body><main id="stage"></main></body>
+</html>

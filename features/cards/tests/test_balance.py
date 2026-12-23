@@ -1,9 +1,11 @@
 """Balancing: many duels between loadouts, with the shipped catalog."""
 
+import random
+
 import pytest
 
 from tg_feature_cards import CardsGame
-from tg_feature_cards.domain.balance import Contender, balance, equip
+from tg_feature_cards.domain.balance import Contender, balance, equip, random_loadout
 
 
 @pytest.fixture
@@ -25,6 +27,16 @@ def test_equip_places_cards_like_auto_equip(settings: CardsGame):
         equip(settings, "nobody", [])
     with pytest.raises(ValueError, match="unknown cards"):
         equip(settings, "gunslinger", ["nope"])
+
+
+def test_random_loadouts_fit_and_have_a_weapon(settings: CardsGame):
+    picked = [random_loadout(settings, random.Random(seed)) for seed in range(200)]
+    for character, cards in picked:
+        equip(settings, character, cards)  # raises if they don't fit
+        assert settings.card_by_id[cards[0]].kind == "weapon"
+        assert len(set(cards)) == len(cards)
+    assert {character for character, _ in picked} == {c.id for c in settings.characters}
+    assert len({len(cards) for _, cards in picked}) > 3, "some carry little, some a lot"
 
 
 def test_matrix_is_mirrored_and_counts_every_duel(settings: CardsGame):

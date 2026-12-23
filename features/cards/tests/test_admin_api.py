@@ -1,23 +1,23 @@
 """The admin API, behind a stand-in for the web server that logs in an admin."""
 
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
 import pytest
 from fastapi import FastAPI, Request, Response
 from pydantic import JsonValue
 
-from tg_contracts import (
-    Viewer,
-)
+from tg_contracts import FeatureSettingsReported, FeatureSettingsSaved, Viewer
 from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin_api import admin_router
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels import ArenaFull
-from tg_runtime import FeatureStorage
+from tg_feature_cards.replay import DATA_VERSION, ReplaySettings
+from tg_runtime import FeatureStorage, NoReplyError
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
@@ -274,15 +274,46 @@ class Previews:
     def __init__(self) -> None:
         self.packs: list[tuple[str, Pack, list[Card]]] = []
         self.duels: list[tuple[CombatResult, list[Combatant]]] = []
+        self.replays: list[ReplaySettings] = []
         self.full = False
 
     async def preview_pack(self, *, viewer: str, pack: Pack, cards: Sequence[Card]) -> None:
         self.packs.append((viewer, pack, list(cards)))
 
-    async def preview_duel(self, *, result: CombatResult, fighters: Sequence[Combatant]) -> None:
+    async def preview_duel(
+        self, *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+    ) -> None:
         if self.full:
             raise ArenaFull("The arena is full. Try again when the current replay is done.")
         self.duels.append((result, list(fighters)))
+        self.replays.append(replay)
+
+
+class FakeManager:
+    """Stands in for the manager answering ``ctx.read_settings`` / ``ctx.save_settings``."""
+
+    def __init__(self) -> None:
+        self.saved: dict[str, JsonValue] = {"collections": ["demo"], "duels": {"cooldown": 5}}
+        self.locked: tuple[tuple[str, ...], ...] = ()
+        self.present = True
+
+    async def read_settings(self) -> FeatureSettingsReported:
+        if not self.present:
+            raise NoReplyError("nobody")
+        return FeatureSettingsReported(
+            request_id=uuid4(),
+            feature="cards",
+            settings=self.saved,
+            version="v1",
+            locked=self.locked,
+        )
+
+    async def save_settings(
+        self, settings: Mapping[str, JsonValue], *, version: str
+    ) -> FeatureSettingsSaved:
+        assert version == "v1"
+        self.saved = dict(settings)
+        return FeatureSettingsSaved(request_id=uuid4(), feature="cards", outcome="saved")
 
 
 @pytest.fixture
@@ -291,10 +322,16 @@ def previews() -> Previews:
 
 
 @pytest.fixture
+def manager() -> FakeManager:
+    return FakeManager()
+
+
+@pytest.fixture
 async def sim_client(
     settings: CardsGame,
     storage: FeatureStorage,
     previews: Previews,
+    manager: FakeManager,
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     app = FastAPI()
 
@@ -313,6 +350,7 @@ async def sim_client(
             random.Random(1),
             preview_pack=previews.preview_pack,
             preview_duel=previews.preview_duel,
+            access=manager,
         ),
         prefix="/admin",
     )
@@ -364,9 +402,9 @@ async def test_duel_preview_simulates_and_enqueues_without_side_effects(
     previews: Previews,
 ):
     body = {
-        "contenders": [
-            {"name": "Alice", "character": "gunslinger", "cards": ["golden_revolver"]},
-            {"name": "Bob", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+        "sides": [
+            [{"name": "Alice", "character": "gunslinger", "cards": ["golden_revolver"]}],
+            [{"name": "Bob", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
         ],
         "seed": 7,
     }
@@ -374,7 +412,7 @@ async def test_duel_preview_simulates_and_enqueues_without_side_effects(
     assert response.status_code == 200
     result = response.json()
     assert result["seed"] == 7
-    assert result["winner"] in {"Alice", "Bob", None}
+    assert result["winners"] in (["Alice"], ["Bob"], [])
     assert result["duration"] > 0
     assert len(previews.duels) == 1
     combat_result, fighters = previews.duels[0]
@@ -390,9 +428,9 @@ async def test_duel_preview_rejects_bad_loadout_and_full_arena(
     sim_client: httpx2.AsyncClient, previews: Previews
 ):
     bad: dict[str, JsonValue] = {
-        "contenders": [
-            {"name": "A", "character": "gunslinger", "cards": ["nope"]},
-            {"name": "B", "character": "gunslinger", "cards": []},
+        "sides": [
+            [{"name": "A", "character": "gunslinger", "cards": ["nope"]}],
+            [{"name": "B", "character": "gunslinger", "cards": []}],
         ],
     }
     response = await sim_client.post("/admin/simulate/duel", json=bad)
@@ -400,9 +438,9 @@ async def test_duel_preview_rejects_bad_loadout_and_full_arena(
 
     previews.full = True
     body = {
-        "contenders": [
-            {"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]},
-            {"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+        "sides": [
+            [{"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]}],
+            [{"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
         ],
         "seed": 1,
     }
@@ -414,3 +452,110 @@ async def test_catalog_summary_includes_packs_for_simulators(client: httpx2.Asyn
     data = (await client.get("/admin/catalog")).json()
     assert [p["id"] for p in data["packs"]] == ["starter", "armory", "tricks"]
     assert any(c["kind_name"] == "Character" for c in data["all_cards"])
+
+
+DUEL: dict[str, JsonValue] = {
+    "sides": [
+        [{"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]}],
+        [{"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
+    ],
+}
+
+
+def armed(*names: str) -> list[JsonValue]:
+    return [{"name": n, "character": "gunslinger", "cards": ["golden_revolver"]} for n in names]
+
+
+async def test_duel_preview_with_several_fighters_per_side(
+    sim_client: httpx2.AsyncClient, previews: Previews
+):
+    unarmed: JsonValue = {"name": "Dummy", "character": "gunslinger", "cards": []}
+    body: dict[str, JsonValue] = {"sides": [armed("A", "B", "C"), [unarmed]]}
+    response = await sim_client.post("/admin/simulate/duel", json=body)
+    assert response.status_code == 200
+    assert response.json()["winners"] == ["A", "B", "C"]
+    [(_, fighters)] = previews.duels
+    assert [f.name for f in fighters] == ["A", "B", "C", "Dummy"]
+
+
+@pytest.mark.parametrize(
+    ("sides", "problem"),
+    [
+        ([armed("A"), []], "1 to 5 fighters"),
+        ([armed("A"), armed(*"BCDEFG")], "1 to 5 fighters"),
+        ([armed("A", "B"), armed("B")], "different name"),
+    ],
+)
+async def test_duel_preview_refuses_wrong_sides(
+    sim_client: httpx2.AsyncClient, previews: Previews, sides: JsonValue, problem: str
+):
+    response = await sim_client.post("/admin/simulate/duel", json={"sides": sides})
+    assert response.status_code == 422
+    assert problem in response.json()["detail"][0]
+    assert previews.duels == []
+
+
+async def test_random_fighters_can_fight(sim_client: httpx2.AsyncClient):
+    fighters = (await sim_client.get("/admin/simulate/fighters?count=4")).json()
+    assert len(fighters) == 4
+    named: list[JsonValue] = [{"name": str(i), **fighter} for i, fighter in enumerate(fighters)]
+    body: dict[str, JsonValue] = {"sides": [named[:2], named[2:]]}
+    assert (await sim_client.post("/admin/simulate/duel", json=body)).status_code == 200
+
+
+async def test_duel_preview_can_try_out_replay_settings(
+    sim_client: httpx2.AsyncClient, previews: Previews, settings: CardsGame, manager: FakeManager
+):
+    before = dict(manager.saved)
+    assert (await sim_client.post("/admin/simulate/duel", json=DUEL)).status_code == 200
+    tried: dict[str, JsonValue] = {"speed": 0.5, "usual_rate": "lasting"}
+    response = await sim_client.post("/admin/simulate/duel", json=DUEL | {"replay": tried})
+    assert response.status_code == 200
+    assert previews.replays == [
+        settings.duels.replay,
+        ReplaySettings(speed=0.5, usual_rate="lasting"),
+    ]
+    assert manager.saved == before, "trying out saves nothing"
+
+    tried["usual_rate"] = "round"
+    response = await sim_client.post("/admin/simulate/duel", json=DUEL | {"replay": tried})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "replay", "usual_rate"]
+
+
+async def test_replay_settings_are_saved_through_the_manager(
+    sim_client: httpx2.AsyncClient, manager: FakeManager
+):
+    options = (await sim_client.get("/admin/simulate/replay")).json()
+    assert options["replay"] == ReplaySettings().model_dump(mode="json")
+    assert "usual_rate" in options["json_schema"]["properties"]
+    assert options["data_version"] == DATA_VERSION
+
+    changed = options["replay"] | {"speed": 0.5}
+    assert (await sim_client.put("/admin/simulate/replay", json=changed)).status_code == 200
+    assert manager.saved == {
+        "collections": ["demo"],
+        "duels": {"cooldown": 5, "replay": changed},
+    }
+    assert (await sim_client.get("/admin/simulate/replay")).json()["replay"] == changed
+
+
+@pytest.mark.parametrize("locked", [("duels",), ("duels", "replay", "speed")])
+async def test_replay_settings_locked_elsewhere_are_not_saved(
+    sim_client: httpx2.AsyncClient, manager: FakeManager, locked: tuple[str, ...]
+):
+    before = manager.saved
+    manager.locked = (("collections",), locked)
+    response = await sim_client.put("/admin/simulate/replay", json={})
+    assert response.status_code == 409
+    assert "duels.replay" in response.json()["detail"]
+    assert manager.saved == before
+
+
+async def test_without_a_manager_the_replay_settings_can_only_be_tried(
+    sim_client: httpx2.AsyncClient, manager: FakeManager, settings: CardsGame
+):
+    manager.present = False
+    options = (await sim_client.get("/admin/simulate/replay")).json()
+    assert options["replay"] == settings.duels.replay.model_dump(mode="json")
+    assert (await sim_client.put("/admin/simulate/replay", json={})).status_code == 503

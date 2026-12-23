@@ -37,7 +37,7 @@ from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules
 from tg_feature_cards.duels import DuelSettings, setup_duels
 from tg_feature_cards.library import Assembled, CollectionLibrary, assemble, load_enabled
 from tg_feature_cards.player_api import player_router
-from tg_feature_cards.replay import character_images, replay_data
+from tg_feature_cards.replay import ReplaySettings, replay_data
 from tg_feature_cards.sharing import CollectionLimits
 from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
 
@@ -87,6 +87,14 @@ class BalancingSettings(StrictModel):
     """Most duels one run of the page may simulate (pairs times runs); about 4000 per second."""
 
 
+class SimulatorSettings(StrictModel):
+    """The admin area's *Simulators* page."""
+
+    max_per_side: int = Field(default=5, ge=1)
+    """Most fighters on one side of a test duel. The more there are, the smaller the overlay
+    shows them."""
+
+
 class NewCollection(StrictModel):
     """What a collection created on the *Card catalog* page starts with."""
 
@@ -121,6 +129,7 @@ class CardsRules(StrictModel):
     simulators_title: str = Field(default="Simulators", min_length=1)
     """Name of the admin area's overlay simulator page."""
     balancing: BalancingSettings = BalancingSettings()
+    simulators: SimulatorSettings = SimulatorSettings()
 
     def image_of(self, card: Card) -> str:
         return card.image or self.images.of(card.kind)
@@ -296,12 +305,25 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     async def find_players(query: str, limit: int) -> list[Viewer]:
         return await storage.run(partial(store.find_players, query=query, limit=limit))
 
+    def duel_cue(
+        result: CombatResult,
+        fighters: Sequence[Combatant],
+        replay: ReplaySettings = settings.duels.replay,
+    ) -> tuple[dict[str, JsonValue], int]:
+        return replay_data(
+            result,
+            fighters,
+            replay=replay,
+            image_of=settings.image_of,
+            color_of=lambda card: settings.rarities[card.rarity].color,
+        )
+
     enqueue_duel = setup_duels(
         ctx,
         settings,
         settings.combat,
         settings.duels,
-        settings.images.character,
+        duel_cue,
         storage,
         auto_equip=settings.auto_equip,
     )
@@ -314,20 +336,19 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             **reveal_data(settings, viewer, pack, cards),
         )
 
-    images = character_images(settings.characters, settings.images.character)
-
-    async def preview_duel(*, result: CombatResult, fighters: Sequence[Combatant]) -> None:
-        cue, duration_ms = replay_data(
-            result,
-            fighters,
-            replay=settings.duels.replay,
-            cards=settings.card_by_id,
-            character_image=images,
-        )
+    async def preview_duel(
+        *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+    ) -> None:
+        cue, duration_ms = duel_cue(result, fighters, replay)
         await enqueue_duel(cue=cue, duration_ms=duration_ms)
 
     router = admin_router(
-        settings, storage, rng, preview_pack=preview_pack, preview_duel=preview_duel
+        settings,
+        storage,
+        rng,
+        preview_pack=preview_pack,
+        preview_duel=preview_duel,
+        access=ctx,
     )
     router.include_router(_collections(ctx, library, assembled, storage))
     ctx.admin(

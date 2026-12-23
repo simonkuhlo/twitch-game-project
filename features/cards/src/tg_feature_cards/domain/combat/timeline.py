@@ -39,6 +39,26 @@ class CombatStarted(_Event):
     """Fighter names in initiative order: who goes first when things happen at the same time."""
 
 
+class Waiting(_Event):
+    """A fighter starts waiting for their next action."""
+
+    type: Literal["waiting"] = "waiting"
+    fighter: str
+    until: float
+    """When they act: ``until - t`` is the action rate that counts for this wait."""
+    base_rate: float
+    """The character card's action rate, to tell whether this wait is unusually long."""
+    lasting_rate: float
+    """The action rate without temporary effects (modifiers with a duration)."""
+
+
+class Idled(_Event):
+    """A fighter's turn came, but none of their weapons was ready."""
+
+    type: Literal["idled"] = "idled"
+    fighter: str
+
+
 class TraitFired(_Event):
     type: Literal["trait_fired"] = "trait_fired"
     fighter: str
@@ -102,6 +122,15 @@ class Attack(_Event):
     """Ammo left in the weapon; ``None``: never needs reloading."""
 
 
+class Cycling(_Event):
+    type: Literal["cycling"] = "cycling"
+    fighter: str
+    weapon: str
+    slot: int
+    until: float
+    """When the weapon is ready again."""
+
+
 class Reloading(_Event):
     type: Literal["reloading"] = "reloading"
     fighter: str
@@ -145,10 +174,13 @@ class CombatEnded(_Event):
 
 type TimelineEvent = Annotated[
     CombatStarted
+    | Waiting
+    | Idled
     | TraitFired
     | ModifierAdded
     | ModifierEnded
     | Attack
+    | Cycling
     | Reloading
     | Reloaded
     | HealthSet

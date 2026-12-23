@@ -31,6 +31,7 @@ TIMEOUT_S = 20
 class LiveSystem:
     manager_url: str
     player_url: str
+    overlay_url: str
     config: Path
 
 
@@ -88,11 +89,16 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
             assert manager.system is not None
             player = manager.system.game.web
             assert player is not None
-            # The game host binds it while starting; PlayerWeb has no event to wait for.
-            while player.bound_port is None:  # noqa: ASYNC110
+            overlay = manager.system.overlay
+            # The services bind them while starting; there is no event to wait for.
+            while player.bound_port is None or overlay.bound_port is None:  # noqa: ASYNC110
                 await asyncio.sleep(0.05)
             # The player page at localhost, like the links to it: a login belongs to one host name.
-            urls = (f"http://127.0.0.1:{web.bound_port}", f"http://localhost:{player.bound_port}")
+            urls = (
+                f"http://127.0.0.1:{web.bound_port}",
+                f"http://localhost:{player.bound_port}",
+                f"http://127.0.0.1:{overlay.bound_port}",
+            )
             running.append(
                 _Running(asyncio.get_running_loop(), stop, LiveSystem(*urls, config=config))
             )
@@ -476,3 +482,52 @@ def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):
     expect(player).to_be_visible()
     expect(overlay).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))
     expect(player).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))
+
+
+def test_replay_settings_are_tried_on_the_overlay_and_saved(live: LiveSystem, page: Page):
+    overlay = page.context.new_page()
+    problems: list[str] = []
+    overlay.on("pageerror", lambda error: problems.append(str(error)))
+    overlay.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
+    with overlay.expect_websocket() as socket:
+        overlay.goto(live.overlay_url)
+    assert socket.value.url.endswith("/ws")
+
+    def field(path: str) -> Locator:
+        return page.locator(f".field[data-path='{path}']")
+
+    log_in(live, page)
+    page.goto(f"{live.player_url}/admin")
+    page.get_by_role("button", name="Simulators").click()
+    page.get_by_text("Replay settings").click()
+    field('["usual_rate"]').get_by_role("combobox").select_option('"lasting"')
+    play = page.get_by_role("button", name="Play on overlay").last
+    save = page.get_by_role("button", name="Save for real duels")
+    config = live.config / "features" / "cards.toml"
+
+    left = page.locator(".side").first
+    left.get_by_role("button", name="Add random fighter").click()
+    expect(left.locator(".contender")).to_have_count(2)
+    page.get_by_role("button", name="Randomize everyone").click()
+    expect(page.locator(".contender").filter(has_text="No cards")).to_have_count(0)
+
+    play.click()
+    duel = overlay.locator(".duel")
+    expect(duel).to_have_attribute("data-layout", "compact")
+    expect(duel.locator(".duel-name")).to_have_text(["Fighter 1", "Fighter 3", "Fighter 2"])
+    # Scaled to the size of the page, whatever it is.
+    box, size = duel.locator(".duel-scene").bounding_box(), overlay.viewport_size
+    assert box is not None
+    assert size is not None
+    screen = min(size["width"] / 1920, size["height"] / 1080)
+    assert box["width"] == pytest.approx(1300 * screen, abs=1)  # pyright: ignore[reportUnknownMemberType]
+    assert "usual_rate" not in config.read_text(encoding="utf-8"), "only tried out"
+
+    field('["speed"]').get_by_role("spinbutton").fill("0")
+    save.click()
+    expect(field('["speed"]').locator(".field-error")).to_contain_text("greater than 0")
+    field('["speed"]').get_by_role("spinbutton").fill("1")
+    save.click()
+    expect(page.get_by_text("Real duels use it after a restart")).to_be_visible()
+    assert 'usual_rate = "lasting"' in config.read_text(encoding="utf-8")
+    assert problems == []

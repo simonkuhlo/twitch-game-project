@@ -13,7 +13,7 @@ import logging
 import random
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -27,7 +27,7 @@ from tg_feature_cards.chat import fit_chat_message
 from tg_feature_cards.domain import Catalog, Loadout, StrictModel
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, combatant, simulate
 from tg_feature_cards.domain.duels import Challenge, Challenges, Duelist
-from tg_feature_cards.replay import ReplaySettings, character_images, replay_data
+from tg_feature_cards.replay import ReplaySettings
 from tg_runtime import FeatureContext, FeatureStorage, log_fields
 
 logger = logging.getLogger(__name__)
@@ -121,6 +121,14 @@ class ArenaFull(Exception):
     """The duel replay queue can't take more replays now."""
 
 
+class ReplayCue(Protocol):
+    """Makes a fight's ``duel`` cue: its data and duration in milliseconds."""
+
+    def __call__(
+        self, result: CombatResult, fighters: Sequence[Combatant]
+    ) -> tuple[dict[str, JsonValue], int]: ...
+
+
 class DuelPreview(Protocol):
     async def __call__(self, *, cue: dict[str, JsonValue], duration_ms: int) -> None: ...
 
@@ -138,14 +146,15 @@ def setup_duels[S: BaseModel](
     catalog: Catalog,
     combat: CombatRules,
     duels: DuelSettings,
-    character_image: str,
+    cue_of: ReplayCue,
     storage: FeatureStorage,
     *,
     auto_equip: bool = True,
     clock: Callable[[], float] = time.monotonic,
     rng: random.Random | None = None,
 ) -> DuelPreview:
-    """Register the duel actions. ``clock`` and ``rng`` can be replaced in tests.
+    """Register the duel actions. ``cue_of`` makes the replay of a fight; ``clock`` and
+    ``rng`` can be replaced in tests.
 
     Returns a callable that enqueues a silent duel replay (overlay only, no chat, no DB).
     It raises :class:`ArenaFull` when the arena is as full as real duels allow.
@@ -156,7 +165,6 @@ def setup_duels[S: BaseModel](
     playing = False
     worker: asyncio.Task[None] | None = None
     rng = rng or random.Random()
-    images = character_images(catalog.characters, character_image)
 
     async def say(text: str, event: ActionTriggered | None = None) -> None:
         reply_to = event.chat_message_id if event else None
@@ -307,13 +315,7 @@ def setup_duels[S: BaseModel](
             "draw" if result.winner is None else f"{(a, b)[result.winner].name} wins",
             extra=log_fields(seed=seed, duration=result.duration),
         )
-        cue, duration_ms = replay_data(
-            result,
-            (a, b),
-            replay=duels.replay,
-            cards=catalog.card_by_id,
-            character_image=images,
-        )
+        cue, duration_ms = cue_of(result, (a, b))
         enqueue(
             Replay(
                 cue=cue,

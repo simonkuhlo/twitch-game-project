@@ -1,0 +1,59 @@
+<div class="duel" data-layout="[[layout]]" data-corner="[[corner]]" data-activation="[[activation]]"
+  style="--scale: [[scale]]; --gap: [[gap]]; --rows: {{ rows }}; --intro: {{ intro_ms }}ms; --end: {{ end_ms }}ms; --total: calc({{ end_ms }}ms + {{ outro_ms }}ms); --card: {{ card_ms }}ms">
+  <div class="duel-scene">
+    <div class="duel-backdrop tg-panel"></div>
+    {{#each fighters}}
+    <section class="duel-fighter" data-side="{{ side }}" data-won="{{ won }}" style="--offset: {{ offset }}">
+      <div class="duel-portrait" data-died="{{ died }}" style="--died: {{ died_ms }}ms">
+        <div class="duel-action">
+          {{#each waits}}<span class="duel-progress" data-pace="{{ pace }}" data-busy="{{ busy }}" style="--at: {{ at_ms }}ms; --dur: {{ dur_ms }}ms; --fill: {{ fill }}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="25" pathLength="100"/></svg><i></i></span>{{/each}}
+          {{#each actions}}<i class="duel-blink" data-action="{{ action }}" style="--at: {{ at_ms }}ms"></i>{{/each}}
+        </div>
+        <img src="{{ $assets }}/{{ image }}" alt="">
+        {{#each effects}}<i class="duel-effect" data-effect="{{ effect }}" style="--at: {{ at_ms }}ms"></i>{{/each}}
+      </div>
+      <div class="duel-info">
+        <div class="duel-name">{{ name }}</div>
+        <div class="duel-health">
+          <i></i>
+          {{#each health}}<i style="--at: {{ at_ms }}ms; --pct: {{ pct }}%"></i>{{/each}}
+        </div>
+        <div class="duel-weapons">
+          {{#each weapons}}
+          <div class="duel-tile" data-kind="weapon">
+            <img src="{{ $assets }}/{{ image }}" alt="">
+            {{#each cycling}}<span class="duel-progress" data-state="cycling" data-busy="{{ busy }}" style="--at: {{ at_ms }}ms; --dur: {{ dur_ms }}ms; --fill: {{ fill }}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45.5" pathLength="100"/></svg><i></i></span>{{/each}}
+            {{#each reloading}}<span class="duel-progress" data-state="reloading" data-busy="{{ busy }}" style="--at: {{ at_ms }}ms; --dur: {{ dur_ms }}ms; --fill: {{ fill }}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45.5" pathLength="100"/></svg><i></i></span>{{/each}}
+            {{#each uses}}<i class="duel-used" style="--at: {{ at_ms }}ms"></i>{{/each}}
+          </div>
+          {{/each}}
+        </div>
+        <div class="duel-traits">
+          {{#each traits}}
+          <div class="duel-tile" data-kind="{{ kind }}">
+            <img src="{{ $assets }}/{{ image }}" alt="">
+            {{#each uses}}<i class="duel-used" style="--at: {{ at_ms }}ms"></i>{{/each}}
+            {{#each burned}}<i class="duel-burned" style="--at: {{ at_ms }}ms"></i>{{/each}}
+          </div>
+          {{/each}}
+        </div>
+      </div>
+      <div class="duel-flashes">
+        {{#each flashes}}<div class="duel-flash" data-kind="{{ kind }}" data-lane="{{ lane }}" style="--at: {{ at_ms }}ms; --lane: {{ lane }}; --color: {{ color }}"><img src="{{ $assets }}/{{ image }}" alt=""><span>{{ label }}</span></div>{{/each}}
+      </div>
+      <div class="duel-numbers">
+        {{#each numbers}}<b data-crit="{{ crit }}" style="--at: {{ at_ms }}ms">{{ text }}</b>{{/each}}
+      </div>
+    </section>
+    {{/each}}
+    {{#each attacks}}
+    <div class="duel-attack" data-side="{{ side }}" data-type="{{ weapon_type }}" data-outcome="{{ outcome }}" style="--at: {{ at_ms }}ms; --offset: {{ offset }}; --target: {{ target_offset }}">
+      <img class="duel-lunge" src="{{ $assets }}/{{ fighter_image }}" alt="">
+      <img class="duel-swing" src="{{ $assets }}/{{ weapon_image }}" alt="">
+      <b class="duel-smoke"></b><b class="duel-line"></b><b class="duel-muzzle"></b><b class="duel-slash"></b><b class="duel-impact"></b>
+    </div>
+    {{/each}}
+    <div class="duel-versus">VS</div>
+    <div class="duel-result">{{ result }}</div>
+  </div>
+</div>

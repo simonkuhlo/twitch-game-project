@@ -63,7 +63,7 @@ Rules:
 - `<script>` tags in templates do **not** run. Use CSS animations.
 - Class names apply to the whole page, so prefix them per cue (`.cards-opened …`) to avoid clashes between cues.
 - Take colours and fonts from the [theme](#theme) (`var(--tg-panel)`, …) instead of writing your own, so every cue looks alike and a theme changes them all.
-- A larger cue can keep its markup and its look apart: the markup file includes a style file, e.g. `duel.html` starts with `{{> cues/duel-style.html }}`. Keep placeholders out of the style file; pass data it needs as CSS variables on the cue's root element (`<div class="duel" style="--end: {{ end_ms }}ms">`). Each file can then be overridden on its own.
+- A larger cue can keep its markup and its look apart: the markup file includes a style file, e.g. `pack_opened.html` starts with `{{> cues/pack_opened-style.html }}`. Keep placeholders out of the style file; pass data it needs as CSS variables on the cue's root element (`<div class="my-cue" style="--end: {{ end_ms }}ms">`). Each file can then be overridden on its own.
 - Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
 
 ## Theme
@@ -82,7 +82,7 @@ All cues share one look, set by CSS variables in the shared theme `/static/commo
 | `--tg-track` | The empty part of a bar |
 | `--tg-radius`, `--tg-shadow`, `--tg-font` | Corner radius, box shadow, font family |
 
-The overlay page also has a few shared building blocks (in `tg_overlay/web/overlay.css`) any template can use:
+The overlay page also has a few shared building blocks (in `/static/common/cues.css`) any template can use:
 
 | Name | What |
 |------|------|
@@ -129,6 +129,8 @@ Example, a custom pack-opening cue:
 1. Copy `features/cards/src/tg_feature_cards/assets/cues/pack_opened.html`
 2. to `assets/cards/cues/pack_opened.html`
 3. and edit the copy.
+
+For duels you don't have to write one: the [combat lab](../../features/cards/README.md#combat-lab) makes it.
 
 The next cue uses your version. No restart is needed, and the change survives updates of the feature. Delete your copy to go back to the original.
 

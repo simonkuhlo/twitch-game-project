@@ -1,0 +1,22 @@
+/* Melee: an afterimage of the attacker jumps at the target and back. */
+.duel-lunge {
+  --portrait: calc(var(--size) * var(--fit));
+  --home: translate(calc(-2 * var(--apart)), calc((var(--offset) - var(--target)) * var(--row)));
+  --close: translate(calc(var(--portrait) * -0.8), 0);
+  display: block;
+  left: calc(var(--portrait) / -2);
+  top: calc(var(--portrait) / -2);
+  width: var(--portrait);
+  height: var(--portrait);
+  object-fit: cover;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--tg-border);
+  animation: duel-lunge 460ms ease-in-out calc(var(--at) - 180ms);
+}
+
+@keyframes duel-lunge {
+  0% { opacity: 0; transform: var(--home); }
+  15% { opacity: 0.85; transform: var(--home); }
+  45%, 60% { opacity: 0.85; transform: var(--close); }
+  100% { opacity: 0; transform: var(--home); }
+}

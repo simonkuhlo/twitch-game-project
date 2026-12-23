@@ -49,7 +49,7 @@ Changes apply at once and are logged with the admin's login (manager log, `data/
 
 - **Card catalog**: create, import, export, enable and remove collections, and edit their cards (search, duplicate, delete, weapon stats, passives, rarity, images to upload), packs, rarities and credits. The game ships without cards, so this is where a new installation starts. *Save* writes the collection's folder in `data/cards/collections/`; the game uses it after a **system restart** in the manager. Creating, enabling and removing a collection needs `tgame run` or `tgame dev` (the manager). See the [cards README](../../features/cards/README.md#card-catalog-editor).
 - **Balancing**: build loadouts (or copy a player's), simulate many duels between every pair, read the win rates. See the [cards README](../../features/cards/README.md#balancing).
-- **Simulators**: play a pack opening (rolled from a pack, or with picked cards) or one real duel replay on the overlay, to try out overlay styling. Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
+- **Simulators**: play a pack opening (rolled from a pack, or with picked cards) or one real duel replay on the overlay, to try out overlay styling. A test duel can have several fighters per side, set up by hand, at random or from players' loadouts. For duels, a form changes the replay settings (speed, times, texts) for this one replay, or saves them; what the replay looks like is designed in the [combat lab](../../features/cards/README.md#combat-lab). Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
 
 ## Logging in
 

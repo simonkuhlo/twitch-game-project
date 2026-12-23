@@ -1,0 +1,5 @@
+/* Cycling and reloading: a ring around the weapon. */
+.duel-weapons > .duel-tile { border-radius: 50%; background: var(--tg-track); }
+.duel-tile > [data-busy="true"] > i {
+  mask: radial-gradient(closest-side, transparent 82%, #000 84%);
+}

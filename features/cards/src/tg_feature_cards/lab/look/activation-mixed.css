@@ -1,0 +1,2 @@
+/* Weapons are always visible, traits flash when used. */
+.duel-traits, .duel-flash[data-lane="0"] { display: none; }

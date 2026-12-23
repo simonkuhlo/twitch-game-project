@@ -1,0 +1,29 @@
+/* Cycling and reloading: a bar below the weapon. */
+[data-layout="compact"] .duel-info { top: -80px; } /* bars need more height */
+.duel-weapons > .duel-tile { margin-bottom: 9px; }
+.duel-weapons > .duel-tile::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -8px;
+  height: 7px;
+  background: var(--tg-track);
+}
+.duel-tile > .duel-progress { z-index: 1; inset: auto 0 -8px; height: 7px; }
+.duel-tile > .duel-progress > svg { display: none; }
+.duel-tile > .duel-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--tone);
+  transform-origin: 0 50%;
+  animation: duel-grow var(--dur) linear var(--at) both;
+}
+.duel-tile > [data-busy="true"]::before { inset: -67px 0 8px; }
+[data-layout="corner"] .duel-tile > [data-busy="true"]::before { top: -49px; }
+.duel-tile > [data-busy="true"] > i {
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--tone), var(--shine), var(--tone)) 0 0 / 200% 100%;
+  animation: duel-sweep var(--duel-shimmer) linear var(--at) infinite;
+}
+
+@keyframes duel-grow { from { transform: scaleX(0); } to { transform: scaleX(var(--fill)); } }
+@keyframes duel-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }

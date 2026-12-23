@@ -24,10 +24,10 @@ import logging
 import random
 import sqlite3
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Annotated, Protocol
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from tg_contracts import Viewer
 from tg_feature_cards import store
@@ -46,11 +46,14 @@ from tg_feature_cards.domain.balance import (
     Matchup,
     balance,
     build_fighter,
+    random_loadout,
 )
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
-from tg_feature_cards.duels import ArenaFull
+from tg_feature_cards.duels import ArenaFull, DuelSettings
 from tg_feature_cards.player_api import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
-from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
+from tg_feature_cards.replay import DATA_VERSION, ReplaySettings
+from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
+from tg_runtime import CurrentAdmin, FeatureStorage, NoReplyError, log_fields
 
 if TYPE_CHECKING:  # feature.py imports this module
     from tg_feature_cards.feature import CardsGame
@@ -133,7 +136,9 @@ class PackPreviewer(Protocol):
 
 
 class DuelPreviewer(Protocol):
-    async def __call__(self, *, result: CombatResult, fighters: Sequence[Combatant]) -> None: ...
+    async def __call__(
+        self, *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+    ) -> None: ...
 
 
 class CatalogCharacter(BaseModel):
@@ -161,6 +166,8 @@ class CatalogSummary(BaseModel):
     """Packs that can be rolled for an overlay preview."""
     default_runs: int
     max_duels: int
+    max_per_side: int
+    """Fighters on one side of a simulated duel."""
 
 
 class ContenderRequest(BaseModel):
@@ -232,14 +239,32 @@ class PackPreviewResult(BaseModel):
 
 
 class DuelPreviewRequest(BaseModel):
-    contenders: list[ContenderRequest] = Field(min_length=2, max_length=2)
+    sides: list[list[ContenderRequest]] = Field(min_length=2, max_length=2)
+    """The fighters of both sides, each with at least one and at most
+    ``simulators.max_per_side``. Names must differ, also between the sides."""
     seed: int | None = None
+    replay: ReplaySettings | None = None
+    """How to replay it, to try settings out. Omitted: like the running system."""
+
+
+class RandomFighter(BaseModel):
+    character: str
+    cards: list[str]
+
+
+class ReplayOptions(BaseModel):
+    """The replay settings, with their schema to build a form from."""
+
+    replay: ReplaySettings
+    json_schema: dict[str, JsonValue]
+    data_version: int
+    """What the replay's template has to be made for (``DATA_VERSION``)."""
 
 
 class DuelPreviewResult(BaseModel):
     seed: int
-    winner: str | None
-    """Winner name, or ``null`` for a draw."""
+    winners: list[str]
+    """Names of the winning side, empty for a draw."""
     duration: float
     """Simulated fight length in seconds."""
 
@@ -304,6 +329,7 @@ def admin_router(
     *,
     preview_pack: PackPreviewer | None = None,
     preview_duel: DuelPreviewer | None = None,
+    access: SettingsAccess | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -344,6 +370,7 @@ def admin_router(
             packs=[AdminPack(id=pack.id, name=pack.name) for pack in settings.packs],
             default_runs=settings.balancing.default_runs,
             max_duels=settings.balancing.max_duels,
+            max_per_side=settings.simulators.max_per_side,
         )
 
     @router.post("/balance")
@@ -404,30 +431,81 @@ def admin_router(
     async def simulate_duel(body: DuelPreviewRequest, admin: CurrentAdmin) -> DuelPreviewResult:  # pyright: ignore[reportUnusedFunction]
         if preview_duel is None:
             raise HTTPException(503, "The overlay simulator is not available here.")
-        try:
-            fighters = [
-                build_fighter(settings, c.character, c.cards, c.name) for c in body.contenders
-            ]
-        except ValueError as error:
-            raise HTTPException(422, [str(error)]) from None
+        most = settings.simulators.max_per_side
+        if any(not 1 <= len(side) <= most for side in body.sides):
+            raise HTTPException(422, [f"Each side needs 1 to {most} fighters."])
+        names = [fighter.name for side in body.sides for fighter in side]
+        if len(set(names)) < len(names):
+            raise HTTPException(422, ["Every fighter needs a different name."])
+        sides: list[list[Combatant]] = [[], []]
+        for side, requested in zip(sides, body.sides, strict=True):
+            for f in requested:
+                try:
+                    side.append(build_fighter(settings, f.character, f.cards, f.name))
+                except ValueError as error:
+                    raise HTTPException(422, [f"{f.name}: {error}"]) from None
+        fighters = [fighter for side in sides for fighter in side]
         seed = body.seed if body.seed is not None else rng.randrange(1_000_000)
-        result = await asyncio.to_thread(
-            simulate, [[fighters[0]], [fighters[1]]], settings.combat, random.Random(seed)
-        )
+        result = await asyncio.to_thread(simulate, sides, settings.combat, random.Random(seed))
         try:
-            await preview_duel(result=result, fighters=fighters)
+            await preview_duel(
+                result=result, fighters=fighters, replay=body.replay or settings.duels.replay
+            )
         except ArenaFull as error:
             raise HTTPException(409, str(error)) from None
         logger.info(
             "Admin %s previewed a duel (%s vs %s, seed %d)",
             admin.login,
-            fighters[0].name,
-            fighters[1].name,
+            *(", ".join(fighter.name for fighter in side) for side in sides),
             seed,
             extra=log_fields(admin=admin.login, seed=seed),
         )
-        winner = None if result.winner is None else fighters[result.winner].name
-        return DuelPreviewResult(seed=seed, winner=winner, duration=result.duration)
+        winners = [] if result.winner is None else [f.name for f in sides[result.winner]]
+        return DuelPreviewResult(seed=seed, winners=winners, duration=result.duration)
+
+    @router.get("/simulate/fighters")
+    async def random_fighters(  # pyright: ignore[reportUnusedFunction]
+        count: Annotated[int, Query(ge=1, le=100)] = 1,
+    ) -> list[RandomFighter]:
+        """Random characters with random cards that fit them."""
+        picked = [random_loadout(settings, rng) for _ in range(count)]
+        return [RandomFighter(character=c, cards=list(cards)) for c, cards in picked]
+
+    @router.get("/simulate/replay")
+    async def replay_options() -> ReplayOptions:  # pyright: ignore[reportUnusedFunction]
+        """The replay settings as saved now; without a manager, what the system runs with."""
+        replay = settings.duels.replay
+        if access is not None:
+            try:
+                saved = (await access.read_settings()).settings or {}
+                replay = DuelSettings.model_validate(saved.get("duels", {})).replay
+            except NoReplyError, ValidationError:
+                pass
+        return ReplayOptions(
+            replay=replay,
+            json_schema=ReplaySettings.model_json_schema(),
+            data_version=DATA_VERSION,
+        )
+
+    @router.put("/simulate/replay")
+    async def save_replay(body: ReplaySettings, admin: CurrentAdmin) -> ReplaySettings:  # pyright: ignore[reportUnusedFunction]
+        if access is None:
+            raise HTTPException(503, "The settings can't be saved here.")
+        saved, version = await settings_to_change(access, ("duels", "replay"))
+        duels = saved.get("duels")
+        duels = duels if isinstance(duels, dict) else {}
+        await save_changed(
+            access,
+            {**saved, "duels": {**duels, "replay": body.model_dump(mode="json")}},
+            version,
+            refused="The replay settings can't be saved",
+        )
+        logger.info(
+            "Admin %s changed the replay settings",
+            admin.login,
+            extra=log_fields(admin=admin.login),
+        )
+        return body
 
     @router.get("/players/{player_id}")
     async def player(player_id: str) -> AdminPlayerData:  # pyright: ignore[reportUnusedFunction]
