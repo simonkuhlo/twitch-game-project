@@ -17,7 +17,9 @@ raises. Because there is only one worker thread, calls never overlap.
 
 The schema is created and evolved by **migrations**: a list of SQL scripts. The database
 remembers how many have been applied (SQLite's ``PRAGMA user_version``), and on opening it
-applies the rest in order. Never edit a migration once released; append a new one.
+applies the rest in order. Never edit a migration once released; append a new one. After a
+quick restart the previous database thread may still be migrating the same file, so each
+migration takes SQLite's write lock before it checks whether it is still needed.
 """
 
 import asyncio
@@ -86,17 +88,29 @@ class FeatureStorage:
                 f"this version knows {len(self._migrations)})"
             )
         for number, script in enumerate(self._migrations[applied:], start=applied + 1):
-            # Script and version bump in one transaction: a failing migration leaves no trace.
             try:
-                connection.executescript(
-                    f"BEGIN; {script.strip().rstrip(';')}; PRAGMA user_version = {number}; COMMIT;"
-                )
+                migrated = self._apply(connection, number, script)
             except sqlite3.Error:
-                if connection.in_transaction:
-                    connection.rollback()
-                connection.close()
+                connection.close()  # rolls back
                 raise
-            logger.info("Applied migration %d to %s", number, self.path)
+            if migrated:
+                logger.info("Applied migration %d to %s", number, self.path)
+
+    @staticmethod
+    def _apply(connection: sqlite3.Connection, number: int, script: str) -> bool:
+        """Script and version bump in one transaction: a failing migration leaves no trace.
+
+        False if another connection applied it in the meantime."""
+        # Otherwise ``executescript`` commits, and so gives up the lock, before it starts.
+        connection.autocommit = True
+        connection.execute("BEGIN IMMEDIATE")  # waits for another connection's transaction
+        (applied,) = connection.execute("PRAGMA user_version").fetchone()
+        if applied < number:
+            connection.executescript(script)
+            connection.execute(f"PRAGMA user_version = {number}")
+        connection.execute("COMMIT")
+        connection.autocommit = sqlite3.LEGACY_TRANSACTION_CONTROL
+        return applied < number
 
     def _close(self) -> None:
         if self._connection is not None:

@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 import threading
 from pathlib import Path
@@ -51,6 +52,25 @@ async def test_failed_migration_leaves_no_trace(tmp_path: Path):
         lambda db: db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     )
     assert tables == [("items",)]
+    await storage.close()
+
+
+async def test_waits_for_another_connection_that_is_migrating(tmp_path: Path):
+    path = tmp_path / "demo.sqlite3"
+    other = sqlite3.connect(path, autocommit=True)
+    other.execute("BEGIN IMMEDIATE")
+    other.execute(V1)
+    other.execute("PRAGMA user_version = 1")
+
+    storage = FeatureStorage(path, [V1, V2])
+    opening = asyncio.create_task(storage.run(rows))
+    await asyncio.sleep(0.2)  # it has read the old version by now
+    assert not opening.done()
+    other.execute("COMMIT")
+    other.close()
+
+    assert await opening == []
+    assert await storage.run(lambda db: db.execute("PRAGMA user_version").fetchone()) == (2,)
     await storage.close()
 
 

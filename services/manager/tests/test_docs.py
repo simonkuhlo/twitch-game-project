@@ -1,9 +1,9 @@
 """Keeps the documentation in step with the code.
 
 Fails when a settings field, an installed feature, or a feature's action, cue or setting
-is not mentioned in the docs, or when a link or table in them is broken. Mentions count
-only inside `code spans`, so a field is documented when its name appears like `this` in a
-table or text.
+is not mentioned in the docs, when a link or table in them is broken, or when a decision
+doesn't name the later one that changed it. Mentions count only inside `code spans`, so a
+field is documented when its name appears like `this` in a table or text.
 """
 
 import re
@@ -145,3 +145,52 @@ def test_relative_links_in_docs_resolve():
             ):
                 broken.append(f"{page.relative_to(REPO)} → {target}")
     assert broken == []
+
+
+# "extends 66", "revises 75 and 76", "extends decision #8", "replaces the 8-point rule of 87"
+CHANGES_DECISIONS = re.compile(
+    r"\b(?:revises|extends|narrows|completes|replaces) (?:the [^|.;,()]* of )?"
+    r"(?:decisions? )?(#?\d+\b(?:(?:, and |, | and )#?\d+\b)*)",
+    re.IGNORECASE,
+)
+
+
+def missing_references_back(decisions: str) -> list[str]:
+    """Decisions that change an older one which doesn't mention them."""
+    rows = {
+        int(number): text
+        for number, text in re.findall(r"^\| (\d+) \|(.*)$", decisions, re.MULTILINE)
+    }
+    return [
+        f"{number} changes {changed}, but {changed} doesn't mention {number}"
+        for number, text in rows.items()
+        for numbers in CHANGES_DECISIONS.findall(text)
+        for changed in map(int, re.findall(r"\d+", numbers))
+        if re.search(rf"\b{number}\b", rows.get(changed, "")) is None
+    ]
+
+
+def test_changed_decisions_name_what_changed_them():
+    decisions = (DOCS / "decisions.md").read_text(encoding="utf-8")
+    assert missing_references_back(decisions) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "changed"),
+    [
+        ("(extends 1)", [1]),
+        ("Revises #1 and #2", [1, 2]),
+        ("completes 1, 2 and 3", [1, 2, 3]),
+        ("narrows decision #2, which still holds", [2]),
+        ("Replaces the 8-point rule of 3: too coarse", [3]),
+        ("*(extended by 1)*", []),
+        ("replaces the old page", []),
+    ],
+)
+def test_a_missing_reference_back_names_both_decisions(change: str, changed: list[int]):
+    older = "| 1 | One | Why |\n| 2 | Two | Why |\n| 3 | Three | Why |\n"
+    row = f"| 14 | Fourteen | {change} |\n"
+    assert missing_references_back(older + row) == [
+        f"14 changes {n}, but {n} doesn't mention 14" for n in changed
+    ]
+    assert missing_references_back(older.replace("Why", "*(see 14)*") + row) == []
