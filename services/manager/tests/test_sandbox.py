@@ -1,9 +1,10 @@
 """``tgame sandbox`` next to a game: isolated from it, with demo data or a copy of its data."""
 
 import asyncio
+import logging
 import socket
 import sqlite3
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,13 @@ from tg_manager.cli import run_sandbox, serve
 from tg_manager.manager import Manager
 from tg_manager.sandbox import Sandbox, prepare_sandbox
 from tg_manager.web import WebServer
-from tg_runtime import FeatureContext, FeatureDefinition, FeatureDemo, discover_features
+from tg_runtime import (
+    ConsoleFormatter,
+    FeatureContext,
+    FeatureDefinition,
+    FeatureDemo,
+    discover_features,
+)
 from tg_twitch_gateway import TwitchSettings
 
 HEADERS = {"X-Tgame": "1"}
@@ -288,6 +295,21 @@ async def test_a_taken_port_is_reported(
     assert "Didn't start: game" in capsys.readouterr().out
 
 
+@pytest.fixture
+def own_console(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """``run_sandbox`` logs to the stderr of this test, which is closed afterwards: take its
+    handler out again, or every later test would log to a closed file."""
+    root = logging.getLogger()
+    before, level = list(root.handlers), root.level
+    monkeypatch.setattr("tg_manager.logs._console", None)
+    yield
+    for handler in list(root.handlers):
+        if handler not in before and handler.formatter.__class__ is ConsoleFormatter:
+            root.removeHandler(handler)
+    root.setLevel(level)
+
+
+@pytest.mark.usefixtures("own_console")
 def test_the_folder_is_deleted_at_the_end(
     tmp_path: Path, game: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):

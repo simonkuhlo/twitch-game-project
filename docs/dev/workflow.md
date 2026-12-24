@@ -52,7 +52,7 @@ The roadmap is the GitHub Project [**Tgame roadmap**](https://github.com/users/s
 | Field | Values | Meaning |
 |-------|--------|---------|
 | `Status` | Backlog, Ready, In progress, Done | Backlog: not planned yet. Ready: planned and can be started. Done: closed or merged (set automatically) |
-| `Horizon` | Now, Next, Later | Now: the goal being worked on and its tasks. Next: the next one or two. Later: ideas worth keeping, not planned. There are no dates: in a hobby project they would be fiction |
+| `Horizon` | Now, Next, Later, Final polish | Now: the goal being worked on and its tasks. Next: the next one or two. Later: ideas worth keeping, not planned. Final polish: wanted, but only once the game itself is finished, just before a release. There are no dates: in a hobby project they would be fiction |
 | `Kind` | feature, fix, chore, housekeeping | chore: tooling, docs, refactoring with no visible change. housekeeping: reports and what they found |
 | `Estimate` | Number | Points of effort, see [estimates](#estimates) |
 
