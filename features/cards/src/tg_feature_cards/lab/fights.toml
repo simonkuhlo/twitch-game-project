@@ -1,5 +1,6 @@
 # The fights the combat lab replays. A fight whose cards aren't in the enabled collections is
-# left out. Restart the lab after a change.
+# left out. Restart the lab after a change. Fights with cards of your own collections belong in a
+# file of yours: `tgame-combat-lab --fights <file>`.
 # `sides`: a list of fighters per side, each "<name> = <character>:<card>,<card>,..." or
 # "<name> = random": a random character of the enabled collections with random cards that fit.
 # The `seed` decides the random fighters and how the fight goes: the same cards and rules always
@@ -24,43 +25,3 @@ sides = [["Alice = random"], ["Bob = random"]]
 name = "Random 2 against 2"
 seed = 4
 sides = [["Alice = random", "Carol = random"], ["Bob = random", "Dave = random"]]
-
-[[fights]]
-name = "Short"
-seed = 3
-sides = [
-  ["Alice = hunt/character_gunslinger:hunt/weapon_uppercut,hunt/weapon_scottfield_precision,hunt/trait_fanning,hunt/btrait_smoke_bomb,hunt/btrait_resilience"],
-  ["Bob = hunt/character_sharpshooter:hunt/weapon_mosin_nagant,hunt/trait_scoped_weapon"],
-]
-
-[[fights]]
-name = "Long"
-seed = 134
-sides = [
-  ["Alice = hunt/character_gunslinger:hunt/weapon_conversion,hunt/weapon_pax,hunt/weapon_frontier_73c,hunt/trait_quick_hand,hunt/btrait_resilience"],
-  ["Bob = hunt/character_sharpshooter:hunt/weapon_vetterli_71,hunt/btrait_smoke_bomb,hunt/btrait_chestplate,hunt/trait_iron_eye"],
-]
-
-[[fights]]
-name = "Many traits"
-seed = 833
-sides = [
-  ["Alice = hunt/character_trickster:hunt/weapon_uppercut,hunt/trait_crack_shot,hunt/trait_quick_hand,hunt/btrait_adrenaline,hunt/btrait_helmet,hunt/btrait_resilience"],
-  ["Bob = hunt/character_sharpshooter:hunt/weapon_frontier_73,hunt/weapon_springfield_1866_shorty,hunt/trait_crack_shot,hunt/trait_excited,hunt/trait_looking_glass,hunt/btrait_chestplate,hunt/btrait_smoke_bomb"],
-]
-
-[[fights]]
-name = "Melee"
-seed = 1223
-sides = [
-  ["Alice = hunt/character_gunslinger:hunt/weapon_machete,hunt/weapon_spear,hunt/trait_berserker,hunt/btrait_chestplate"],
-  ["Bob = hunt/character_sharpshooter:hunt/weapon_machete,hunt/weapon_springfield_1866,hunt/trait_tough"],
-]
-
-[[fights]]
-name = "3 against 1"
-seed = 301
-sides = [
-  ["Alice = hunt/character_gunslinger:hunt/weapon_uppercut,hunt/weapon_pax,hunt/trait_fanning", "Carol = hunt/character_sharpshooter:hunt/weapon_mosin_nagant", "Dave = hunt/character_trickster:hunt/weapon_machete,hunt/weapon_rival"],
-  ["Boss = hunt/character_gunslinger:hunt/weapon_slate,hunt/weapon_pax_trueshot,hunt/trait_quick_hand,hunt/btrait_adrenaline,hunt/btrait_resilience,hunt/btrait_helmet"],
-]
