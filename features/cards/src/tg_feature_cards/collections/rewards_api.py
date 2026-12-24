@@ -1,4 +1,4 @@
-"""The routes of the Card catalog page's *Rewards* tab: one channel point reward per pack.
+"""The reward part of a pack's page in the Card catalog: one channel point reward per pack.
 
 Rewards are ``open_pack`` triggers in the feature's config file, not part of the collection, so
 they are saved on their own, through the manager."""

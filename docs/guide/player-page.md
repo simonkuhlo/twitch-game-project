@@ -37,7 +37,7 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 
 **Players** lists everyone the game knows. Search by login or display name, and click a column's heading to sort (again to turn the order around). With the cards feature, the list shows how many cards each player owns and the duels they won and lost. Click a name to open the player.
 
-**One player** has a page with tabs. With the [cards feature](../../features/cards/README.md#admin-panel):
+**One player** has a page with tabs. With the [cards feature](../../features/cards/README.md#admin-area):
 
 - **Overview**: the active character, how many cards they own, their duel results.
 - **Inventory**: the cards the player owns, with search, filters by kind and rarity, and sorting; *All cards* instead of *Owned* shows the rest of the catalog too. **−** and **+** take or give one copy; or type a number and press Enter (0 takes the card away). *Give card* gives one copy of any card, *Open pack for them* opens a pack, silently (no overlay, no chat), and shows what was pulled. Taking copies away also unequips them. Character cards are included: giving one lets the player play that character. **Take all cards** removes every card and loadout and resets the character. Duels stay.

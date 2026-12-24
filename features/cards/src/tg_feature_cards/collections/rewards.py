@@ -1,6 +1,6 @@
 """Which packs viewers can open: the triggers of the ``open_pack`` action, seen per pack.
 
-A trigger names its pack in ``args.pack``. The *Rewards* tab of the Card catalog page edits one
+A trigger names its pack in ``args.pack``. A pack's page in the Card catalog edits one
 channel point reward per pack; everything else that opens a pack (chat commands, further
 rewards) is only shown there and edited in the manager.
 """

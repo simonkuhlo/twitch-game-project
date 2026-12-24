@@ -632,7 +632,7 @@ The overlay's compact card has one line under the name, in the theme's accent co
 
 The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
-## Admin panel
+## Admin area
 
 In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds four tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
 
@@ -739,8 +739,8 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
-| `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-panel) where several features have tabs for a player |
-| `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-panel) in the admin area |
+| `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-area) where several features have tabs for a player |
+| `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-area) in the admin area |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
@@ -799,7 +799,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
-| `admin_history` | `50` | Latest duels of a player the [admin area](#admin-panel) lists (1–1000) |
+| `admin_history` | `50` | Latest duels of a player the [admin area](#admin-area) lists (1–1000) |
 | `replay` | see below | Replay speed, timing and texts |
 | `texts` | see below | Chat texts of duels |
 
