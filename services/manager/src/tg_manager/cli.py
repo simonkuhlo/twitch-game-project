@@ -83,7 +83,7 @@ def main() -> None:
     manager = Manager(args.config, settings)
     try:
         with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(_serve(manager, dev_console=args.command == "dev"))
+            asyncio.run(serve(manager, dev_console=args.command == "dev"))
     except OSError as error:  # e.g. the UI port is taken
         print(f"Can't start the manager UI on {settings.host}:{settings.port}: {error}")
         sys.exit(1)
@@ -103,7 +103,7 @@ def _print_summary(system: System) -> None:
         print(f"Player page: {web.local_url}")
 
 
-async def _serve(manager: Manager, *, dev_console: bool) -> None:
+async def serve(manager: Manager, *, dev_console: bool) -> None:
     # Log lines also go to the UI. Removed again at the end, so tests can run this twice.
     ui_log = UiLogHandler(manager, asyncio.get_running_loop())
     logging.getLogger().addHandler(ui_log)
@@ -111,23 +111,34 @@ async def _serve(manager: Manager, *, dev_console: bool) -> None:
     try:
         web = WebServer(manager)
         async with web.running():
-            if manager.settings.autostart:
-                await manager.start_system()
-            else:
-                manager.build()  # so the UI lists the services and shows config errors
-            if not dev_console and wants_browser(manager):
-                url = local_url(manager.settings.host, web.bound_port or manager.settings.port)
-                # In a thread: it may wait for the browser to start.
-                await asyncio.to_thread(webbrowser.open, url)
+            reason = "unknown"
             try:
-                if dev_console:
-                    await _dev_console(manager)
-                else:
-                    await run_forever()
+                reason = await _run_until_quit(manager, web, dev_console=dev_console)
+            except asyncio.CancelledError:  # how asyncio.run() passes on Ctrl+C
+                reason = "Ctrl+C"
+                raise
+            except Exception as error:
+                reason = f"{type(error).__name__}: {error}"
+                raise
             finally:
-                await manager.stop_system()
+                await manager.stop_system(reason)
     finally:
         logging.getLogger().removeHandler(ui_log)
+
+
+async def _run_until_quit(manager: Manager, web: WebServer, *, dev_console: bool) -> str:
+    """Start the system and wait. Returns why to stop; Ctrl+C cancels it instead."""
+    if manager.settings.autostart:
+        await manager.start_system()
+    else:
+        manager.build()  # so the UI lists the services and shows config errors
+    if dev_console:
+        return await _dev_console(manager)
+    if wants_browser(manager):
+        url = local_url(manager.settings.host, web.bound_port or manager.settings.port)
+        # In a thread: it may wait for the browser to start.
+        await asyncio.to_thread(webbrowser.open, url)
+    await run_forever()
 
 
 def wants_browser(manager: Manager) -> bool:
@@ -148,7 +159,8 @@ def safe_console(*streams: TextIO) -> None:
             stream.reconfigure(errors="backslashreplace")
 
 
-async def _dev_console(manager: Manager) -> None:
+async def _dev_console(manager: Manager) -> str:
+    """Run commands until one of them quits. Returns why it ended."""
     lines = _stdin_lines()
 
     async def show_chat(command: Command) -> None:
@@ -163,13 +175,13 @@ async def _dev_console(manager: Manager) -> None:
         print("> ", end="", flush=True)
         line = await lines.get()
         if line is None:
-            return
+            return "the dev console's input ended"
         words = line.split()
         match words:
             case []:
                 continue
-            case ["quit" | "exit"]:
-                return
+            case ["quit" | "exit" as command]:
+                return f"{command} in the dev console"
             case ["help"]:
                 print(DEV_HELP)
                 continue

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,7 @@ def config(tmp_path: Path) -> Path:
 async def manager(config: Path) -> AsyncGenerator[Manager]:
     manager = Manager(config, ManagerSettings(port=0), environ={})
     yield manager
-    await manager.stop_system()
+    await manager.stop_system("test")
 
 
 def states(manager: Manager) -> dict[str, str]:
@@ -93,7 +94,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
     await manager.stop_service("overlay")
     assert states(manager) == {"game": "running", "overlay": "stopped"}
 
-    await manager.stop_system()
+    await manager.stop_system("test")
     assert states(manager) == {"game": "stopped", "overlay": "stopped"}
 
 
@@ -123,7 +124,7 @@ async def test_starting_a_stopped_system_rereads_the_config(manager: Manager, co
     await manager.start_system()  # already running: same system
     assert manager.system is first
 
-    await manager.restart_system()
+    await manager.restart_system("test")
     assert manager.system is not first
     assert manager.snapshot().system.config_changed is False
 
@@ -237,6 +238,21 @@ async def test_system_and_services_via_http(client: httpx2.AsyncClient):
     assert {s["name"]: s["state"] for s in stopped["services"]}["overlay"] == "stopped"
     assert (await client.post("/api/services/nope/start")).status_code == 404
     assert (await client.post("/api/system/explode")).status_code == 422
+
+
+async def test_stop_and_restart_log_their_reason_first(
+    client: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture
+):
+    await client.post("/api/system/start")
+    for action, first in (
+        ("restart", "Restarting the system: Restart in the manager UI"),
+        ("stop", "Stopping the system: Stop in the manager UI"),
+    ):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            await client.post(f"/api/system/{action}")
+        lines = [m for m in caplog.messages if "the system: " in m or m.endswith(": stopping")]
+        assert lines == [first, "Service overlay: stopping", "Service game: stopping"]
 
 
 async def test_requests_without_the_header_are_refused(client: httpx2.AsyncClient):

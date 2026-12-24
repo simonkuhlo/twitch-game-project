@@ -390,7 +390,7 @@ The manager is not a supervised service: it hosts the system and must outlive it
 | `web/static/` | The browser side, ES modules on the [frontend kit](#frontend-kit): `index.html` + `app.js` (the app shell), `pages.js` (the page registry), `dashboard.js`, `settings.js`, `setup.js`, `internet.js` (the internet setup), `setup-kit.js` (what both setups share), `store.js` (WebSocket state), `shell.js` (what the shell offers pages), `types.js` (JSDoc types of `api.py`), `manager.css` |
 | `cli.py` | The `tgame` command |
 
-**Rebuilding.** `Manager.build()` calls `build_system()` and keeps the result, or `None` plus the `ConfigError` text if the configuration is invalid. Each build has a **new bus**, so the manager re-subscribes its observers on every build (`Manager.observe()` lets others, like the dev console, do the same). `start_system()` rebuilds only when no service is running; `restart_system()` stops, rebuilds and starts. Starting a single service reuses the current build, because services take their settings in their constructor. An `asyncio.Lock` serializes these operations, so two clicks can't interleave a stop and a start.
+**Rebuilding.** `Manager.build()` calls `build_system()` and keeps the result, or `None` plus the `ConfigError` text if the configuration is invalid. Each build has a **new bus**, so the manager re-subscribes its observers on every build (`Manager.observe()` lets others, like the dev console, do the same). `start_system()` rebuilds only when no service is running; `restart_system(reason)` stops, rebuilds and starts. It and `stop_system(reason)` log what asked for it before the first service stops, so every caller has to say. Starting a single service reuses the current build, because services take their settings in their constructor. An `asyncio.Lock` serializes these operations, so two clicks can't interleave a stop and a start.
 
 **What the UI receives.** One WebSocket (`/ws`) per open browser tab (the app shell connects once; switching pages keeps it). Every message is a model from `tg_manager.api`, a frozen Pydantic model told apart by `type` (`UiMessage`, a discriminated union). On connect it gets a `History` (`{"type": "history", "entries": [...]}`: the last `history_size` messages and log lines, a `deque`) and a `StateSnapshot`. Then live updates:
 
@@ -446,7 +446,7 @@ Messages stay readable sentences with `%s` placeholders; fields are for what you
    2. Bind the UI port and start uvicorn (`WebServer.running()`). Port taken: `OSError`, exit code 1.
    3. `manager.start_system()` (or only `manager.build()` with `autostart = false`), which calls `build_system()` (below). A `ConfigError` is logged and shown in the UI; the manager keeps running.
    4. Wait forever (or run the dev console).
-4. Ctrl+C or `quit`: `manager.stop_system()` (`supervisor.stop_all()`), then the UI server shuts down.
+4. Ctrl+C (also during step 3), `quit` or an error: `manager.stop_system(reason)` logs the reason and stops the services (`supervisor.stop_all()`), then the UI server shuts down.
 
 `build_system(config_dir)`:
 

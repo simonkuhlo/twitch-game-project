@@ -222,7 +222,9 @@ class Setup:
             logger.info("The setup saved %s: %s", key, names)
         services = {s.name: s.state for s in manager.snapshot().services}
         if changed or (service is not None and services.get(service) != "running"):
-            await manager.restart_system()
+            await manager.restart_system(
+                f"the setup saved {key}" if changed else f"the setup needs the {service} service"
+            )
 
 
 def _internet_address(text: str) -> str:

@@ -1,13 +1,16 @@
 """The command line entry point."""
 
 import argparse
+import asyncio
 import io
+import logging
 from pathlib import Path
 
 import pytest
 
-from tg_manager.cli import safe_console
+from tg_manager.cli import safe_console, serve
 from tg_manager.config_cli import config_parser, run_config
+from tg_manager.manager import Manager, ManagerSettings
 
 
 def test_safe_console_prints_what_the_code_page_cannot_show():
@@ -120,3 +123,68 @@ def test_config_import_all_and_rejections(config: Path, tmp_path: Path):
     )
     assert code == 2
     assert "  - port:" in err
+
+
+# --- why the system stops ----------------------------------------------------------------
+
+
+@pytest.fixture
+def manager(config: Path) -> Manager:
+    for name in ("overlay", "web"):
+        (config / f"{name}.toml").write_text("port = 0\n", encoding="utf-8")
+    return Manager(config, ManagerSettings(port=0, open_browser="never"), environ={})
+
+
+def stop_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in caplog.messages if "the system: " in m or m.endswith(": stopping")]
+
+
+SERVICES_STOP = ["Service overlay: stopping", "Service game: stopping"]
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("quit\n", "quit in the dev console"),
+        ("exit\n", "exit in the dev console"),
+        (None, "the dev console's input ended"),
+    ],
+)
+async def test_the_dev_console_logs_why_it_stops(
+    manager: Manager,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    line: str | None,
+    reason: str,
+):
+    lines: asyncio.Queue[str | None] = asyncio.Queue()
+    lines.put_nowait(line)
+    monkeypatch.setattr("tg_manager.cli._stdin_lines", lambda: lines)
+    caplog.set_level(logging.INFO)
+    await serve(manager, dev_console=True)
+    assert stop_lines(caplog) == [f"Stopping the system: {reason}", *SERVICES_STOP]
+
+
+async def test_ctrl_c_is_logged_as_the_reason(manager: Manager, caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.INFO)
+    task = asyncio.create_task(serve(manager, dev_console=False))
+    async with asyncio.timeout(30):
+        while "Service overlay: running" not in caplog.messages:  # noqa: ASYNC110 - simplest
+            await asyncio.sleep(0.01)
+    task.cancel()  # what asyncio.run() does on Ctrl+C
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stop_lines(caplog) == ["Stopping the system: Ctrl+C", *SERVICES_STOP]
+
+
+async def test_an_error_is_logged_as_the_reason(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    async def broken() -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("tg_manager.cli.run_forever", broken)
+    caplog.set_level(logging.INFO)
+    with pytest.raises(RuntimeError, match="boom"):
+        await serve(manager, dev_console=False)
+    assert stop_lines(caplog) == ["Stopping the system: RuntimeError: boom", *SERVICES_STOP]

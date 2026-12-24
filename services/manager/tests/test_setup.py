@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import socket
 import ssl
 import tomllib
@@ -55,7 +56,7 @@ def config(tmp_path: Path) -> Path:
 async def manager(config: Path) -> AsyncGenerator[Manager]:
     manager = Manager(config, ManagerSettings(port=0), environ={})
     yield manager
-    await manager.stop_system()
+    await manager.stop_system("test")
 
 
 @pytest.fixture
@@ -228,6 +229,25 @@ async def test_twitch_login_from_start_to_finish(
     await until(lambda: manager.snapshot().prompts)
 
 
+async def test_the_setup_logs_why_it_restarts(
+    client: httpx2.AsyncClient, manager: Manager, caplog: pytest.LogCaptureFixture, fake_obs: Any
+):
+    def restarts() -> list[str]:
+        found = [m for m in caplog.messages if m.startswith("Restarting the system: ")]
+        caplog.clear()
+        return found
+
+    caplog.set_level(logging.INFO)
+    body = {"host": "127.0.0.1", "port": fake_obs.port, "password": "hunter2"}
+    assert (await client.put("/api/setup/obs", json=body)).status_code == 200
+    assert restarts() == ["Restarting the system: the setup saved obs"]
+    assert (await client.put("/api/setup/obs", json=body)).status_code == 200
+    assert restarts() == [], "nothing changed and it runs"
+    await manager.stop_service("obs")
+    assert (await client.put("/api/setup/obs", json=body)).status_code == 200
+    assert restarts() == ["Restarting the system: the setup needs the obs service"]
+
+
 async def test_changing_the_account_without_twitch(client: httpx2.AsyncClient):
     answer = await client.post("/api/setup/twitch/change-account")
     assert answer.status_code == 409
@@ -246,7 +266,7 @@ async def test_the_snapshot_forgets_what_a_stopped_service_reported(
 
     await manager.stop_service("overlay")
     assert manager.snapshot().overlay_pages == 0
-    await manager.restart_system()
+    await manager.restart_system("test")
     assert manager.snapshot().account is None
 
 
@@ -453,5 +473,5 @@ async def test_the_snapshot_shows_logins_from_the_internet(manager: Manager):
     assert manager.snapshot().internet_login is None
     await manager.system.bus.publish(PlayerLoggedIn(viewer=viewer, from_internet=True))
     assert manager.snapshot().internet_login == "Ann"
-    await manager.restart_system()
+    await manager.restart_system("test")
     assert manager.snapshot().internet_login is None
