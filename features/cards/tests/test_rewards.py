@@ -1,4 +1,4 @@
-"""The Card catalog page's Rewards tab: its API, and using it in a real browser."""
+"""The rewards of packs: their API, and editing one on the pack's page in a real browser."""
 
 import asyncio
 import logging
@@ -297,15 +297,14 @@ async def test_what_can_not_be_saved(client: httpx2.AsyncClient, manager: FakeMa
 
 async def test_a_pack_can_be_deleted_once_its_reward_is_off(client: httpx2.AsyncClient):
     async def delete_starter() -> dict[str, Any]:
-        data = (await client.get(URL)).json()
-        packs = [p for p in data["collection"]["packs"] if p["id"] != "starter"]
-        body = {"collection": data["collection"] | {"packs": packs}, "version": data["version"]}
-        return (await client.put(URL, json=body)).json()
+        version = (await client.get(URL)).json()["versions"]["packs"]["starter"]
+        answer = await client.delete(f"{URL}/packs/starter", params={"version": version})
+        return answer.json()
 
     refused = await delete_starter()
     assert refused["outcome"] == "invalid"
     assert "the reward 'Open Starter' opens the pack 'a/starter'" in refused["message"]
-    assert "Rewards tab" in refused["message"]
+    assert "Switch off Redeemable on the pack's page first" in refused["message"]
     await put(client, starter=None)
     assert (await delete_starter())["outcome"] == "saved", "without a restart in between"
 
@@ -336,9 +335,10 @@ def test_loading_names_packs_nobody_can_open(
 # Stands in for the game host's files (features don't import services).
 PLAYER_JS = 'export * from "/static/common/kit.js";'
 INDEX = """<!doctype html><div id="app" class="admin-content"></div><script type="module">
-import { html, render } from "/static/common/kit.js";
+import { html, render, useRouter } from "/static/common/kit.js";
 import { AdminPage } from "/f/cards/catalog.js";
-render(html`<${AdminPage} />`, document.getElementById("app"));
+const App = () => { useRouter("/admin"); return html`<${AdminPage} base="/admin/catalog" />`; };
+render(html`<${App} />`, document.getElementById("app"));
 </script>"""
 
 
@@ -357,7 +357,7 @@ def catalog_url(
         storage = FeatureStorage(tmp_path / "cards.sqlite3", store.MIGRATIONS)
         app = make_app(loaded, library, manager, storage)
 
-        @app.get("/")
+        @app.get("/admin/{path:path}")
         async def index() -> Response:  # pyright: ignore[reportUnusedFunction]
             return Response(INDEX, media_type="text/html")
 
@@ -378,7 +378,7 @@ def catalog_url(
     thread.start()
     try:
         assert ready.wait(10)
-        yield f"http://127.0.0.1:{ports[0]}/"
+        yield f"http://127.0.0.1:{ports[0]}/admin/catalog"
     finally:
         stop.set()
         thread.join(10)
@@ -399,32 +399,38 @@ def page() -> Iterator[Page]:
 
 @pytest.mark.browser
 def test_making_a_pack_redeemable(catalog_url: str, page: Page, manager: FakeManager):
-    page.goto(catalog_url)
-    tab = page.get_by_role("tab", name="Rewards")
-    expect(tab).to_contain_text("(1 pack without)")
-    tab.click()
-    rare = page.get_by_role("region", name="Rare")
-    expect(rare).to_contain_text("Viewers can't open this pack.")
-    save = page.get_by_role("button", name="Save rewards")
+    page.goto(f"{catalog_url}/a/packs")
+    rows = page.get_by_role("row")
+    expect(rows.filter(has_text="Starter")).to_contain_text("100 points")
+    expect(rows.filter(has_text="Rare")).to_contain_text("Viewers can't open it")
+    page.get_by_role("link", name="Rare").click()
+    reward = page.get_by_role("region", name="Reward")
+    expect(reward).to_contain_text("Viewers can't open this pack.")
+    save = reward.get_by_role("button", name="Save reward")
     expect(save).to_be_disabled()
 
-    rare.get_by_label("Redeemable").check()
-    expect(rare.get_by_label("Title for Rare")).to_have_value("Open Rare")
-    rare.get_by_label("Cost for Rare").fill("")
+    reward.get_by_label("Redeemable").check()
+    expect(reward.get_by_label("Reward title")).to_have_value("Open Rare")
+    reward.get_by_label("Cost").fill("")
     expect(save).to_be_disabled()
-    rare.get_by_label("Cost for Rare").fill("250")
-    # What was typed survives looking at another tab.
-    page.get_by_role("tab", name="Cards").click()
-    tab.click()
-    expect(rare.get_by_label("Cost for Rare")).to_have_value("250")
+    reward.get_by_label("Cost").fill("250")
 
-    rare.get_by_label("Title for Rare").fill("open starter")
+    # Saving the pack keeps the unsaved reward.
+    page.get_by_label("Name", exact=True).fill("Very rare")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.get_by_role("status")).to_have_text("Very rare was saved.")
+    expect(reward.get_by_label("Cost")).to_have_value("250")
+    # Leaving asks first.
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.get_by_role("link", name="Cards", exact=True).click()
+    expect(reward.get_by_label("Cost")).to_have_value("250")
+
+    reward.get_by_label("Reward title").fill("open starter")
     save.click()
-    expect(rare).to_contain_text("Another reward has this title already")
-    rare.get_by_label("Title for Rare").fill("Rare!")
+    expect(reward).to_contain_text("Another reward has this title already")
+    reward.get_by_label("Reward title").fill("Rare!")
     save.click()
-    expect(page.get_by_text("Saved rewards aren't running yet")).to_be_visible()
-    expect(tab).to_have_text("Rewards")
+    expect(reward.get_by_text("Saved rewards aren't running yet")).to_be_visible()
     expect(save).to_be_disabled()
     assert manager.open_pack[2] == ChannelPointTrigger(
         title="Rare!", cost=250, args={"pack": "a/rare"}
@@ -432,15 +438,30 @@ def test_making_a_pack_redeemable(catalog_url: str, page: Page, manager: FakeMan
 
 
 @pytest.mark.browser
+def test_a_pack_with_a_reward_is_not_deleted(catalog_url: str, page: Page, manager: FakeManager):
+    page.goto(f"{catalog_url}/a/packs/starter")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Delete").click()
+    expect(page.get_by_role("button", name="Go to its reward")).to_be_visible()
+
+    reward = page.get_by_role("region", name="Reward")
+    reward.get_by_label("Redeemable").uncheck()
+    reward.get_by_role("button", name="Save reward").click()
+    expect(reward.get_by_text("Saved rewards aren't running yet")).to_be_visible()
+    page.get_by_role("button", name="Delete").click()
+    expect(page.get_by_role("status")).to_have_text("Starter was deleted.")
+    expect(page.get_by_role("link", name="Starter")).to_have_count(0)
+
+
+@pytest.mark.browser
 def test_a_change_made_elsewhere_does_not_lose_the_edits(
     catalog_url: str, page: Page, manager: FakeManager
 ):
-    page.goto(catalog_url)
-    page.get_by_role("tab", name="Rewards").click()
-    page.get_by_role("region", name="Starter").get_by_label("Redeemable").uncheck()
+    page.goto(f"{catalog_url}/a/packs/starter")
+    page.get_by_label("Redeemable").uncheck()
     manager.version += 1
-    page.get_by_role("button", name="Save rewards").click()
+    page.get_by_role("button", name="Save reward").click()
     page.get_by_role("button", name="Load again and keep my changes").click()
-    page.get_by_role("button", name="Save rewards").click()
+    page.get_by_role("button", name="Save reward").click()
     expect(page.get_by_text("Saved rewards aren't running yet")).to_be_visible()
     assert manager.open_pack == (ChatCommandTrigger(command="free", args={"pack": "a/free"}),)

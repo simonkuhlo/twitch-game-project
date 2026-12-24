@@ -1,6 +1,6 @@
 // Parts of the Card catalog page that deal with whole collections and files: enable, disable,
 // export and remove a collection, import one from a file, choose or upload an image.
-// The API is in admin.py and sharing_api.py of collections/.
+// The API is in api.py and sharing_api.py of collections/.
 
 import { html, useState, api, ActionButton } from "/static/player.js";
 
@@ -65,7 +65,7 @@ export function CollectionActions({ loaded, changed, reload, onRemoved }) {
 
 // --- import ------------------------------------------------------------------------------
 
-export function ImportCollection({ mayLeave, onImported }) {
+export function ImportCollection({ onImported }) {
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
@@ -81,7 +81,6 @@ export function ImportCollection({ mayLeave, onImported }) {
   };
   const close = () => { setFile(null); setPreview(null); setError(""); };
   const install = async (enable) => {
-    if (!mayLeave()) return;
     setError("");
     const query = new URLSearchParams({ id: preview.id, expected: preview.version, enable });
     const done = await api("POST", `${IMPORT}?${query}`, file);
