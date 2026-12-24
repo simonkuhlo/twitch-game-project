@@ -19,7 +19,8 @@ Routes:
 - ``/f/<feature>/api/*``         the feature's API router (``ctx.web(router=...)``)
 - ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files), overrides from
                                  ``assets_override_dir`` first
-- ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
+- ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``); addresses that
+                                 name no file show its ``index.html``
 
 Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
 ``X-Tgame`` header on changes, trusted Host names including ``public_url``'s), plus an
@@ -65,6 +66,7 @@ from tg_runtime import (
     AssetResolver,
     CurrentAdmin,
     EmbeddedServer,
+    PageFiles,
     PlayerRow,
     WebContribution,
     harden,
@@ -84,8 +86,8 @@ SESSION_COOKIE = "tgame_session"
 LOGIN_COOKIE = "tgame_login"
 """The redirect login under way: ``<state>.<PKCE verifier>.<page to return to>``."""
 MAX_PENDING_LOGINS = 200
-ADMIN_PAGE = re.compile(r"/admin(/[\w.~%-]+)+")
-"""An address below ``/admin`` a login may return to: segments as the page encodes them."""
+BELOW_PAGE = re.compile(r"(/(?!\.{1,2}(/|$))[\w.~%-]+)+")
+"""What may follow a page's address if a login returns there: segments as the pages encode them."""
 
 
 class PageLink(BaseModel):
@@ -202,10 +204,15 @@ def create_app(
     ]
 
     # Where a login may lead; anything else would make the login an open redirect.
-    destinations = {"/", "/admin", *(p.url for p in pages)}
+    destinations = ("/admin", *(p.url.rstrip("/") for p in pages))
 
     def may_return_to(page: str) -> bool:
-        return page in destinations or ADMIN_PAGE.fullmatch(page) is not None
+        if page in {"/", "/admin", *(p.url for p in pages)}:
+            return True
+        return any(
+            page.startswith(start) and BELOW_PAGE.fullmatch(page, len(start)) is not None
+            for start in destinations
+        )
 
     def at_public_address(request: Request) -> bool:
         return request.headers.get("host", "").lower() == settings.internet_host
@@ -513,7 +520,7 @@ def create_app(
             app.include_router(contribution.router, prefix=f"{prefix}/api")
         # Routes match in order: the API and the assets before the pages' catch-all mount.
         if contribution.pages_dir is not None:
-            app.mount(prefix, StaticFiles(directory=contribution.pages_dir, html=True))
+            app.mount(prefix, PageFiles(contribution.pages_dir))
 
     mount_kit(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

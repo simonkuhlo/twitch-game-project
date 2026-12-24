@@ -12,6 +12,8 @@ pack simply has an empty inventory.
 """
 
 import sqlite3
+from collections import Counter
+from collections.abc import Mapping
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -90,6 +92,16 @@ class CardInfo(BaseModel):
     """The passive of a weapon or character that has one."""
 
 
+class MissingCards(BaseModel):
+    """Cards the player doesn't own yet. Only what may be known about them: which cards they
+    are stays a surprise, so no names, ids or images."""
+
+    kind: CardKind
+    kind_name: str
+    rarity: str
+    count: int
+
+
 class CharacterInfo(BaseModel):
     id: str
     name: str
@@ -111,6 +123,8 @@ class PlayerData(BaseModel):
     """Every card the player owns, rarest first."""
     owned: dict[str, int]
     """Card id → copies owned."""
+    missing: list[MissingCards]
+    """The cards of the game the player doesn't own, by rarity (rarest first) and kind."""
     characters: list[CharacterInfo]
     """The characters the player may play: the ones they own and the default one."""
     active_character: str
@@ -163,6 +177,23 @@ def _slot_infos(character: Character) -> list[SlotInfo]:
     ]
 
 
+def _missing_cards(settings: CardsGame, owned: Mapping[str, int]) -> list[MissingCards]:
+    counts: Counter[tuple[str, CardKind]] = Counter()
+    counts.update((c.rarity, c.kind) for c in settings.cards if c.id not in owned)
+    rarities = list(settings.rarities)
+    # A fixed order, so that it doesn't tell where in the catalog the cards are.
+    groups = sorted(counts, key=lambda group: (-rarities.index(group[0]), group[1]))
+    return [
+        MissingCards(
+            kind=kind,
+            kind_name=settings.texts.kinds.of(kind),
+            rarity=rarity,
+            count=counts[rarity, kind],
+        )
+        for rarity, kind in groups
+    ]
+
+
 def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> PlayerData:
     store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
     owned = store.inventory_of(db, viewer.id)
@@ -177,6 +208,7 @@ def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> 
         ],
         cards=[_card_info(settings, card) for card in known],
         owned={card.id: owned[card.id] for card in known},
+        missing=_missing_cards(settings, owned),
         characters=[
             CharacterInfo(
                 id=character.id,

@@ -10,7 +10,7 @@
 // - <Page feature="key" title=...> is the common frame: header with the viewer's name, logout,
 //   links to the other pages, and a login prompt instead of the content while nobody is logged
 //   in. With `feature`, the title configured for that feature's page wins over `title`.
-//   Admins also get a link to the admin area (/admin).
+//   Admins also get a link to the admin area (/admin). `wide` uses more of a large screen.
 
 import { html, useState, useEffect, useCallback, useRef, api } from "/static/common/kit.js";
 
@@ -24,7 +24,7 @@ export function useSession() {
   return [session, reload];
 }
 
-export function Page({ feature, title, children, admin = false }) {
+export function Page({ feature, title, children, admin = false, wide = admin }) {
   const [session, reload] = useSession();
   const logout = async () => { await api("POST", "/api/logout"); reload(); };
   const own = session?.pages.find((p) => p.feature === feature);
@@ -33,7 +33,7 @@ export function Page({ feature, title, children, admin = false }) {
   if (session === null) return html`<div class="page"><p class="muted">Loading…</p></div>`;
   const viewer = session.viewer;
   return html`
-    <div class=${admin ? "page wide" : "page"}>
+    <div class=${wide ? "page wide" : "page"}>
       <header class="top">
         <a class="brand" href="/">Player page</a>
         <span class="title">${heading}</span>
