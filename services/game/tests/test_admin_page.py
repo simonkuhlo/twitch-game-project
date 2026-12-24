@@ -49,7 +49,29 @@ export function AdminPage({ base }) {
   return html`<a href=${`${base}/deep`}>Deeper</a><p>Below: ${pathBelow(path, base).join()}</p>`;
 }
 """,
+    "filter.html": """<!doctype html><div id="app"></div><script type="module">
+import { html, render, Choice, useQueryState } from "/static/player.js";
+function Filter() {
+  const [{ kind }, set] = useQueryState({ kind: "all" });
+  const options = [["all", "All"], ["few", "Few"]];
+  return html`
+    <${Choice} label="Kind" value=${kind} options=${options}
+      onChange=${(v) => set({ kind: v })} />
+    <p>Shown: ${kind}</p>`;
 }
+render(html`<${Filter} />`, document.getElementById("app"));
+</script>""",
+}
+HOLD_EFFECTS = """
+const held = [], later = window.setTimeout;
+window.requestAnimationFrame = (run) => held.push(run);
+window.setTimeout = (run, ms, ...args) => (ms <= 100 ? held.push(run) : later(run, ms, ...args));
+window.releaseEffects = () => {
+  window.setTimeout = later;
+  held.splice(0).forEach((run) => run());
+};
+"""
+"""Preact runs effects after the next frame, or a short timeout. This makes them wait."""
 PLAYERS = [("1", "Alice", 2), ("2", "Bob", 11), ("dev-Cy", "Cy", 5)]
 
 
@@ -230,3 +252,13 @@ def test_leaving_with_unsaved_changes_asks_first(url: str, page: Page):
     page.get_by_role("link", name="Players").click()
     expect(page).to_have_url(f"{url}/admin/players")
     assert questions == ["Lose the text?"] * 3
+
+
+def test_a_filter_changed_before_the_effects_ran_is_shown(page: Page, url: str):
+    page.add_init_script(HOLD_EFFECTS)
+    page.goto(f"{url}/f/demo/filter.html")
+    expect(page.get_by_text("Shown: all")).to_be_visible()
+    page.get_by_label("Kind").select_option("few")
+    expect(page).to_have_url(re.compile(r"\?kind=few$"))
+    page.evaluate("releaseEffects()")
+    expect(page.get_by_text("Shown: few")).to_be_visible()

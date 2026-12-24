@@ -64,9 +64,11 @@ export function useRouter(prefix) {
 
 export function useLocation() {
   const [, render] = useState(0);
+  const rendered = here();
   useEffect(() => {
     const listener = () => render((n) => n + 1);
     listeners.add(listener);
+    if (here() !== rendered) listener(); // changed before this effect ran
     return () => listeners.delete(listener);
   }, []);
   return { path: location.pathname, params: new URLSearchParams(location.search) };
