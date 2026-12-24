@@ -5,7 +5,10 @@ waiting. It lives in memory: pending challenges are lost on a restart, which onl
 they have to be repeated.
 
 - A **named challenge** is addressed to one player; only they can accept or decline it.
-- An **open challenge** (no target) can be accepted by anyone but the challenger.
+- An **open challenge** (no target) can be accepted by anyone but the challenger: they wait
+  for whoever comes.
+- Two players who want to fight each other are **matched** without an answer: whoever wants a
+  duel first looks for a fitting challenge that waits already (:meth:`Challenges.matching`).
 - A challenge expires after ``timeout`` seconds without an answer.
 - A challenger has to wait ``cooldown`` seconds between two challenges. A new challenge
   replaces their pending one.
@@ -31,6 +34,8 @@ class Challenge:
     target: Duelist | None
     """``None``: an open challenge."""
     expires_at: float
+    redemption_id: str | None = None
+    """The channel point redemption that paid for it, if one did."""
 
 
 class Challenges:
@@ -45,27 +50,52 @@ class Challenges:
         last = self._last_challenge.get(player_id)
         return 0.0 if last is None else max(0.0, last + self.cooldown - now)
 
-    def challenge(self, challenger: Duelist, target: Duelist | None, now: float) -> Challenge:
+    def challenge(
+        self,
+        challenger: Duelist,
+        target: Duelist | None,
+        now: float,
+        *,
+        redemption_id: str | None = None,
+    ) -> Challenge:
         """Record a challenge (check :meth:`cooldown_left` first). Replaces a pending one."""
         if target is not None and target.id == challenger.id:
             raise ValueError("a player can't challenge themselves")
-        self._prune(now)
-        self._pending = [c for c in self._pending if c.challenger.id != challenger.id]
-        challenge = Challenge(challenger=challenger, target=target, expires_at=now + self.timeout)
+        self.withdraw(challenger.id, now)
+        challenge = Challenge(
+            challenger=challenger,
+            target=target,
+            expires_at=now + self.timeout,
+            redemption_id=redemption_id,
+        )
         self._pending.append(challenge)
         self._last_challenge[challenger.id] = now
         return challenge
 
+    def matching(self, player_id: str, target_id: str | None, now: float) -> list[Challenge]:
+        """The challenges ``player_id`` could answer now, best first, without taking one:
+        those addressed to them, then open ones, each oldest first. With ``target_id`` only
+        that player's."""
+        self._prune(now)
+        others = [
+            c
+            for c in self._pending
+            if c.challenger.id != player_id and target_id in (None, c.challenger.id)
+        ]
+        named = [c for c in others if c.target is not None and c.target.id == player_id]
+        return named + [c for c in others if c.target is None]
+
     def acceptable_by(self, player_id: str, now: float) -> Challenge | None:
         """The challenge ``player_id`` would accept now, without taking it."""
+        return next(iter(self.matching(player_id, None, now)), None)
+
+    def withdraw(self, player_id: str, now: float) -> Challenge | None:
+        """Remove the challenge ``player_id`` made and return it."""
         self._prune(now)
-        named = [c for c in self._pending if c.target is not None and c.target.id == player_id]
-        if named:
-            return named[0]
-        return next(
-            (c for c in self._pending if c.target is None and c.challenger.id != player_id),
-            None,
-        )
+        mine = next((c for c in self._pending if c.challenger.id == player_id), None)
+        if mine is not None:
+            self.remove(mine)
+        return mine
 
     def decline(self, player_id: str, now: float) -> Challenge | None:
         """Remove the oldest challenge addressed to ``player_id`` and return it.

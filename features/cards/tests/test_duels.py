@@ -9,7 +9,16 @@ from typing import Any
 
 import pytest
 
-from tg_contracts import ActionTriggered, Message, PlayCue, SendChatMessage, Viewer
+from tg_contracts import (
+    ActionTriggered,
+    ChannelPointTrigger,
+    CompleteRedemption,
+    Message,
+    PlayCue,
+    SendChatMessage,
+    ServiceStateChanged,
+    Viewer,
+)
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
 from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
 from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
@@ -81,6 +90,27 @@ def test_decline_removes_only_challenges_addressed_to_the_player():
     assert declined is not None
     assert declined.challenger == duelist(CAROL)
     assert len(book.pending(now=2)) == 1
+
+
+def test_who_is_matched_with_whom():
+    book = Challenges(timeout=60, cooldown=0)
+    open_ = book.challenge(duelist(ALICE), None, now=0)
+    named = book.challenge(duelist(BOB), duelist(CAROL), now=1)
+    # Those who want exactly this player come first; nobody is matched with themselves.
+    assert book.matching(CAROL.id, None, now=2) == [named, open_]
+    assert book.matching(ALICE.id, None, now=2) == []
+    # Who names somebody only gets them, and only if they want this player or anyone.
+    assert book.matching(CAROL.id, ALICE.id, now=2) == [open_]
+    assert book.matching(CAROL.id, BOB.id, now=2) == [named]
+    assert book.matching(ALICE.id, BOB.id, now=2) == []
+
+
+def test_withdraw_takes_out_the_players_own_challenge():
+    book = Challenges(timeout=60, cooldown=0)
+    challenge = book.challenge(duelist(ALICE), duelist(BOB), now=0)
+    assert book.withdraw(BOB.id, now=1) is None
+    assert book.withdraw(ALICE.id, now=1) is challenge
+    assert book.pending(now=1) == []
 
 
 def test_nobody_challenges_themselves():
@@ -459,7 +489,7 @@ class Arena:
         async def remember(message: Message) -> None:
             self.seen.append(message)
 
-        for kind in (PlayCue, SendChatMessage):
+        for kind in (PlayCue, SendChatMessage, CompleteRedemption):
             self.bus.subscribe(kind, remember)
         feature.setup(self.ctx)
 
@@ -475,6 +505,25 @@ class Arena:
             args=args,
         )
         await self.ctx.handlers[event.action](event)
+
+    async def redeem(self, viewer: Viewer, redemption_id: str) -> None:
+        """The *Wait for a duel* reward."""
+        await self.ctx.handlers["cards.duel"](
+            ActionTriggered(
+                action="cards.duel",
+                viewer=viewer,
+                source="channel_points",
+                redemption_id=redemption_id,
+            )
+        )
+
+    def completed(self) -> dict[str, str]:
+        """Redemption → outcome; each may only be completed once."""
+        done = [
+            (m.redemption_id, m.outcome) for m in self.seen if isinstance(m, CompleteRedemption)
+        ]
+        assert len(dict(done)) == len(done)
+        return dict(done)
 
     async def armed(self, *viewers: Viewer) -> None:
         for viewer in viewers:
@@ -598,16 +647,144 @@ async def test_only_one_of_two_simultaneous_accepts_starts_the_duel(arena: Arena
     assert f"{loser}, there is no challenge for you right now." in arena.chat()
 
 
-async def test_simultaneous_accepts_take_different_open_challenges(arena: Arena):
+async def test_viewers_who_wait_at_the_same_time_are_all_matched(arena: Arena):
     dave = Viewer(id="4", login="dave", display_name="Dave")
-    await arena.armed(ALICE, BOB, CAROL, dave)
-    await arena.trigger("duel", ALICE)
-    await arena.trigger("duel", BOB)
-    await asyncio.gather(arena.trigger("accept_duel", CAROL), arena.trigger("accept_duel", dave))
+    everyone = (ALICE, BOB, CAROL, dave)
+    await arena.armed(*everyone)
+    await asyncio.gather(*(arena.trigger("duel", viewer) for viewer in everyone))
 
     duels = arena.rows("SELECT player_a, player_b FROM duels")
-    assert sorted(a for a, _ in duels) == ["1", "2"]
-    assert sorted(b for _, b in duels) == ["3", "4"]
+    assert sorted(player for duel in duels for player in duel) == ["1", "2", "3", "4"]
+
+
+async def test_two_who_wait_for_anyone_are_matched(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    await arena.trigger("duel", ALICE)
+    await arena.trigger("duel", BOB)
+    assert arena.rows("SELECT player_a, player_b FROM duels") == [("1", "2")]
+
+    await arena.trigger("accept_duel", CAROL)  # neither of them waits any more
+    assert "Carol, there is no challenge for you right now." in arena.chat()
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [(None, "@alice"), ("@bob", None), ("@bob", "@alice")]
+)
+async def test_a_named_opponent_who_waits_is_matched(
+    arena: Arena, first: str | None, second: str | None
+):
+    await arena.armed(ALICE, BOB)
+    await arena.trigger("duel", ALICE, first)
+    await arena.trigger("duel", BOB, second)
+    assert arena.rows("SELECT player_a, player_b FROM duels") == [("1", "2")]
+
+
+async def test_a_challenge_for_someone_else_is_not_matched(arena: Arena):
+    await arena.armed(ALICE, BOB, CAROL)
+    await arena.trigger("duel", ALICE, "@bob")
+    await arena.trigger("duel", CAROL)
+    await arena.trigger("duel", BOB, "@dave")
+    assert arena.rows("SELECT * FROM duels") == []
+
+
+async def test_someone_waiting_without_a_weapon_is_passed_over(arena: Arena):
+    await arena.armed(ALICE, BOB, CAROL)
+    await arena.redeem(ALICE, "r-alice")
+    with sqlite3.connect(arena.db_path) as db:
+        db.execute("DELETE FROM loadouts WHERE player_id = ?", (ALICE.id,))
+    await arena.redeem(BOB, "r-bob")
+    assert arena.completed() == {}  # both wait
+    await arena.trigger("duel", CAROL)
+    assert arena.rows("SELECT player_a, player_b FROM duels") == [("2", "3")]
+    assert arena.completed() == {"r-bob": "fulfilled"}
+
+
+# --- The channel point reward ------------------------------------------------------------
+
+
+def test_the_reward_ships_with_the_feature(arena: Arena):
+    rewards = [t for t in arena.ctx.feature.triggers("duel") if isinstance(t, ChannelPointTrigger)]
+    assert [(r.title, r.requires_input) for r in rewards] == [("Wait for a duel", False)]
+
+
+async def test_redemptions_are_fulfilled_once_both_are_matched(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    await arena.redeem(ALICE, "r-1")
+    assert arena.completed() == {}
+    await arena.redeem(BOB, "r-2")
+    assert arena.completed() == {"r-1": "fulfilled", "r-2": "fulfilled"}
+    assert arena.rows("SELECT player_a, player_b FROM duels") == [("1", "2")]
+
+
+async def test_a_redemption_is_fulfilled_when_someone_accepts(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    await arena.redeem(ALICE, "r-1")
+    await arena.trigger("accept_duel", BOB)
+    assert arena.completed() == {"r-1": "fulfilled"}
+
+
+async def test_refused_redemptions_are_refunded(arena: Arena):
+    await arena.armed(ALICE)
+    await arena.redeem(CAROL, "r-no-weapon")
+    await arena.redeem(ALICE, "r-1")
+    await arena.redeem(ALICE, "r-cooldown")
+    assert arena.completed() == {"r-no-weapon": "canceled", "r-cooldown": "canceled"}
+
+
+async def test_a_redemption_is_refunded_if_nobody_comes(
+    arena: Arena, monkeypatch: pytest.MonkeyPatch
+):
+    real_sleep = asyncio.sleep
+
+    async def sleep(delay: float) -> None:
+        await real_sleep(0.05 if delay == 60 else delay)  # challenge_timeout
+
+    await arena.armed(ALICE, BOB)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    await arena.redeem(ALICE, "r-1")
+    assert arena.completed() == {}
+    await real_sleep(0.2)
+    assert arena.completed() == {"r-1": "canceled"}
+    await arena.trigger("accept_duel", BOB)  # who was refunded doesn't fight
+    assert arena.rows("SELECT * FROM duels") == []
+
+
+async def test_a_replaced_redemption_is_refunded(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    arena = Arena(tmp_path, environ, FAST.replace("cooldown = 30", "cooldown = 0"))
+    try:
+        await arena.armed(ALICE, BOB)
+        await arena.redeem(ALICE, "r-1")
+        await arena.trigger("duel", ALICE, "@bob")
+        assert arena.completed() == {"r-1": "canceled"}
+    finally:
+        await arena.ctx.close()
+
+
+async def test_a_failed_fight_refunds_the_waiting_viewer(
+    arena: Arena, monkeypatch: pytest.MonkeyPatch
+):
+    def fail(*_: object, **__: object) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    await arena.armed(ALICE, BOB)
+    await arena.redeem(ALICE, "r-1")
+    monkeypatch.setattr(store, "record_duel", fail)
+    with pytest.raises(sqlite3.OperationalError):  # the game host refunds r-2 then
+        await arena.redeem(BOB, "r-2")
+    assert arena.completed() == {"r-1": "canceled"}
+
+
+async def test_waiting_redemptions_are_refunded_before_twitch_stops(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    await arena.redeem(ALICE, "r-1")
+    await arena.bus.publish(ServiceStateChanged(service="overlay", state="stopping"))
+    assert arena.completed() == {}
+    await arena.bus.publish(ServiceStateChanged(service="twitch", state="stopping"))
+    assert arena.completed() == {"r-1": "canceled"}
+    await arena.trigger("accept_duel", BOB)
+    assert arena.rows("SELECT * FROM duels") == []
 
 
 async def test_decline(arena: Arena):
@@ -638,7 +815,7 @@ async def test_replays_queue_up_and_a_full_arena_refuses(
         await arena.trigger("accept_duel", CAROL)  # one too many
 
         assert len(arena.cues()) == 1  # the second replay waits for the first
-        assert arena.chat()[-1] == "Carol, the arena is full. Accept again in a moment."
+        assert arena.chat()[-1] == "Carol, the arena is full. Try again in a moment."
         assert len(arena.rows("SELECT * FROM duels")) == 2
     finally:
         await arena.ctx.close()  # cancels the replay worker

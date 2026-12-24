@@ -15,7 +15,7 @@ time_limit = 60        # seconds of combat time; a fight still running then is a
 min_action_rate = 0.1  # shortest wait between two actions, whatever traits do
 
 [settings.duels]
-challenge_timeout = 60  # seconds a challenge waits for !accept
+challenge_timeout = 60  # seconds a challenge waits for !accept or a match
 cooldown = 60           # seconds between two challenges of one viewer
 max_waiting = 3         # replays that may wait while one plays
 leaderboard_size = 5
@@ -88,9 +88,17 @@ triggers = [{ kind = "chat_command", command = "inventory" }]
 [actions.show_loadout]
 triggers = [{ kind = "chat_command", command = "loadout" }]
 
-# Duels: `!duel @name` (or `!duel` for an open challenge), answered with !accept / !decline.
-[actions.duel]
-triggers = [{ kind = "chat_command", command = "duel" }]
+# Duels: `!duel @name`, answered with !accept / !decline. `!duel` alone or the reward: wait for
+# anyone; two who wait are matched. The points are refunded if no duel comes of it.
+[[actions.duel.triggers]]
+kind = "chat_command"
+command = "duel"
+
+[[actions.duel.triggers]]
+kind = "channel_points"
+title = "Wait for a duel"
+cost = 100
+prompt = "Fight the next viewer who wants a duel. You get your points back if nobody comes."
 
 [actions.accept_duel]
 triggers = [{ kind = "chat_command", command = "accept" }]
