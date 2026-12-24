@@ -3,21 +3,23 @@
 //   /admin/players                         the players (?q=...&sort=...)
 //   /admin/players/<id>/<feature>/<tab>    one player, one of the features' tabs
 //   /admin/f/<feature>/<page>              a feature's page or tool; what follows is up to it
+//   /admin/setup/<feature>                 a feature's guided setup
 //
 // The page itself knows no feature. The server tells which pages, tools and tabs there are
 // (/api/admin/menu) and lists the players with the features' columns (/api/admin/players).
 // Tabs and pages are ES modules the features ship, exporting PlayerTab({ player, base }) or
-// AdminPage({ base }); they talk to their feature's admin API at /f/<feature>/api/admin/.
+// AdminPage({ base }), a guided setup SetupPage({ base }); they talk to their feature's admin API at /f/<feature>/api/admin/.
 
 import {
   html, render, useState, useEffect, useRef, api, navigate, pathBelow, useLocation, useQueryState, useRouter,
-  DataTable, SearchBox, Page,
+  DataTable, SearchBox, Page, RESTARTED,
 } from "/static/player.js";
 
 const PLAYERS = "/admin/players";
 const PER_PAGE = 50;
 
 const pageUrl = (entry) => `/admin/f/${entry.feature}/${entry.key}`;
+const setupUrl = (entry) => `/admin/setup/${entry.feature}`;
 const playerUrl = (id) => `${PLAYERS}/${encodeURIComponent(id)}`;
 
 function AdminArea() {
@@ -25,7 +27,12 @@ function AdminArea() {
   const { path, params } = useLocation();
   const [menu, setMenu] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => { api("GET", "/api/admin/menu").then(setMenu).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    const load = () => api("GET", "/api/admin/menu").then(setMenu).catch((e) => setError(e.message));
+    load();
+    window.addEventListener(RESTARTED, load); // features may offer more now
+    return () => window.removeEventListener(RESTARTED, load);
+  }, []);
 
   const parts = pathBelow(path, "/admin");
   useEffect(() => { // the start page, and addresses from before every page had its own
@@ -49,8 +56,11 @@ function Menu({ menu, path }) {
     const current = path === url || path.startsWith(`${url}/`);
     return html`<a href=${url} aria-current=${current ? "page" : undefined}>${title}</a>`;
   };
+  // Once a feature is ready, its setup is only opened from the manager.
+  const setups = menu.setups.filter((setup) => !setup.ready || path === setupUrl(setup));
   return html`
     <nav class="admin-menu" aria-label="Admin area">
+      ${setups.map((setup) => link(setupUrl(setup), setup.title))}
       ${link(PLAYERS, "Players")}
       ${menu.pages.map((page) => link(pageUrl(page), page.title))}
       ${menu.tools.length > 0 && html`
@@ -65,6 +75,12 @@ function Content({ parts, menu }) {
   if (section === "players") {
     const [id, ...tab] = rest;
     return html`<${Player} key=${id} id=${id} tab=${tab.slice(0, 2).join("/")} tabs=${menu.tabs} />`;
+  }
+  const setup = section === "setup" && menu.setups.find((s) => s.feature === rest[0]);
+  if (setup) {
+    return html`
+      <${Titled} title=${setup.title} />
+      <${Module} key=${setup.module} url=${setup.module} name="SetupPage" props=${{ base: setupUrl(setup) }} />`;
   }
   const page = section === "f" && [...menu.pages, ...menu.tools].find((p) => p.feature === rest[0] && p.key === rest[1]);
   if (page) {

@@ -12,7 +12,17 @@ The card game. Viewers open **packs** with channel points, collect **cards** (ch
 
 ## Before anyone can play
 
-The game ships without cards. Until an enabled [collection](#collections) has at least one character, every command answers `texts.not_set_up`, redemptions are refunded, the player page says the same, and the log and `tgame check` warn about it. To set it up:
+The game ships without cards. Until an enabled [collection](#collections) has at least one character, every command answers `texts.not_set_up`, redemptions are refunded, the player page says the same, and the log and `tgame check` warn about it. To set it up, click **Set up the card game** in the [manager](../../docs/guide/manager.md#guided-setup). The setup opens in the admin area (`/admin/setup/cards`) and has three steps; no file has to be edited:
+
+| Step | What it does | Done when |
+|------|--------------|-----------|
+| **Get cards** | Says that no cards are included, and offers to [import a collection](#sharing-collections) or make one. Lists your collections and what they still lack. **Restart now** makes the game use them | The running game has a character and a pack |
+| **Make a pack redeemable** | Title and cost of the channel point reward that opens a pack, saved to `config/features/cards.toml`. Can be skipped without Twitch | A running pack has a reward |
+| **Open a test pack** | Plays a pack opening on the overlay. Nobody receives the cards | You opened one |
+
+The manager shows the feature as ready when the first step is done. The setup can be opened again at any time.
+
+The same without the setup:
 
 1. Start the system and open the player page's admin area → **Card catalog** ([who is an admin](../../docs/guide/player-page.md#admin-area)).
 2. **New collection**: give it a name and an id. It is created with the rarities and types of `new_collection` and enabled.
@@ -742,6 +752,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-area) where several features have tabs for a player |
 | `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-area) in the admin area |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
+| `setup_title` | text | `"Set up the card game"` | Name of the [guided setup](#before-anyone-can-play) in the manager and the admin area |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
@@ -964,7 +975,7 @@ src/tg_feature_cards/
                   simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command
   lab/            the `tgame-combat-lab` dev command: its page, and the duel look in parts
-  pages/          player page and admin modules; assets/: cue templates and card images
+  pages/          player page and admin modules, setup.js: the guided setup; assets/: cue templates and card images
 ```
 
 ## Data

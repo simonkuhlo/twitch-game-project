@@ -114,6 +114,8 @@ class CardsRules(StrictModel):
     """Name of the admin area's card catalog editor."""
     simulators_title: str = Field(default="Simulators", min_length=1)
     """Name of the admin area's overlay simulator page."""
+    setup_title: str = Field(default="Set up the card game", min_length=1)
+    """Name of the guided setup, in the manager and the admin area."""
     balancing: BalancingSettings = BalancingSettings()
     simulators: SimulatorSettings = SimulatorSettings()
 

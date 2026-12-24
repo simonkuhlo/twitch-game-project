@@ -24,7 +24,12 @@ reachable by admins only (the server checks this for every route, so feature cod
 forget it), tabs shown for each player, a way to find players together with columns for the
 player list, and pages that aren't about one player: pages of their own in the menu (e.g. the
 catalog editor) and tools (e.g. balancing).
-Admin routes may still take :data:`CurrentAdmin` to know who made the change.
+Admin routes may still take :data:`CurrentAdmin` to know who made the change. That is an
+:class:`Admin`, not a ``Viewer``: the streamer can use the admin area without a login, and must
+never be taken for a player.
+
+``ctx.guided_setup(...)`` adds a page that leads the streamer through setting the feature up
+(see :class:`SetupContribution`).
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -106,6 +111,40 @@ class AdminContribution:
     """Pages listed under *Tools* in the menu."""
 
 
+@dataclass
+class SetupContribution:
+    """One feature's guided setup: a page of the admin area at ``/admin/setup/<feature>``."""
+
+    feature: str
+    title: str
+    """What is being set up, e.g. "Set up the card game"."""
+    module: str
+    """URL of an ES module that exports ``SetupPage({ base })``, a Preact component."""
+    ready: bool
+    """Whether the feature can be used. Changes with ``ctx.report_setup``."""
+
+    @property
+    def page(self) -> str:
+        return f"{SETUP_PAGES}{self.feature}"
+
+
+SETUP_PAGES = "/admin/setup/"
+
+
+@dataclass(frozen=True)
+class Admin:
+    """Who uses the admin area."""
+
+    login: str
+    """For the log: the viewer's login, or :data:`OPERATOR`."""
+    viewer: Viewer | None = None
+    """``None``: the streamer, who came from the manager on this computer without a login."""
+
+
+OPERATOR = "(this computer)"
+"""``Admin.login`` of the streamer without a login. No Twitch login can look like this."""
+
+
 def viewer_of(request: Request) -> Viewer | None:
     """The viewer the web server logged in for this request, ``None`` if nobody is."""
     viewer: object = getattr(request.state, "viewer", None)
@@ -126,17 +165,18 @@ CurrentViewer = Annotated[Viewer, Depends(require_viewer)]
 
 
 def is_admin(request: Request) -> bool:
-    """Whether the web server judged the logged-in viewer an admin."""
-    return viewer_of(request) is not None and getattr(request.state, "admin", False) is True
+    """Whether the web server lets this request use the admin area."""
+    return isinstance(getattr(request.state, "admin", None), Admin)
 
 
-def require_admin(request: Request) -> Viewer:
-    """FastAPI dependency: the logged-in admin; ``401`` without a login, ``403`` if no admin."""
-    viewer = require_viewer(request)
-    if not is_admin(request):
-        raise HTTPException(status_code=403, detail="Admins only")
-    return viewer
+def require_admin(request: Request) -> Admin:
+    """FastAPI dependency: the admin; ``401`` without a login, ``403`` if no admin."""
+    admin: object = getattr(request.state, "admin", None)
+    if isinstance(admin, Admin):
+        return admin
+    require_viewer(request)
+    raise HTTPException(status_code=403, detail="Admins only")
 
 
-CurrentAdmin = Annotated[Viewer, Depends(require_admin)]
-"""Route parameter type for the logged-in admin: ``async def route(admin: CurrentAdmin)``."""
+CurrentAdmin = Annotated[Admin, Depends(require_admin)]
+"""Route parameter type for who uses the admin area: ``async def route(admin: CurrentAdmin)``."""

@@ -60,7 +60,7 @@ function Collections({ base, message, setMessage }) {
     </section>`;
 }
 
-function NewCollection({ base }) {
+export function NewCollection({ base }) {
   const [typedId, setTypedId] = useState(null); // null: made from the name
   const [name, setName] = useState("");
   const [error, setError] = useState("");

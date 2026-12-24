@@ -6,13 +6,16 @@ Routes:
 - ``/static/common/*``           the shared frontend kit (htm + Preact, ``api()``, components)
 - ``/static/*``                  the page's own scripts and styles
 - ``/login/twitch?next=``        starts the redirect login; ``next`` is the page to return to
+- ``/login/operator/{token}``    a one-time link from the manager: opens the admin area without
+                                 a login, on this computer only (:mod:`tg_game.web.operator`)
 - ``/login/callback``            where Twitch sends the browser back; logs in, goes to ``next``
 - ``/api/session``               who is logged in, how to log in, which feature pages exist
 - ``/api/reach``                 which run of the game answers, and how it sees the request
 - ``POST /api/login/device``     start a device code login; ``POST .../{id}`` polls it
 - ``POST /api/login/dev``        log in without Twitch (``dev_login`` only)
 - ``POST /api/logout``
-- ``/api/admin/menu``            the features' admin pages, tools and player tabs (admins only)
+- ``/api/admin/menu``            the features' admin pages, tools, tabs and setups (admins only)
+- ``POST /api/admin/restart``    restart the whole system to apply saved changes (admins only)
 - ``/api/admin/players?q=&sort=``  players of every feature with their columns (admins only)
 - ``/api/admin/players/{id}``    one player (admins only)
 - ``/f/<feature>/api/admin/*``   the feature's admin router (``ctx.admin(router=...)``), admins only
@@ -50,6 +53,7 @@ from pydantic import BaseModel, Field
 
 from tg_contracts import Viewer
 from tg_game.web.admins import DEV_ID_PREFIX, AdminPolicy
+from tg_game.web.operator import OPERATOR_COOKIE, OperatorLinks, on_this_computer
 from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
 from tg_game.web.twitch_login import (
@@ -61,6 +65,8 @@ from tg_game.web.twitch_login import (
 )
 from tg_runtime import (
     NO_STORE,
+    OPERATOR,
+    Admin,
     AdminContribution,
     AdminModule,
     AssetResolver,
@@ -68,6 +74,7 @@ from tg_runtime import (
     EmbeddedServer,
     PageFiles,
     PlayerRow,
+    SetupContribution,
     WebContribution,
     harden,
     is_admin,
@@ -90,6 +97,13 @@ BELOW_PAGE = re.compile(r"(/(?!\.{1,2}(/|$))[\w.~%-]+)+")
 """What may follow a page's address if a login returns there: segments as the pages encode them."""
 
 
+def is_admin_page(page: str) -> bool:
+    """Whether ``page`` is an address of the admin area, without a query."""
+    return page == "/admin" or (
+        page.startswith("/admin/") and BELOW_PAGE.fullmatch(page, len("/admin")) is not None
+    )
+
+
 class PageLink(BaseModel):
     feature: str
     title: str
@@ -104,7 +118,9 @@ class SessionInfo(BaseModel):
     dev_login: bool
     pages: list[PageLink]
     admin: bool
-    """Whether the viewer may use the admin area (``/admin``)."""
+    """Whether the admin area (``/admin``) may be used."""
+    operator: bool
+    """Whether that is because of a link from the manager, whoever is logged in as a player."""
 
 
 class Reach(BaseModel):
@@ -119,6 +135,10 @@ class Reach(BaseModel):
 
 type OnLogin = Callable[[Viewer, bool], Awaitable[None]]
 """Called after a login with the viewer and whether it was at the internet address."""
+
+
+type OnRestart = Callable[[str], Awaitable[None]]
+"""Called with the login of the admin who wants to restart the system."""
 
 
 class AdminEntry(BaseModel):
@@ -136,6 +156,16 @@ class AdminMenu(BaseModel):
     tools: list[AdminEntry]
     tabs: list[AdminEntry]
     """Shown for each player."""
+    setups: list[SetupEntry]
+
+
+class SetupEntry(BaseModel):
+    """One feature's guided setup, at ``/admin/setup/<feature>``."""
+
+    feature: str
+    title: str
+    module: str
+    ready: bool
 
 
 class PlayerColumn(BaseModel):
@@ -189,11 +219,15 @@ def create_app(
     twitch: TwitchLogin | None,
     contributions: Sequence[WebContribution],
     admin_contributions: Sequence[AdminContribution] = (),
+    setups: Sequence[SetupContribution] = (),
     *,
     admins: AdminPolicy | None = None,
+    links: OperatorLinks | None = None,
     run_id: str = "",
     on_login: OnLogin | None = None,
+    on_restart: OnRestart | None = None,
 ) -> FastAPI:
+    """``links``: the manager's links to the admin area; without them, none works."""
     policy = admins if admins is not None else AdminPolicy(settings.admins)
     app = FastAPI(title="Player page", docs_url=None, redoc_url=None, openapi_url=None)
     pending: dict[str, _PendingDevice] = {}
@@ -231,8 +265,19 @@ def create_app(
         token = request.cookies.get(SESSION_COOKIE)
         viewer = await sessions.viewer(token) if token else None
         request.state.viewer = viewer
-        request.state.admin = viewer is not None and admin_open(request) and policy.is_admin(viewer)
+        request.state.admin = await admin_of(request, viewer)
         return await call_next(request)
+
+    async def admin_of(request: Request, viewer: Viewer | None) -> Admin | None:
+        if viewer is not None and admin_open(request) and policy.is_admin(viewer):
+            return Admin(login=viewer.login, viewer=viewer)
+        token = request.cookies.get(OPERATOR_COOKIE)
+        if token and operator_allowed(request) and await sessions.is_operator(token):
+            return Admin(login=OPERATOR)
+        return None
+
+    def operator_allowed(request: Request) -> bool:
+        return on_this_computer(request) and not from_internet(request)
 
     # Feature pages and assets revalidate too: updates show at once.
     harden(
@@ -303,6 +348,27 @@ def create_app(
         )
         return response
 
+    @app.get("/login/operator/{token}", include_in_schema=False)
+    async def operator_login(token: str, request: Request) -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
+        # Used up even if it is refused: then it got into the wrong hands.
+        page = links.use(token) if links is not None else None
+        if not operator_allowed(request):
+            logger.warning("Refused a link to the admin area: not opened on this computer")
+            raise HTTPException(403, "This link only works on the computer the game runs on.")
+        if page is None:
+            return RedirectResponse("/admin?login=link", status_code=303, headers=NO_STORE)
+        seconds = settings.operator_hours * 3600
+        response = RedirectResponse(page, status_code=303, headers=NO_STORE)
+        response.set_cookie(
+            OPERATOR_COOKIE,
+            await sessions.create_operator(seconds=seconds),
+            max_age=seconds,
+            httponly=True,
+            samesite="strict",
+        )
+        logger.info("The admin area was opened from the manager")
+        return response
+
     @app.get("/login/callback", include_in_schema=False)
     async def callback(  # pyright: ignore[reportUnusedFunction]
         request: Request,
@@ -346,13 +412,15 @@ def create_app(
 
     @app.get("/api/session")
     async def session(request: Request) -> SessionInfo:  # pyright: ignore[reportUnusedFunction]
+        admin = require_admin(request) if is_admin(request) else None
         return SessionInfo(
             viewer=viewer_of(request),
             login=settings.login,
             twitch_ready=twitch is not None,
             dev_login=settings.dev_login,
             pages=pages,
-            admin=is_admin(request),
+            admin=admin is not None,
+            operator=admin is not None and admin.viewer is None,
         )
 
     @app.get("/api/reach")
@@ -435,6 +503,10 @@ def create_app(
         if token:
             await sessions.delete(token)
         response.delete_cookie(SESSION_COOKIE)
+        operator = request.cookies.get(OPERATOR_COOKIE)
+        if operator:
+            await sessions.delete_operator(operator)
+        response.delete_cookie(OPERATOR_COOKIE)
         return {"ok": True}
 
     def entries(pick: Callable[[AdminContribution], Sequence[AdminModule]]) -> list[AdminEntry]:
@@ -446,11 +518,9 @@ def create_app(
             for m in pick(c)
         ]
 
-    menu = AdminMenu(
-        pages=entries(lambda c: c.pages),
-        tools=entries(lambda c: c.tools),
-        tabs=entries(lambda c: c.tabs),
-    )
+    pages_of_features = entries(lambda c: c.pages)
+    tools = entries(lambda c: c.tools)
+    tabs = entries(lambda c: c.tabs)
     columns = [
         PlayerColumn(key=f"{c.feature}/{key}", title=title)
         for c in admin_contributions
@@ -467,7 +537,24 @@ def create_app(
 
     @app.get("/api/admin/menu")
     async def admin_menu(_: CurrentAdmin) -> AdminMenu:  # pyright: ignore[reportUnusedFunction]
-        return menu
+        return AdminMenu(
+            pages=pages_of_features,
+            tools=tools,
+            tabs=tabs,
+            setups=[
+                SetupEntry(feature=s.feature, title=s.title, module=s.module, ready=s.ready)
+                for s in setups  # built anew, because `ready` changes
+            ],
+        )
+
+    @app.post("/api/admin/restart", status_code=202)
+    async def restart(admin: CurrentAdmin) -> dict[str, bool]:  # pyright: ignore[reportUnusedFunction]
+        """Answers before the restart; the page then waits for another run (``/api/reach``)."""
+        if on_restart is None:
+            raise HTTPException(503, "The system can't be restarted from here.")
+        logger.info("Admin %s restarts the system", admin.login)
+        await on_restart(admin.login)
+        return {"ok": True}
 
     @app.get("/api/admin/players")
     async def list_players(  # pyright: ignore[reportUnusedFunction]
@@ -588,11 +675,19 @@ class PlayerWeb:
         self.app: FastAPI | None = None
         self.run_id = secrets.token_urlsafe(16)
         """What ``/api/reach`` answers with; tells this page from every other one."""
+        self._links = OperatorLinks(seconds=settings.operator_link_seconds)
 
     @property
     def local_url(self) -> str:
         """Where the streamer opens the page on this computer (ends in ``/``)."""
         return local_url(self.settings.host, self.bound_port or self.settings.port)
+
+    def operator_link(self, page: str = "/admin") -> str:
+        """A link that opens ``page`` of the admin area once, on this computer and without a
+        login. Give it to nobody but the streamer, and never log it."""
+        if not is_admin_page(page):
+            raise ValueError(f"{page!r} is not a page of the admin area")
+        return f"{self.local_url}login/operator/{self._links.create(page)}"
 
     def page_url(self, feature: str) -> str:
         """The URL of a feature's page for viewers: ``public_url``, else the local address."""
@@ -605,8 +700,10 @@ class PlayerWeb:
         self,
         contributions: Sequence[WebContribution],
         admin_contributions: Sequence[AdminContribution] = (),
+        setups: Sequence[SetupContribution] = (),
         *,
         on_login: OnLogin | None = None,
+        on_restart: OnRestart | None = None,
     ) -> AsyncGenerator[None]:
         sessions = SessionStore(self._data_dir / "web.sqlite3", days=self.settings.session_days)
         if self.admins.broadcaster is None:
@@ -622,9 +719,12 @@ class PlayerWeb:
                 twitch,
                 contributions,
                 admin_contributions,
+                setups,
                 admins=self.admins,
+                links=self._links,
                 run_id=self.run_id,
                 on_login=on_login,
+                on_restart=on_restart,
             )
             server = EmbeddedServer(self.app, host=self.settings.host, port=self.settings.port)
             try:

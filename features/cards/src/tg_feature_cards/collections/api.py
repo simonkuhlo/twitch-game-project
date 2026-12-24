@@ -54,6 +54,8 @@ class CollectionInfo(BaseModel):
     enabled: bool
     """As saved; ``restart_needed`` tells whether the system runs with it."""
     cards: int
+    characters: int
+    """How many of the cards are characters."""
     packs: int
     restart_needed: bool
     error: str | None
@@ -64,6 +66,8 @@ class CollectionList(BaseModel):
     collections: list[CollectionInfo]
     set_up: bool
     """Whether the running system has cards to play with."""
+    ready: bool
+    """Whether it also has a pack, so the guided setup has nothing left that must be done."""
 
 
 class NewCollectionRequest(BaseModel):
@@ -128,6 +132,7 @@ def collections_router(
     access: SettingsAccess,
     *,
     set_up: bool,
+    ready: bool,
 ) -> APIRouter:
     """``settings``, ``pack_triggers`` and ``running`` are what the system was started with."""
     router = APIRouter()
@@ -160,12 +165,15 @@ def collections_router(
                     version="" if content is None else content.version,
                     enabled=i in enabled,
                     cards=0 if content is None else len(content.cards),
+                    characters=0
+                    if content is None
+                    else sum(card.kind == "character" for card in content.cards),
                     packs=0 if content is None else len(content.packs),
                     restart_needed=restart_needed(i, content, i in enabled),
                     error=error,
                 )
             )
-        return CollectionList(collections=found, set_up=set_up)
+        return CollectionList(collections=found, set_up=set_up, ready=ready)
 
     @router.post("/collections", status_code=201)
     async def create(body: NewCollectionRequest, admin: CurrentAdmin) -> CollectionEnabled:  # pyright: ignore[reportUnusedFunction]

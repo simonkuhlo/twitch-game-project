@@ -33,7 +33,17 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Logins in `admins`** in [`config/web.toml`](configuration.md#webtoml), e.g. `admins = ["my_mod"]` for moderators.
 - **Dev logins** only when listed by their id, e.g. `admins = ["dev-Tester"]`. A dev login can pick any name, so the name alone never makes it an admin.
 
-**Finding your way:** the menu on the left leads to the *Players*, to pages of the features and to their *Tools*. Every page has an address of its own, so reload, Back and bookmarks work. Leaving a page with unsaved changes asks first. (Older links, `/admin?player=<id>` and `/admin?tool=...`, still lead to the right page.)
+- **The streamer, from the manager**: see below.
+
+### Opened from the manager
+
+On the computer the game runs on, the [manager](manager.md) opens the admin area without a login: **Open Admin area** on the dashboard, or a feature's setup. This also works before Twitch is connected. The header then says *This computer* instead of a name. You aren't logged in as a player: the pages for viewers still ask you to log in, and if you are logged in, you stay so.
+
+The manager makes a link that works **once**, within `operator_link_seconds` (60 seconds). After that the browser stays signed in for `operator_hours` (12 hours), or until *Log out*. Both are in [`web.toml`](configuration.md#webtoml). A bookmark of the admin area works for that long; then open it from the manager again.
+
+### Finding your way
+
+The menu on the left leads to the *Players*, to pages of the features and to their *Tools*. Every page has an address of its own, so reload, Back and bookmarks work. Leaving a page with unsaved changes asks first. (Older links, `/admin?player=<id>` and `/admin?tool=...`, still lead to the right page.)
 
 **Players** lists everyone the game knows. Search by login or display name, and click a column's heading to sort (again to turn the order around). With the cards feature, the list shows how many cards each player owns and the duels they won and lost. Click a name to open the player.
 
@@ -45,6 +55,8 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Duels**, the latest 50 (`duels.admin_history`): *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
 
 Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).
+
+**Setting features up:** while a feature needs something from you before viewers can use it, its guided setup is the first entry of the menu (`/admin/setup/<feature>`). The [manager](manager.md#guided-setup) lists the setups too. The cards feature has [one](../../features/cards/README.md#before-anyone-can-play). Setups can restart the system, so what they saved applies at once. Every admin can do this, also mods in `admins`; the game and the overlay stop for a few seconds, so better not in the middle of a stream.
 
 **Pages and tools:** features can add pages that aren't about one player (`/admin/f/<feature>/<key>`). The cards feature has a page and two tools:
 
@@ -95,7 +107,8 @@ The page changes player data, so it has the same protections as the [manager UI]
 - The **login cookie** is `HttpOnly` (scripts can't read it) and `SameSite=Strict`.
 - Twitch tokens are checked to belong to **your** application, then revoked right away.
 - **Dev login** lets anyone log in as anyone. Leave it off unless you are testing alone.
-- **Admin routes** are checked by the server on every request, for every feature: only the broadcaster and the logins in `admins` reach them. Anyone who can reach the page *and* log in as one of them can change any player's data, so keep the list short.
+- **Admin routes** are checked by the server on every request, for every feature: only the broadcaster, the logins in `admins` and the streamer [from the manager](#opened-from-the-manager) reach them. Anyone who can reach the page *and* log in as one of them can change any player's data, so keep the list short.
+- **Links from the manager** only work on the computer the game runs on, never from your network, a phone or the internet, whatever `host` and `admin_from_internet` say. The same goes for the session they start: its cookie is useless elsewhere. A link works once; opened from another device it is refused and used up. The game keeps only the hash of the link and of the cookie, and the link doesn't appear in the event log. Whoever can use the manager can use the admin area, so if you open the [manager](manager.md#security) to your network, others can create such links, but not use them on their devices.
 
 ## Troubleshooting
 
@@ -109,4 +122,5 @@ The page changes player data, so it has the same protections as the [manager UI]
 | The link in chat says `localhost` | The game can't know which address viewers use. Set `public_url` in `web.toml`, e.g. `"http://<this computer's LAN IP>:8092"` |
 | Port 8092 is taken | Change `port` (and the address registered with Twitch, if you use the redirect login) |
 | New cards don't show | Reload the page; it loads the data once |
+| *This link was used already or is too old* | Links from the manager work once and for a minute. Click *Open Admin area* in the manager again |
 | *Only admins can use this page* as the broadcaster | The Twitch gateway hasn't signed in yet since this was added: start it once (or add your login to `admins`) |

@@ -26,5 +26,10 @@ assets_override_dir = "assets"
 # always may: Twitch logins. Dev logins only as "dev-<name>".
 # admins = ["my_mod"]
 
+# The manager opens the admin area without a login, on this computer only: how long its link can
+# be used (once), and how long the browser stays signed in.
+operator_link_seconds = 60
+operator_hours = 12
+
 # Offer the admin area at an https public_url too, not only on this computer and your network.
 admin_from_internet = false

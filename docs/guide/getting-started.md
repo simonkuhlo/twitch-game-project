@@ -43,7 +43,7 @@ If something is wrong, you get a message naming the file and key instead; see [C
 uv run tgame
 ```
 
-This starts the **manager UI** at http://127.0.0.1:8091/ and all services. On the first start it opens in your browser and leads you through the [guided setup](manager.md#guided-setup): connecting OBS, choosing scenes, adding the overlay, connecting Twitch, and a test. Every step can be skipped; the sections below describe the same by hand. Afterwards the page shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
+This starts the **manager UI** at http://127.0.0.1:8091/ and all services. On the first start it opens in your browser and leads you through the [guided setup](manager.md#guided-setup): connecting OBS, choosing scenes, adding the overlay, connecting Twitch, setting up the features, and a test. Every step can be skipped; the sections below describe the same by hand. Afterwards the page shows each service's state, every event live, and the settings. See [Manager UI](manager.md). Press Ctrl+C in the terminal to stop.
 
 On Windows you can also double-click `scripts\run.cmd`; see [Shortcuts](cli.md#shortcuts-windows).
 
@@ -61,16 +61,22 @@ uv run tgame dev
 
 ### Your first cards
 
-The game ships without cards, so make a **collection** (or import one you got from someone in step 3; see [Sharing collections](../../features/cards/README.md#sharing-collections)):
+The game ships without cards. In the manager, click **Set up the card game** (on the dashboard, or in the guided setup's step *Set up the features*). It opens in a new tab, without a login, and leads you through it.
 
-1. Create `config/web.local.toml` with `dev_login = true` and `admins = ["dev-Tester"]`, and restart. This lets you log in without Twitch; details in [Player page](player-page.md).
-2. Open http://localhost:8092/, log in as `Tester`, then open **Admin** → **Card catalog**.
-3. **New collection**: name `Western`, id `western`, *Create*.
-4. Under **Cards**, create a *Character* and a *Weapon*, and name them.
-5. Under **Packs**, choose *New pack*, name it `Starter` (its id becomes `starter`) and *Create* it. It contains one card of any kind.
-6. Restart the system in the manager, activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
-7. `show_inventory Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
-8. To let viewers open the pack with channel points, open the pack's page again, tick *Redeemable* under **Reward**, choose a title and cost, *Save reward* and restart. The reward appears on your channel once [Twitch](twitch.md) is set up.
+**With a collection someone gave you** (a `.zip` file, see [Sharing collections](../../features/cards/README.md#sharing-collections)):
+
+1. **Get cards**: choose the file, look at what is in it, *Install*, then *Restart now*. The page goes on by itself.
+2. **Make a pack redeemable**: choose a pack, a title and a cost, *Save reward* and *Restart now*. Without Twitch, skip this step.
+3. **Open a test pack**: it appears on the overlay page.
+
+**Without one**, make a small collection:
+
+1. Under *Make your own*, open **New collection**: name `Western`, id `western`, *Create*. The **Card catalog** opens.
+2. Under **Cards**, create a *Character* and a *Weapon*, and name them.
+3. Under **Packs**, choose *New pack*, name it `Starter` (its id becomes `starter`) and *Create* it. It contains one card of any kind.
+4. Go back to **Set up the card game** in the menu and *Restart now*. Activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
+5. `show_inventory Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
+6. To let viewers open the pack with channel points, use the setup's step **Make a pack redeemable**. The reward appears on your channel once [Twitch](twitch.md) is set up.
 
 Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.
 
@@ -80,7 +86,7 @@ The dev console works without Twitch. To let viewers trigger actions with channe
 
 ### The player page
 
-Open http://localhost:8092/. Viewers log in here with Twitch to pick a character and equip their cards. To try it without Twitch, use the dev login from above and log in as `Alice`: you see the cards Alice got from the packs opened above, and can change her loadout. See [Player page](player-page.md).
+Open http://localhost:8092/. Viewers log in here with Twitch to pick a character and equip their cards. To try it without Twitch, create `config/web.local.toml` with `dev_login = true`, restart, and log in as `Alice`: you see the cards Alice got from the packs opened above, and can change her loadout. See [Player page](player-page.md).
 
 ## Add the overlay to OBS
 

@@ -11,12 +11,34 @@
 //   links to the other pages, and a login prompt instead of the content while nobody is logged
 //   in. With `feature`, the title configured for that feature's page wins over `title`.
 //   Admins also get a link to the admin area (/admin). `wide` uses more of a large screen.
+// - restartSystem() applies saved changes from the admin area and resolves when the game is back.
 
 import { html, useState, useEffect, useCallback, useRef, api } from "/static/common/kit.js";
 
 export * from "/static/common/kit.js";
 
-// The session: { viewer, login, twitch_ready, dev_login, pages, admin }, or null while loading.
+// Restarts the whole system, so that saved changes apply, and waits until it is back. For admins.
+export async function restartSystem() {
+  const { run } = await api("GET", "/api/reach");
+  await api("POST", "/api/admin/restart");
+  for (const giveUp = Date.now() + RESTART_TIMEOUT_MS; Date.now() < giveUp;) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      if ((await api("GET", "/api/reach")).run !== run) {
+        window.dispatchEvent(new Event(RESTARTED));
+        return;
+      }
+    } catch { /* not back yet */ }
+  }
+  throw new Error("The game didn't come back. The manager shows what is wrong.");
+}
+
+const RESTART_TIMEOUT_MS = 30_000;
+/** Event on `window`: the system was restarted from this page. */
+export const RESTARTED = "tgame:restarted";
+
+// The session: { viewer, login, twitch_ready, dev_login, pages, admin, operator }, or null while
+// loading. `operator`: the admin area was opened from the manager; `viewer` can still be null.
 export function useSession() {
   const [session, setSession] = useState(null);
   const reload = useCallback(() => api("GET", "/api/session").then(setSession), []);
@@ -32,22 +54,25 @@ export function Page({ feature, title, children, admin = false, wide = admin }) 
   useEffect(() => { document.title = heading; }, [heading]);
   if (session === null) return html`<div class="page"><p class="muted">Loading…</p></div>`;
   const viewer = session.viewer;
+  const known = viewer || session.operator;
   return html`
     <div class=${wide ? "page wide" : "page"}>
       <header class="top">
         <a class="brand" href="/">Player page</a>
         <span class="title">${heading}</span>
-        ${viewer && (session.pages.length > 1 || session.admin) && html`
+        ${known && (session.pages.length > 1 || session.admin) && html`
           <nav class="links">
             ${session.pages.filter((p) => p !== own).map((p) => html`<a href=${p.url}>${p.title}</a>`)}
             ${session.admin && !admin && html`<a href="/admin">Admin</a>`}
           </nav>`}
-        ${viewer && html`
-          <span class="who">${viewer.display_name}</span>
+        ${known && html`
+          ${session.operator && html`<span class="who" title="Signed in from the manager">This computer</span>`}
+          ${viewer && html`<span class="who">${viewer.display_name}</span>`}
           <button class="ghost" onClick=${logout}>Log out</button>`}
       </header>
-      ${!viewer ? html`<${Login} session=${session} onLogin=${reload} />`
-        : admin && !session.admin ? html`<section class="card"><p class="error">Only admins can use this page.</p></section>`
+      ${admin && session.admin ? children
+        : !viewer ? html`<${Login} session=${session} onLogin=${reload} admin=${admin} />`
+        : admin ? html`<section class="card"><p class="error">Only admins can use this page.</p></section>`
         : children}
     </div>`;
 }
@@ -61,13 +86,18 @@ const LOGIN_PROBLEMS = {
   unavailable: "Twitch isn't answering right now. Try again in a moment.",
   failed: "Twitch didn't accept the login. Try again.",
 };
+const USED_LINK = "This link was used already or is too old. Open the admin area from the manager again.";
 
-export function Login({ session, onLogin }) {
-  const problem = LOGIN_PROBLEMS[new URLSearchParams(location.search).get("login")];
+export function Login({ session, onLogin, admin = false }) {
+  const reason = new URLSearchParams(location.search).get("login");
+  const problem = LOGIN_PROBLEMS[reason];
   return html`
     <section class="card login">
       <h2>Log in with Twitch</h2>
       <p class="muted">So the game knows who you are.</p>
+      ${reason === "link" && html`<p class="error">${USED_LINK}</p>`}
+      ${admin && html`<p class="muted">On the computer the game runs on, you don't need to: click <b>Open Admin
+        area</b> in the manager.</p>`}
       ${!session.twitch_ready && html`
         <p class="error">Twitch logins aren't set up yet (the streamer needs to configure the
           Twitch app's client ID).</p>`}

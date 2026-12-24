@@ -43,6 +43,7 @@ from tg_feature_cards.domain import Collection
 from tg_feature_cards.domain.collections import merge
 from tg_feature_cards.domain.traits import STATS, TARGETS, TRIGGERS
 from tg_runtime import (
+    Admin,
     ConfigError,
     ConfigStore,
     FeatureContext,
@@ -414,7 +415,7 @@ async def client(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         request.state.viewer = Viewer(id="9", login="boss", display_name="Boss")
-        request.state.admin = True
+        request.state.admin = Admin(login=request.state.viewer.login, viewer=request.state.viewer)
         return await call_next(request)
 
     storage = FeatureStorage(tmp_path / "cards.sqlite3", store.MIGRATIONS)
@@ -428,6 +429,7 @@ async def client(
         storage,
         manager,
         set_up=True,
+        ready=True,
     )
     app.include_router(router, prefix="/admin")
     transport = httpx2.ASGITransport(app=app)
