@@ -19,7 +19,7 @@ from tg_contracts import (
 from tg_game.host import GameHost
 from tg_game.scenarios import ScenariosSettings, ScenarioTable
 from tg_game.web import AdminPolicy, PlayerWeb, SessionStore, TwitchApp, WebSettings, create_app
-from tg_game.web.server import PlayerListEntry, merge_players, rank_players, sort_players
+from tg_game.web.players import PlayerListEntry, merge_players, rank_players, sort_players
 from tg_runtime import (
     CSRF_HEADER,
     AdminContribution,

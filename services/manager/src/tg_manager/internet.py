@@ -24,7 +24,7 @@ CLOUDFLARE_TUNNEL_ERROR = 530
 
 
 class _Reach(BaseModel):
-    """The part of the player page's answer that is needed (``tg_game.web.server.Reach``)."""
+    """The part of the player page's answer that is needed (``tg_game.web.access.Reach``)."""
 
     run: str
     admin_open: bool
