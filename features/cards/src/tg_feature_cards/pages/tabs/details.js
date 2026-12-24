@@ -12,7 +12,8 @@ export function CardDialog({ card, data, onClose, children }) {
       onClick=${(e) => { if (e.target === dialog.current) dialog.current.close(); }}>
       <div class="card-dialog-content">
         <${Card} card=${card} rarity=${rarity} variant="detailed" />
-        <p class="muted small">${data.owned[card.id] === 1 ? "1 copy" : `${data.owned[card.id]} copies`}</p>
+        ${data.owned && html`
+          <p class="muted small">${data.owned[card.id] === 1 ? "1 copy" : `${data.owned[card.id]} copies`}</p>`}
         ${children}
         <button type="button" onClick=${() => dialog.current.close()}>Close</button>
       </div>

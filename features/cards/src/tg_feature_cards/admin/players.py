@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from tg_contracts import Viewer
 from tg_feature_cards import store
-from tg_feature_cards.admin.catalog import AdminPack, AdminSlot
+from tg_feature_cards.admin.catalog import AdminPack
 from tg_feature_cards.domain import (
     CardKind,
     Loadout,
@@ -19,6 +19,7 @@ from tg_feature_cards.domain import (
     roll_pack,
 )
 from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
+from tg_feature_cards.player_api import SlotInfo, slot_infos
 from tg_feature_cards.settings import CardsGame, image_url
 from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
 
@@ -49,7 +50,7 @@ class AdminCharacter(BaseModel):
     name: str
     playable: bool
     """The player owns it, or it is the default character."""
-    slots: list[AdminSlot]
+    slots: list[SlotInfo]
     loadout: Loadout
     """As the rules allow it today."""
 
@@ -132,7 +133,7 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
                 id=character.id,
                 name=character.name,
                 playable=settings.can_play(character.id, owned),
-                slots=[AdminSlot(id=g.id, name=g.name, amount=g.amount) for g in character.slots],
+                slots=slot_infos(character),
                 loadout=clean_loadout(
                     character,
                     store.loadout_of(db, player.id, character.id),

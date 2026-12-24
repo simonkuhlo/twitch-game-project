@@ -606,6 +606,7 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), and
 |------|----------|
 | `index.html`, `app.js`, `cards.css` | The page and its tabs |
 | `tabs/loadout.js` | Loadout tab: the slots, and the picker for the selected row |
+| `slots.js`, `slots.css` | The slots of a loadout and the picker, shared with the fighters of [Balancing](#balancing) and [Simulators](#simulators) (`contenders.js`) |
 | `tabs/inventory.js`, `tabs/duels.js` | The other tabs |
 | `tabs/filters.js` | Search, filters and sorting, shared by the picker and the inventory |
 | `tabs/details.js` | One card in full, in a dialog |
@@ -665,11 +666,11 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels stay |
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
-| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups), `cards` (the equipable ones, rarest first), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
-| `POST /balance` | `{"contenders": [{"name", "character", "cards": [ids]}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout can't be built or it would be more than `balancing.max_duels` duels |
+| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups and the `kinds` each accepts), `rarities`, `cards` (the equipable ones, rarest first, with everything the player page shows about a card), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
+| `POST /balance` | `{"contenders": [{"name", "character", "loadout": {group: [ids]}}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout breaks a rule (nobody has to own the cards) or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
-| `POST /simulate/duel` | `{"sides": [[fighters], [fighters]], "seed": n, "replay": {...}}` (`seed` and `replay` optional; a fighter is `{"name", "character", "cards": [ids]}`, names must differ; `replay` like `[settings.duels.replay]`, only for this replay) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winners", "duration"}` (`winners`: names, empty for a draw). `409` when the replay arena is full, `422` for a bad loadout, side or replay setting |
-| `GET /simulate/fighters?count=n` | | `n` random fighters: `character` and `cards` (ids) that fit it |
+| `POST /simulate/duel` | `{"sides": [[fighters], [fighters]], "seed": n, "replay": {...}}` (`seed` and `replay` optional; a fighter is `{"name", "character", "loadout": {group: [ids]}}` like in `/balance`, names must differ; `replay` like `[settings.duels.replay]`, only for this replay) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winners", "duration"}` (`winners`: names, empty for a draw). `409` when the replay arena is full, `422` for a bad loadout, side or replay setting |
+| `GET /simulate/fighters?count=n` | | `n` random fighters: `character` and a `loadout` for it |
 | `GET /simulate/replay` | | `replay` (the saved `[settings.duels.replay]`; what runs, if no manager answers), `json_schema`, to build the form from, and `data_version`, which an exported [look](#combat-lab) has to match |
 | `PUT /simulate/replay` | the replay settings | Saves them through the manager; real duels use them after a restart. `409` if they can't be saved (e.g. set in a `.local.toml` file), `503` while no manager runs |
 
@@ -694,13 +695,19 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin/` (routes of the player tabs, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/balance.js` and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
+Code: `admin/` (routes of the player tabs, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/balance.js` and `pages/simulators.js` with `pages/contenders.js` (the fighters), and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
 
 ### Balancing
 
-The admin area's **Balancing** page (title `balancing_title`) answers "is this card too strong?": build two or more loadouts (a character and its cards, put into slots like auto-equip does), or add a player's current loadout by searching for them. *Simulate* runs `n` duels for every pair with the current catalog and `combat` rules, and shows a win-rate matrix (row against column, green at 60 % and above, red at 40 % and below; hover for wins, losses, draws and the average length) plus each loadout's overall win rate.
+The admin area's **Balancing** page (title `balancing_title`) answers "is this card too strong?": build two or more loadouts (a character and the cards in its [slots](#editing-a-fighter)), or add a player's current loadout by searching for them. *Simulate* runs `n` duels for every pair with the current catalog and `combat` rules, and shows a win-rate matrix (row against column, green at 60 % and above, red at 40 % and below; hover for wins, losses, draws and the average length) plus each loadout's overall win rate.
 
 Sides alternate between duels, so the engine's side order can't skew the result, and duel `k` uses the seed `seed + k`: the same loadouts and seed always give the same numbers. Leave the seed empty for a random one (shown with the result). The loadouts are kept in the browser. The same simulation is behind [`tgame-duel`](#dev-command-tgame-duel).
+
+#### Editing a fighter
+
+The loadouts here and the fighters of the [duel simulator](#simulators) are edited the same way. Every slot group shows how many slots are used and how many there are (*2 / 3*); a card is as wide as the slots it takes, and free slots are marked *empty*. Selecting a group opens the cards for it below the fighter, one group at a time on the page; *Done* or selecting it again closes them. From there it works like the player page's *Loadout* tab: *Equip*, a click or drag and drop, *Replace…* when the group is full, and *‹*, *×* and *›* to reorder and remove. Cards that don't fit are listed with the reason.
+
+Nobody has to own the cards, so a card can be used any number of times. Cards can't be dragged to another fighter. Choosing another character keeps the cards: each stays in its group if it can, else it goes into the first one with room, and cards that fit nowhere are dropped. Loadouts kept in the browser go through the same when the page opens, so cards and slots that no longer exist disappear.
 
 ### Simulators
 
@@ -708,7 +715,7 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 - **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
 - **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
-  - **Fighters**: each side has 1 to `simulators.max_per_side` fighters, each with a name, a character and cards (same builder as Balancing). *Add fighter* adds an empty one, *Add random fighter* one with random cards, *Add a player* a player's current loadout; *Remove* takes one away. The sides are kept in the browser.
+  - **Fighters**: each side has 1 to `simulators.max_per_side` fighters, each with a name, a character and its cards in slots (see [Editing a fighter](#editing-a-fighter)). *Add fighter* adds an empty one, *Add random fighter* one with random cards, *Add a player* a player's current loadout, in the same slots; *Remove* takes one away. The sides are kept in the browser.
   - **Randomize** gives one fighter, a side or everyone another character with random cards that fit: at least one, up to as many as there is room for, starting with a weapon. Names stay.
   - **Replay settings** opens a form with everything in `[settings.duels.replay]` (what it looks like is designed in the [combat lab](#combat-lab)). *Play on overlay* uses the form's values for this replay only. *Save for real duels* writes them to the config file through the manager (`tgame run` or `tgame dev`); real duels use them after a **system restart**.
 

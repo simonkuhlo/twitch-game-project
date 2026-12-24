@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from tg_feature_cards.admin.catalog import ContenderRequest
-from tg_feature_cards.domain import Card, Pack, roll_pack
+from tg_feature_cards.domain import Card, Loadout, Pack, roll_pack
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
 from tg_feature_cards.duels.replay import DATA_VERSION, ReplaySettings
@@ -58,7 +58,7 @@ class DuelPreviewRequest(BaseModel):
 
 class RandomFighter(BaseModel):
     character: str
-    cards: list[str]
+    loadout: Loadout
 
 
 class ReplayOptions(BaseModel):
@@ -125,7 +125,7 @@ def add_simulator_routes(
         for side, requested in zip(sides, body.sides, strict=True):
             for f in requested:
                 try:
-                    side.append(build_fighter(settings, f.character, f.cards, f.name))
+                    side.append(build_fighter(settings, f.character, f.loadout, f.name))
                 except ValueError as error:
                     raise HTTPException(422, [f"{f.name}: {error}"]) from None
         fighters = [fighter for side in sides for fighter in side]
@@ -153,7 +153,7 @@ def add_simulator_routes(
     ) -> list[RandomFighter]:
         """Random characters with random cards that fit them."""
         picked = [random_loadout(settings, rng) for _ in range(count)]
-        return [RandomFighter(character=c, cards=list(cards)) for c, cards in picked]
+        return [RandomFighter(character=c, loadout=loadout) for c, loadout in picked]
 
     @router.get("/simulate/replay")
     async def replay_options() -> ReplayOptions:  # pyright: ignore[reportUnusedFunction]

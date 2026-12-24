@@ -12,15 +12,31 @@ async def test_catalog_summary_for_the_balancing_page(
     data = (await client.get("/admin/catalog")).json()
     assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
     assert data["cards"][0]["id"] == settings.by_rarity(settings.cards)[0].id
+    assert data["cards"][0]["image"]
+    assert data["cards"][0]["rarity"] in {rarity["key"] for rarity in data["rarities"]}
+    slots = data["characters"][0]["slots"]
+    assert [slot["kinds"] for slot in slots] == [["weapon"], ["trait"], ["burn_trait"], []]
     assert data["default_runs"] == settings.balancing.default_runs
 
 
 async def test_balancing_simulates_every_pair(client: httpx2.AsyncClient):
     body = {
         "contenders": [
-            {"name": "Gold", "character": "gunslinger", "cards": ["golden_revolver"]},
-            {"name": "Pistol", "character": "gunslinger", "cards": ["pocket_pistol"]},
-            {"name": "Rifle", "character": "sharpshooter", "cards": ["hunting_rifle"]},
+            {
+                "name": "Gold",
+                "character": "gunslinger",
+                "loadout": {"weapons": ["golden_revolver"]},
+            },
+            {
+                "name": "Pistol",
+                "character": "gunslinger",
+                "loadout": {"weapons": ["pocket_pistol"]},
+            },
+            {
+                "name": "Rifle",
+                "character": "sharpshooter",
+                "loadout": {"weapons": ["hunting_rifle"]},
+            },
         ],
         "runs": 10,
         "seed": 5,
@@ -41,14 +57,14 @@ async def test_balancing_refuses_bad_loadouts_and_too_many_duels(
 ):
     bad: dict[str, JsonValue] = {
         "contenders": [
-            {"name": "A", "character": "gunslinger", "cards": ["nope"]},
-            {"name": "B", "character": "gunslinger", "cards": []},
+            {"name": "A", "character": "gunslinger", "loadout": {"weapons": ["nope"]}},
+            {"name": "B", "character": "gunslinger", "loadout": {}},
         ],
         "runs": 1,
     }
     response = await client.post("/admin/balance", json=bad)
     assert response.status_code == 422
-    assert response.json()["detail"] == ["A: unknown cards: nope"]
+    assert response.json()["detail"] == ["A: There is no card 'nope'."]
 
     many: dict[str, JsonValue] = {**bad, "runs": settings.balancing.max_duels + 1}
     response = await client.post("/admin/balance", json=many)

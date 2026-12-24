@@ -9,12 +9,12 @@ the result. Run ``n`` uses the seed ``seed + n``: the same input gives the same 
 
 import random
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from tg_feature_cards.domain.cards import is_equipable
+from tg_feature_cards.domain.cards import Character, is_equipable
 from tg_feature_cards.domain.catalog import Catalog
-from tg_feature_cards.domain.characters import Loadout, auto_equip
+from tg_feature_cards.domain.characters import Loadout, auto_equip, loadout_problems
 from tg_feature_cards.domain.combat import Combatant, CombatRules, combatant, simulate
 
 
@@ -25,18 +25,14 @@ class Contender:
     name: str
     character: str
     """Character id."""
-    cards: tuple[str, ...]
-    """Card ids, put into the character's slot groups like auto-equip does."""
+    loadout: Mapping[str, Sequence[str]]
+    """Slot group id → card ids, in slot order."""
 
 
 def equip(catalog: Catalog, character_id: str, card_ids: Sequence[str]) -> Loadout:
     """Put the cards into the character's slot groups (first group with room that accepts
     the kind). Raises ``ValueError`` for unknown ids or cards that don't fit."""
-    character = catalog.character_by_id.get(character_id)
-    if character is None:
-        raise ValueError(
-            f"no character {character_id!r}; known: {', '.join(catalog.character_by_id)}"
-        )
+    character = _character(catalog, character_id)
     if unknown := [card_id for card_id in card_ids if card_id not in catalog.card_by_id]:
         raise ValueError(f"unknown cards: {', '.join(unknown)}")
     cards = [catalog.card_by_id[card_id] for card_id in card_ids]
@@ -49,16 +45,28 @@ def equip(catalog: Catalog, character_id: str, card_ids: Sequence[str]) -> Loado
 
 
 def build_fighter(
-    catalog: Catalog, character_id: str, card_ids: Sequence[str], name: str
+    catalog: Catalog, character_id: str, loadout: Mapping[str, Sequence[str]], name: str
 ) -> Combatant:
-    """The fighter of a character carrying ``card_ids`` (see :func:`equip`)."""
-    loadout = equip(catalog, character_id, card_ids)
-    return combatant(name, catalog.character(character_id), loadout, catalog.card_by_id)
+    """The fighter of a character with this loadout, whoever owns the cards. Raises
+    ``ValueError`` with every reason if the character or the loadout isn't possible."""
+    character = _character(catalog, character_id)
+    if problems := loadout_problems(character, loadout, None, catalog.card_by_id):
+        raise ValueError(" ".join(problems))
+    return combatant(name, character, loadout, catalog.card_by_id)
 
 
-def random_loadout(catalog: Catalog, rng: random.Random) -> tuple[str, tuple[str, ...]]:
-    """A random character id and cards for it that :func:`equip` accepts: at least one, up
-    to as many as fit, no card twice. The first is a weapon if the character can carry one.
+def _character(catalog: Catalog, character_id: str) -> Character:
+    character = catalog.character_by_id.get(character_id)
+    if character is None:
+        raise ValueError(
+            f"no character {character_id!r}; known: {', '.join(catalog.character_by_id)}"
+        )
+    return character
+
+
+def random_loadout(catalog: Catalog, rng: random.Random) -> tuple[str, Loadout]:
+    """A random character id and a loadout for it: at least one card, up to as many as fit,
+    no card twice, and a weapon among them if the character can carry one.
     """
     character = rng.choice(catalog.characters)
     cards = [card for card in catalog.cards if is_equipable(card)]
@@ -76,10 +84,11 @@ def random_loadout(catalog: Catalog, rng: random.Random) -> tuple[str, tuple[str
         cards.remove(first_weapon)
         cards.insert(0, first_weapon)
     owned = Counter(card.id for card in cards)
-    fitting = [
-        card_id for _, card_id in auto_equip(character, {}, owned, cards, catalog.card_by_id)
-    ]
-    return character.id, tuple(fitting[: rng.randint(1, len(fitting))] if fitting else ())
+    fitting = auto_equip(character, {}, owned, cards, catalog.card_by_id)
+    loadout: Loadout = {group.id: [] for group in character.slots}
+    for group_id, card_id in fitting[: rng.randint(1, len(fitting))] if fitting else ():
+        loadout[group_id].append(card_id)
+    return character.id, loadout
 
 
 @dataclass(frozen=True)
@@ -165,8 +174,8 @@ def balance(
         try:
             pairs.append(
                 (
-                    build_fighter(catalog, contender.character, contender.cards, "A"),
-                    build_fighter(catalog, contender.character, contender.cards, "B"),
+                    build_fighter(catalog, contender.character, contender.loadout, "A"),
+                    build_fighter(catalog, contender.character, contender.loadout, "B"),
                 )
             )
         except ValueError as error:

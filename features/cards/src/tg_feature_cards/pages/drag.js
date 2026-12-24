@@ -3,7 +3,8 @@
 // The HTML drag and drop API does not work on touch screens and gives little control over the
 // look, so this follows the pointer itself:
 //
-//   const { drag, draggable } = useDrag(onDrop);
+//   const { drag, draggable } = useDrag(onDrop, root);
+//                                               root: a ref; only targets inside it count
 //   html`<div ...${draggable(source)}>`         a draggable element (any JSON-able source)
 //   html`<div data-drop=${JSON.stringify(t)}>`  a drop target
 //   drag                                        null, or { source, x, y, over } while dragging
@@ -22,9 +23,9 @@ const HOLD_MS = 300;
 let stopScrolling = false;
 window.addEventListener("touchmove", (e) => { if (stopScrolling) e.preventDefault(); }, { passive: false });
 
-function targetAt(x, y) {
+function targetAt(x, y, root) {
   const el = document.elementFromPoint(x, y)?.closest("[data-drop]");
-  return el ? JSON.parse(el.dataset.drop) : null;
+  return el && (!root || root.current?.contains(el)) ? JSON.parse(el.dataset.drop) : null;
 }
 
 // The end of a drag is no click on what happens to be under the pointer.
@@ -34,7 +35,7 @@ function ignoreNextClick() {
   setTimeout(() => window.removeEventListener("click", ignore, { capture: true }), 0);
 }
 
-export function useDrag(onDrop) {
+export function useDrag(onDrop, root) {
   const [drag, setDrag] = useState(null);
   const dropRef = useRef(onDrop);
   dropRef.current = onDrop;
@@ -50,7 +51,7 @@ export function useDrag(onDrop) {
       active = true;
       stopScrolling = touch;
       document.body.classList.add("dragging");
-      setDrag({ source, x, y, over: targetAt(x, y) });
+      setDrag({ source, x, y, over: targetAt(x, y, root) });
     };
     const finish = () => {
       clearTimeout(timer);
@@ -72,12 +73,12 @@ export function useDrag(onDrop) {
         activate(ev.clientX, ev.clientY);
         return;
       }
-      setDrag((d) => d && { ...d, x: ev.clientX, y: ev.clientY, over: targetAt(ev.clientX, ev.clientY) });
+      setDrag((d) => d && { ...d, x: ev.clientX, y: ev.clientY, over: targetAt(ev.clientX, ev.clientY, root) });
     };
     const up = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       if (active) ignoreNextClick();
-      const target = active ? targetAt(ev.clientX, ev.clientY) : null;
+      const target = active ? targetAt(ev.clientX, ev.clientY, root) : null;
       finish();
       if (target) dropRef.current(source, target);
     };

@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tg_feature_cards.domain import Card, Catalog, effect_name
-from tg_feature_cards.domain.balance import build_fighter
+from tg_feature_cards.domain.balance import build_fighter, equip
 from tg_feature_cards.domain.combat import (
     Attack,
     CardBurned,
@@ -47,7 +47,7 @@ def parse_fighter(spec: str, name: str, catalog: Catalog) -> Combatant:
     """``western/gunslinger:western/colt`` → a fighter. Raises ``ValueError`` if it can't."""
     character_id, _, card_list = spec.partition(":")
     card_ids = [card_id for card_id in card_list.split(",") if card_id]
-    return build_fighter(catalog, character_id, card_ids, name)
+    return build_fighter(catalog, character_id, equip(catalog, character_id, card_ids), name)
 
 
 def fighter_names(specs: Sequence[str], catalog: Catalog) -> list[str]:
