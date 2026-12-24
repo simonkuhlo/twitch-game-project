@@ -450,12 +450,12 @@ class Manager:
             return  # one is about to happen, with the same saved configuration
         # Not here: the restart waits until the service that published this has stopped.
         self._requested_restart = asyncio.create_task(
-            self._restart_on_request(command.requested_by)
+            self._restart_on_request(f"requested by {command.requested_by}")
         )
 
-    async def _restart_on_request(self, requested_by: str) -> None:
+    async def _restart_on_request(self, reason: str) -> None:
         try:
-            await self.restart_system(f"requested by {requested_by}")
+            await self.restart_system(reason)
         except Exception:
             logger.exception("The requested restart failed")
         finally:
