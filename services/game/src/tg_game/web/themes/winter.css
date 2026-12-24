@@ -1,0 +1,18 @@
+/* Winter: cool and light, with a little snow on the page background. */
+:root {
+  --tg-bg: #d5e0e8;
+  --tg-panel: #edf3f7;
+  --tg-panel-2: #dde8ef;
+  --tg-border: #8ba3b4;
+  --tg-text: #1d2c38;
+  --tg-muted: #4b6070;
+  --tg-accent: #245f86;
+  --tg-accent-text: #f3f8fb;
+  --tg-gold: #7a5a12;
+  --tg-error: #a23434;
+  --tg-success: #2f6b4a;
+  --tg-track: #b9cad6;
+  --tg-shadow: 2px 2px 0 rgb(29 44 56 / 10%);
+  --tg-backdrop: rgb(29 44 56 / 60%);
+  --tg-bg-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' fill='white'%3E%3Ccircle cx='24' cy='38' r='3'/%3E%3Ccircle cx='92' cy='14' r='2'/%3E%3Ccircle cx='168' cy='52' r='4'/%3E%3Ccircle cx='58' cy='112' r='2'/%3E%3Ccircle cx='128' cy='132' r='3'/%3E%3Ccircle cx='202' cy='158' r='2'/%3E%3Ccircle cx='32' cy='186' r='4'/%3E%3Ccircle cx='104' cy='202' r='2'/%3E%3C/svg%3E");
+}

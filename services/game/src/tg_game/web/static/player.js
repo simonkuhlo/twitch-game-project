@@ -10,7 +10,7 @@
 // - <Page feature="key" title=...> is the common frame: header with the viewer's name, logout,
 //   links to the other pages, and a login prompt instead of the content while nobody is logged
 //   in. With `feature`, the title configured for that feature's page wins over `title`.
-//   Admins also get a link to the admin area (/admin). `wide` uses more of a large screen.
+//   Admins also get a link to the admin area (/admin), everyone the choice of a theme. `wide` uses more of a large screen.
 // - restartSystem() applies saved changes from the admin area and resolves when the game is back.
 
 import { html, useState, useEffect, useCallback, useRef, api } from "/static/common/kit.js";
@@ -36,6 +36,46 @@ export async function restartSystem() {
 const RESTART_TIMEOUT_MS = 30_000;
 /** Event on `window`: the system was restarted from this page. */
 export const RESTARTED = "tgame:restarted";
+
+// Applies the theme chosen on the server without a reload, which would lose unsaved input: the
+// new stylesheet goes first, like the @import in player.css, and then replaces the old one.
+async function showTheme() {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = `/theme.css?${Date.now()}`; // another address, so the browser asks again
+  link.dataset.theme = "";
+  const old = [...document.querySelectorAll("link[data-theme]")];
+  await new Promise((resolve, reject) => {
+    link.onload = resolve;
+    link.onerror = () => { link.remove(); reject(new Error("Can't load the theme.")); };
+    document.head.prepend(link);
+  });
+  old.forEach((e) => e.remove());
+  const page = [...document.styleSheets].find((s) => s.href?.endsWith("/static/player.css"));
+  const imported = [...(page?.cssRules || [])].findIndex((r) => r.href === "/theme.css");
+  if (imported >= 0) page.deleteRule(imported);
+}
+
+function ThemeChoice() {
+  const [info, setInfo] = useState(null);
+  useEffect(() => { api("GET", "/api/theme").then(setInfo).catch(() => {}); }, []); // the page works without
+  if (!info || info.themes.length === 0) return null;
+  const choose = async (event) => {
+    const theme = event.target.value || null;
+    try {
+      await api("POST", "/api/theme", { theme });
+      setInfo({ ...info, chosen: theme });
+      await showTheme();
+    } catch (e) {
+      window.alert(e.message);
+    }
+  };
+  return html`
+    <select aria-label="Theme" title="Theme" value=${info.chosen || ""} onChange=${choose}>
+      <option value="">Default theme</option>
+      ${info.themes.map((t) => html`<option value=${t.key}>${t.title}</option>`)}
+    </select>`;
+}
 
 // The session: { viewer, login, twitch_ready, dev_login, dev_admins, pages, admin, operator }, or null while
 // loading. `operator`: the admin area was opened from the manager; `viewer` can still be null.
@@ -65,6 +105,7 @@ export function Page({ feature, title, children, admin = false, wide = admin }) 
             ${session.pages.filter((p) => p !== own).map((p) => html`<a href=${p.url}>${p.title}</a>`)}
             ${session.admin && !admin && html`<a href="/admin">Admin</a>`}
           </nav>`}
+        <${ThemeChoice} />
         ${known && html`
           ${session.operator && html`<span class="who" title="Signed in from the manager">This computer</span>`}
           ${viewer && html`<span class="who">${viewer.display_name}</span>`}

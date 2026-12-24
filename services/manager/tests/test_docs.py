@@ -14,7 +14,13 @@ import pytest
 from pydantic import BaseModel
 
 from tg_contracts import ChannelPointTrigger, ChatCommandTrigger
-from tg_game import ScenarioConfig, ScenariosSettings, WebSettings
+from tg_game import (
+    ScenarioConfig,
+    ScenariosSettings,
+    SeasonSettings,
+    ThemeSettings,
+    WebSettings,
+)
 from tg_manager.manager import LogSettings, ManagerSettings, SandboxSettings
 from tg_manager.system import AppSettings, FeaturesSection, StorageSection
 from tg_obs_gateway import ObsSettings
@@ -52,6 +58,8 @@ def fields(model: type[BaseModel]) -> list[str]:
         SandboxSettings,
         OverlaySettings,
         WebSettings,
+        ThemeSettings,
+        SeasonSettings,
         ObsSettings,
         TwitchSettings,
         ScenariosSettings,

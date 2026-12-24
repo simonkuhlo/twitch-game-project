@@ -35,7 +35,7 @@ input.count { width: 90px; text-align: right; }
 
 table.matrix th, table.matrix td { text-align: center; }
 table.matrix tbody th { text-align: left; }
-table.matrix td.strong { color: #6fdc8c; }
+table.matrix td.strong { color: var(--tg-success); }
 table.matrix td.weak { color: var(--error); }
 
 /* The Card catalog page (catalog.js, catalog/). */
@@ -46,7 +46,7 @@ table.matrix td.weak { color: var(--error); }
 .fields .row { margin: 0; }
 .fields select, .fields input, .sentence select { max-width: 100%; min-width: 0; }
 .fields textarea { font: inherit; }
-img.preview { width: 64px; height: 64px; object-fit: contain; }
+img.preview { width: 64px; height: 64px; object-fit: contain; background: var(--tg-image-bg); }
 @media (max-width: 640px) {
   .admin-content .fields { grid-template-columns: minmax(0, 1fr); }
   .fields .hint { grid-column: 1; }

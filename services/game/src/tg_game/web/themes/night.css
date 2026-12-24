@@ -1,0 +1,19 @@
+/* Night: dark, for the evening. */
+:root {
+  --tg-color-scheme: dark;
+  --tg-bg: #1b1814;
+  --tg-panel: #28231d;
+  --tg-panel-2: #342d25;
+  --tg-border: #5f5343;
+  --tg-text: #ece2d0;
+  --tg-muted: #b3a48c;
+  --tg-accent: #e0a176;
+  --tg-accent-text: #23170f;
+  --tg-gold: #dcb562;
+  --tg-error: #ee8d7d;
+  --tg-success: #a3c377;
+  --tg-track: #463c30;
+  --tg-shadow: 2px 2px 0 rgb(0 0 0 / 30%);
+  --tg-image-bg: #c4b69d;
+  --tg-backdrop: rgb(0 0 0 / 70%);
+}

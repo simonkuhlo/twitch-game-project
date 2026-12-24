@@ -222,6 +222,7 @@ While running:
 | `operator.py` | `OperatorLinks` (one-time links) and `on_this_computer(request)`, see above |
 | `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), authorization code flow with PKCE (`authorize_url`, `token_from_code`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested. Network errors, 5xx and 429 raise `LoginUnavailableError` (a `LoginFailedError` that asking again can cure); a missing display name falls back to the login |
 | `static/` | `player.js` (re-exports the [frontend kit](#frontend-kit) and adds `<Page>`, `useSession()` and the login components), `player.css`, `index.html` (start page), `admin.html`/`admin.js` (admin area) |
+| `themes.py`, `themes/` | Themes: `/theme.css`, imported by `player.css`, is the shared `theme.css` plus the stylesheet of the viewer's theme (cookie), else of today's season or the default. The server picks it, so the page is never drawn in the wrong look first. `GET`/`POST /api/theme` list and choose |
 
 The app is hardened like every web server ([Web servers](#web-servers-tg_runtimewebserver)): mutating requests need the `X-Tgame` header, Host names are checked while bound to a loopback address (the name in `public_url` is trusted too). A middleware sets `request.state.viewer` from the session cookie (`tgame_session`, or another `cookie_prefix`; `HttpOnly`, `SameSite=Strict`, `Secure` at an HTTPS `public_url`). Feature routes read it with the `CurrentViewer` dependency from `tg_runtime.web`, which answers `401` if nobody is logged in. The [frontend kit](#frontend-kit) is served at `/static/common/`.
 
@@ -335,7 +336,7 @@ import { html, render, useState, api, useSocket, ActionButton } from "/static/co
 | `lists.js` | `SearchBox`, `Choice` (a dropdown), `DataTable` with sortable columns, `nextSort`. They only show and report; the page filters and sorts, itself or on the server |
 | `wizard.js`, `wizard.css` | What guided setups are made of: `Wizard` (the steps and the open one, whose key is in the address), `Status`, `useProblem`, `Copy`. Used by the manager's setups and the features'. Not part of `kit.js`; loads its styles itself |
 | `form/` | The [schema form](#the-schema-form) |
-| `theme.css` | The shared look: `--tg-*` design tokens (colours, radius, shadow, font). `player.css` imports it, the overlay page links it; see [Overlay → Theme](../guide/overlay.md#theme) |
+| `theme.css` | The shared look: `--tg-*` design tokens (colours, radius, shadow, font). The overlay page links it, the player page gets it through its `/theme.css`; see [Overlay → Theme](../guide/overlay.md#theme) |
 | `template.js` | `renderTemplate(source, data)`: the [cue template](../guide/overlay.md) engine, for the overlay page and for tools that preview cues. Not part of `kit.js` |
 | `cues.css` | The stage cues are shown on and the building blocks every cue may use. Same users |
 

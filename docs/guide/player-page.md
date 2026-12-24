@@ -23,6 +23,46 @@ By default only this computer can open it. It can also be opened to your home ne
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
 
+## Themes
+
+Viewers choose a look under **Theme** at the top of every page, also without logging in: *Parchment*, *Night* (dark) or *Winter*. It applies at once and also to the admin area. The browser remembers it (cookie `tgame_theme`, for a year); the game stores nothing about the player. *Default theme* follows the streamer's choice again.
+
+**The default** is `theme` in [`config/web.toml`](configuration.md#webtoml), also in the manager's settings; it applies after restarting the system. **Seasons** replace it on certain days of the year; the game comes with *Winter* from 1 December to 6 January:
+
+```toml
+theme = "night"
+
+[[seasons]]
+theme = "winter"
+first_day = "12-01"
+last_day = "01-06"
+```
+
+Pages that are open when a season starts change on their next load. For no seasons, remove the `[[seasons]]` entries.
+
+**Your own theme** is a stylesheet in `assets/themes/`, e.g. `assets/themes/pumpkin.css`, that sets the [shared variables](overlay.md#theme); those it leaves out keep their standard value:
+
+```css
+:root {
+  --tg-color-scheme: dark; /* light or dark scrollbars, menus and checkboxes */
+  --tg-bg: #1d1410;
+  --tg-panel: #2b1d15;
+  --tg-text: #f3e3d0;
+  --tg-accent: #ff9a3c;
+  --tg-accent-text: #241202;
+}
+```
+
+Then list it in `config/web.toml` and restart the system:
+
+```toml
+[themes.pumpkin]
+title = "Pumpkin"
+css = "pumpkin.css"
+```
+
+Edits to the file show on the next page load. A file named like a shipped one (`night.css`, `winter.css`) replaces it. The themes don't change the overlay, which has a [stylesheet of its own](overlay.md#theme).
+
 ## Admin area
 
 **http://localhost:8092/admin**: find a player and see or change everything the game keeps about them. The page header shows an *Admin* link to admins only; everyone else gets *Only admins can use this page*, and the server refuses the admin API to them (`403`).

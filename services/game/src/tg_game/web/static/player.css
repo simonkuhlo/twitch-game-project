@@ -1,5 +1,6 @@
-/* The colours live in the shared theme (also used by the overlay); short names for this file. */
-@import url("/static/common/theme.css");
+/* The colours live in the theme: the shared one (also used by the overlay) with the viewer's
+   or the streamer's choice on top (themes.py). Short names for this file. */
+@import url("/theme.css");
 
 :root {
   --bg: var(--tg-bg);
@@ -13,14 +14,14 @@
   --error: var(--tg-error);
   --gold: var(--tg-gold);
   --radius: var(--tg-radius);
-  color-scheme: light;
+  color-scheme: var(--tg-color-scheme);
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg) var(--tg-bg-image);
   color: var(--text);
   font: 16px/1.55 var(--tg-font);
 }
@@ -59,6 +60,12 @@ a { color: var(--accent); }
 
 .top .who { font-weight: 700; }
 
+.top select {
+  max-width: 140px;
+  padding: 3px 6px;
+  font-size: 14px;
+}
+
 .top .links {
   display: flex;
   gap: 12px;
@@ -70,13 +77,13 @@ a { color: var(--accent); }
   border-radius: var(--radius);
   padding: 18px;
   margin-bottom: 18px;
-  box-shadow: 2px 2px 0 rgb(48 39 25 / 10%);
+  box-shadow: var(--tg-shadow);
 }
 
 .card h2,
 .card h3 {
   margin: 0 0 10px;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--tg-font);
 }
 
 .muted { color: var(--muted); }
@@ -90,7 +97,7 @@ button,
   text-decoration: none;
   background: var(--accent);
   color: var(--accent-text);
-  border: 1px solid #603523;
+  border: 1px solid color-mix(in srgb, var(--accent) 80%, black);
   border-radius: 2px;
   padding: 8px 14px;
 }

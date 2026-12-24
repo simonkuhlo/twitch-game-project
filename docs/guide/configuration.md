@@ -232,6 +232,27 @@ assets_override_dir = "assets"
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). The same folder as [`overlay.toml`](#overlaytoml). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
 | `admin_from_internet` | `true`/`false` | `false` | Offer the admin area at an HTTPS `public_url` too. When off, admins use it on this computer or in your network only |
+| `theme` | text or omit | omitted (shipped file: `"parchment"`) | Key of the theme for viewers who haven't chosen one. Omitted: the standard look |
+| `themes` | tables | none (shipped file: `parchment`, `night`, `winter`) | The looks viewers can choose from; without any, the page offers no choice. See below |
+| `seasons` | list of tables | none (shipped file: `winter`, 1 December to 6 January) | Days on which another theme takes the place of `theme`. See below |
+
+### `[themes.<key>]`
+
+What themes are and how to make one: [Player page → Themes](player-page.md#themes).
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `title` | text | required | What viewers choose it by |
+| `css` | text or omit | omitted | Its stylesheet: a file in `themes/` in `assets_override_dir`, or one the game ships (`night.css`, `winter.css`). Omitted: the standard look. A file that isn't found also gives the standard look, with a warning in the log |
+
+### `[[seasons]]`
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `theme` | text | required | Key of the theme |
+| `first_day`, `last_day` | text, `MM-DD` | required | First and last day (both included), every year, by the clock of the computer the game runs on. A `last_day` before `first_day` is in the next year |
+
+If several seasons include today, the first one counts. A viewer's own choice stays.
 
 ## `manager.toml`
 
