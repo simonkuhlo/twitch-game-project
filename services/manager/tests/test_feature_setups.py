@@ -60,7 +60,7 @@ async def manager(config: Path, tmp_path: Path) -> AsyncGenerator[Manager]:
     }
     manager = Manager(config, ManagerSettings(port=0), environ={}, available=available)
     yield manager
-    await manager.stop_system()
+    await manager.stop_system("test")
 
 
 @pytest.fixture
@@ -92,7 +92,7 @@ async def test_only_features_with_a_setup_are_listed_with_their_state(
     assert (setup.feature, setup.title, setup.ready) == ("demo", "Set up the demo", False)
 
     (config / "features" / "demo.toml").write_text("[settings]\nready = true\n", encoding="utf-8")
-    await manager.restart_system()
+    await manager.restart_system("test")
     await until(lambda: setups(manager) == {"demo": True})
 
     await manager.stop_service("game")
