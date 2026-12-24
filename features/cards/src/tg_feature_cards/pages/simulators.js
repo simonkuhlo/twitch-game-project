@@ -4,7 +4,7 @@
 
 import { html, useState, useEffect, api, pathBelow, useLocation, ActionButton, loadStyles } from "/static/player.js";
 import { SchemaForm } from "/static/common/form/form.js";
-import { ContenderEditor, PlayerImport } from "./contenders.js";
+import { ContenderEditor, PlayerImport, emptyFighter, restoreFighter, useOpenPicker } from "./contenders.js";
 
 loadStyles("/f/cards/admin-tools.css");
 
@@ -97,13 +97,7 @@ function savedSides(catalog) {
   try {
     const sides = JSON.parse(localStorage.getItem(FIGHTERS));
     if (sides.length !== 2 || sides.some((side) => side.length === 0)) return null;
-    const cards = new Set(catalog.cards.map((c) => c.id));
-    const characters = new Set(catalog.characters.map((c) => c.id));
-    return sides.map((side) => side.slice(0, catalog.max_per_side).map((f) => ({
-      name: String(f.name),
-      character: characters.has(f.character) ? f.character : catalog.characters[0].id,
-      cards: f.cards.filter((id) => cards.has(id)),
-    })));
+    return sides.map((side) => side.slice(0, catalog.max_per_side).map((f) => restoreFighter(catalog, f)));
   } catch {
     return null;
   }
@@ -112,13 +106,14 @@ function savedSides(catalog) {
 const randomFighters = (count) => api("GET", `${API}/simulate/fighters?count=${count}`);
 
 function DuelSimulator({ catalog }) {
-  const empty = { character: catalog.characters[0].id, cards: [] };
+  const empty = emptyFighter(catalog);
   const [saved] = useState(() => savedSides(catalog));
   const [sides, setSides] = useState(saved || [[{ ...empty, name: "Fighter 1" }], [{ ...empty, name: "Fighter 2" }]]);
   const [seed, setSeed] = useState("");
   const [result, setResult] = useState(null);
   const [problems, setProblems] = useState([]);
   const replay = useReplayOptions();
+  const { pickerOf, close } = useOpenPicker();
   useEffect(() => localStorage.setItem(FIGHTERS, JSON.stringify(sides)), [sides]);
 
   const names = sides.flat().map((f) => f.name.trim());
@@ -169,9 +164,10 @@ function DuelSimulator({ catalog }) {
             </div>
             ${side.map((fighter, f) => html`
               <${ContenderEditor} key=${f} contender=${fighter} catalog=${catalog}
+                ...${pickerOf(`${s}/${f}`)}
                 onChange=${(change) => update(s, f, change)}
                 onRandomize=${async () => update(s, f, (await randomFighters(1))[0])}
-                onRemove=${side.length > 1 && (() => changeSide(s, (now) => now.filter((_, i) => i !== f)))} />`)}
+                onRemove=${side.length > 1 && (() => { close(); changeSide(s, (now) => now.filter((_, i) => i !== f)); })} />`)}
             ${side.length < catalog.max_per_side && html`
               <div class="row">
                 <button class="small" onClick=${() => add(s, { ...empty, name: "Fighter 1" })}>Add fighter</button>

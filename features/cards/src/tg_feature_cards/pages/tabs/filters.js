@@ -1,5 +1,5 @@
-// Searching, filtering and sorting cards, shared by the inventory and the loadout's picker.
-// The values live in the address (useQueryState with FILTERS).
+// Searching, filtering and sorting cards, shared by the inventory and the picker for a
+// loadout. On the cards page the values live in the address (useQueryState with FILTERS).
 
 import { html, Choice, SearchBox } from "/static/player.js";
 
@@ -26,8 +26,9 @@ export function filterCards(cards, { q, kind, rarity, weapon, size, sort }, owne
 const SORTS = [["", "Rarest first"], ["name", "By name"], ["copies", "Most copies first"], ["size", "Smallest first"]];
 
 /** The controls. `cards` decides what there is to choose from: a filter that wouldn't tell
- * anything apart is left out. `also`: more { kind, kind_name, rarity } that can be shown. */
-export function CardFilters({ cards, also = [], rarities, values, set, children }) {
+ * anything apart is left out. `also`: more { kind, kind_name, rarity } that can be shown.
+ * `counted`: whether copies matter. */
+export function CardFilters({ cards, also = [], rarities, counted = true, values, set, children }) {
   const all = [...cards, ...also];
   const kinds = [...new Map(all.map((c) => [c.kind, c.kind_name]))];
   const used = new Set(all.map((c) => c.rarity));
@@ -44,7 +45,7 @@ export function CardFilters({ cards, also = [], rarities, values, set, children 
       ${choice("rarity", "Rarity", "All rarities", rarities.filter((r) => used.has(r.key)).reverse().map((r) => [r.key, r.name]))}
       ${choice("weapon", "Weapon type", "All weapon types", weapons)}
       ${choice("size", "Size", "All sizes", sizes)}
-      <${Choice} label="Sort" value=${values.sort} options=${SORTS} onChange=${(sort) => set({ sort })} />
+      <${Choice} label="Sort" value=${values.sort} options=${SORTS.filter(([sort]) => counted || sort !== "copies")} onChange=${(sort) => set({ sort })} />
       ${children}
       ${Object.keys(NO_FILTERS).some((name) => values[name]) && html`
         <button type="button" class="small ghost" onClick=${() => set(NO_FILTERS)}>Clear</button>`}

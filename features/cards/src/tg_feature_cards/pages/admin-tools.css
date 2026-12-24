@@ -4,10 +4,21 @@
 .small { font-size: 13px; }
 ul.error { margin: 8px 0; padding-left: 20px; }
 
-.balance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 10px 0; }
+.balance-grid { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 10px 0; }
 .contender { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .contender .row { margin: 4px 0; }
 .contender select { max-width: 100%; }
+/* Many fighters stand on a page, so their slots are smaller than on the Characters tab. */
+.contender .groups { --card-compact-w: 74px; --card-compact-h: 62px; gap: 2px; }
+.contender .group { padding: 6px; min-width: min-content; } /* never narrower than its heading */
+.contender .group .card-image { padding: 3px 3px 0; }
+.contender .group .card-name { padding: 1px 3px 2px; font-size: 11px; }
+.contender .empty-slot { font-size: 12px; }
+.contender .cell-buttons button { min-width: 22px; line-height: 20px; }
+.contender .picker { margin: 8px 0 0; padding: 10px; max-height: 480px; overflow-y: auto; --card-compact-w: 100px; --card-compact-h: 84px; }
+.contender .picker h2 { font-size: 16px; }
+.contender .tile-note { min-height: 0; }
+.contender .tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 10px 0; align-items: start; }
 @media (max-width: 800px) { .sides { grid-template-columns: minmax(0, 1fr); } }
 .side h3 { margin: 0; }

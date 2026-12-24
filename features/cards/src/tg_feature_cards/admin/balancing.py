@@ -77,7 +77,7 @@ def add_balancing_routes(router: APIRouter, settings: CardsGame, rng: random.Ran
                 ],
             )
         seed = body.seed if body.seed is not None else rng.randrange(1_000_000)
-        contenders = [Contender(c.name, c.character, tuple(c.cards)) for c in body.contenders]
+        contenders = [Contender(c.name, c.character, c.loadout) for c in body.contenders]
         try:
             # A thread, so the event loop (overlay cues, chat) keeps running meanwhile.
             report = await asyncio.to_thread(

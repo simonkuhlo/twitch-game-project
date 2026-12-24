@@ -1,16 +1,21 @@
-﻿// The cards feature's Balancing page in the admin area: build loadouts, simulate every pair
+// The cards feature's Balancing page in the admin area: build loadouts, simulate every pair
 // many times, read the win rates. Loadouts are kept in this browser (localStorage).
 
 import { html, useState, useEffect, api, ActionButton, loadStyles } from "/static/player.js";
-import { ContenderEditor, PlayerImport } from "./contenders.js";
+import { ContenderEditor, PlayerImport, emptyFighter, restoreFighter, useOpenPicker } from "./contenders.js";
 
 loadStyles("/f/cards/admin-tools.css");
 
 const API = "/f/cards/api/admin";
 const STORE = "tgame.cards.balancing";
 
-const load = () => {
-  try { return JSON.parse(localStorage.getItem(STORE)) || null; } catch { return null; }
+const load = (catalog) => {
+  try {
+    const { contenders, runs } = JSON.parse(localStorage.getItem(STORE));
+    return { contenders: contenders.map((c) => restoreFighter(catalog, c)), runs };
+  } catch {
+    return null;
+  }
 };
 
 export function AdminPage() {
@@ -23,11 +28,11 @@ export function AdminPage() {
 }
 
 function Balancing({ catalog }) {
-  const saved = load();
-  const first = catalog.characters[0].id;
+  const [saved] = useState(() => load(catalog));
+  const empty = emptyFighter(catalog);
   const [contenders, setContenders] = useState(saved?.contenders || [
-    { name: "Loadout 1", character: first, cards: [] },
-    { name: "Loadout 2", character: first, cards: [] },
+    { ...empty, name: "Loadout 1" },
+    { ...empty, name: "Loadout 2" },
   ]);
   const [runs, setRuns] = useState(saved?.runs || catalog.default_runs);
   const [seed, setSeed] = useState("");
@@ -35,12 +40,14 @@ function Balancing({ catalog }) {
   const [problems, setProblems] = useState([]);
   useEffect(() => localStorage.setItem(STORE, JSON.stringify({ contenders, runs })), [contenders, runs]);
 
+  const { pickerOf, close } = useOpenPicker();
+
   const n = contenders.length;
   const duels = (n * (n - 1)) / 2 * (Number(runs) || 0);
   const names = contenders.map((c) => c.name.trim());
   const unique = new Set(names).size === n && names.every(Boolean);
   const update = (i, change) => setContenders(contenders.map((c, j) => (j === i ? { ...c, ...change } : c)));
-  const remove = (i) => setContenders(contenders.filter((_, j) => j !== i));
+  const remove = (i) => { close(); setContenders(contenders.filter((_, j) => j !== i)); };
   const add = (c) => setContenders([...contenders, c]);
   const freshName = (base) => {
     let name = base, k = 2;
@@ -63,16 +70,16 @@ function Balancing({ catalog }) {
     <section class="card">
       <h2>Balancing</h2>
       <p class="muted">Every pair of loadouts fights the given number of duels with the current
-        catalog and combat rules (sides alternate). Cards go into slots like auto-equip does.</p>
+        catalog and combat rules (sides alternate).</p>
       <div class="balance-grid">
         ${contenders.map((c, i) => html`
-          <${ContenderEditor} key=${i} contender=${c} catalog=${catalog}
+          <${ContenderEditor} key=${i} contender=${c} catalog=${catalog} ...${pickerOf(i)}
             onChange=${(change) => update(i, change)}
-            onCopy=${() => add({ ...c, name: freshName(c.name), cards: [...c.cards] })}
+            onCopy=${() => add({ ...c, name: freshName(c.name) })}
             onRemove=${n > 2 ? () => remove(i) : null} />`)}
       </div>
       <div class="row">
-        <button class="ghost" onClick=${() => add({ name: freshName("Loadout"), character: first, cards: [] })}>Add loadout</button>
+        <button class="ghost" onClick=${() => add({ ...empty, name: freshName("Loadout") })}>Add loadout</button>
         <${PlayerImport} onImport=${(c) => add({ ...c, name: freshName(c.name) })} />
       </div>
       <div class="row">

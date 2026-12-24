@@ -146,8 +146,20 @@ async def test_duel_preview_simulates_and_enqueues_without_side_effects(
 ):
     body = {
         "sides": [
-            [{"name": "Alice", "character": "gunslinger", "cards": ["golden_revolver"]}],
-            [{"name": "Bob", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
+            [
+                {
+                    "name": "Alice",
+                    "character": "gunslinger",
+                    "loadout": {"weapons": ["golden_revolver"]},
+                }
+            ],
+            [
+                {
+                    "name": "Bob",
+                    "character": "sharpshooter",
+                    "loadout": {"weapons": ["hunting_rifle"]},
+                }
+            ],
         ],
         "seed": 7,
     }
@@ -172,8 +184,8 @@ async def test_duel_preview_rejects_bad_loadout_and_full_arena(
 ):
     bad: dict[str, JsonValue] = {
         "sides": [
-            [{"name": "A", "character": "gunslinger", "cards": ["nope"]}],
-            [{"name": "B", "character": "gunslinger", "cards": []}],
+            [{"name": "A", "character": "gunslinger", "loadout": {"weapons": ["nope"]}}],
+            [{"name": "B", "character": "gunslinger", "loadout": {}}],
         ],
     }
     response = await sim_client.post("/admin/simulate/duel", json=bad)
@@ -182,8 +194,8 @@ async def test_duel_preview_rejects_bad_loadout_and_full_arena(
     previews.full = True
     body = {
         "sides": [
-            [{"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]}],
-            [{"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
+            [{"name": "A", "character": "gunslinger", "loadout": {"weapons": ["golden_revolver"]}}],
+            [{"name": "B", "character": "sharpshooter", "loadout": {"weapons": ["hunting_rifle"]}}],
         ],
         "seed": 1,
     }
@@ -199,20 +211,23 @@ async def test_catalog_summary_includes_packs_for_simulators(client: httpx2.Asyn
 
 DUEL: dict[str, JsonValue] = {
     "sides": [
-        [{"name": "A", "character": "gunslinger", "cards": ["golden_revolver"]}],
-        [{"name": "B", "character": "sharpshooter", "cards": ["hunting_rifle"]}],
+        [{"name": "A", "character": "gunslinger", "loadout": {"weapons": ["golden_revolver"]}}],
+        [{"name": "B", "character": "sharpshooter", "loadout": {"weapons": ["hunting_rifle"]}}],
     ],
 }
 
 
 def armed(*names: str) -> list[JsonValue]:
-    return [{"name": n, "character": "gunslinger", "cards": ["golden_revolver"]} for n in names]
+    return [
+        {"name": n, "character": "gunslinger", "loadout": {"weapons": ["golden_revolver"]}}
+        for n in names
+    ]
 
 
 async def test_duel_preview_with_several_fighters_per_side(
     sim_client: httpx2.AsyncClient, previews: Previews
 ):
-    unarmed: JsonValue = {"name": "Dummy", "character": "gunslinger", "cards": []}
+    unarmed: JsonValue = {"name": "Dummy", "character": "gunslinger", "loadout": {}}
     body: dict[str, JsonValue] = {"sides": [armed("A", "B", "C"), [unarmed]]}
     response = await sim_client.post("/admin/simulate/duel", json=body)
     assert response.status_code == 200
@@ -236,6 +251,36 @@ async def test_duel_preview_refuses_wrong_sides(
     assert response.status_code == 422
     assert problem in response.json()["detail"][0]
     assert previews.duels == []
+
+
+@pytest.mark.parametrize(
+    ("loadout", "problem"),
+    [
+        ({"traits": ["longbow"]}, "A: Longbow can't go into Traits."),
+        ({"weapons": ["longbow"] * 4}, "A: Weapons holds 3, but the cards need 4."),
+        ({"pockets": ["longbow"]}, "A: Gunslinger has no slot group 'pockets'."),
+    ],
+)
+async def test_duel_preview_refuses_cards_that_dont_fit_their_slots(
+    sim_client: httpx2.AsyncClient, previews: Previews, loadout: JsonValue, problem: str
+):
+    fighter: JsonValue = {"name": "A", "character": "gunslinger", "loadout": loadout}
+    body: dict[str, JsonValue] = {"sides": [[fighter], armed("B")]}
+    response = await sim_client.post("/admin/simulate/duel", json=body)
+    assert (response.status_code, response.json()["detail"]) == (422, [problem])
+    assert previews.duels == []
+
+
+async def test_fighters_keep_their_slots_and_need_no_copies(
+    sim_client: httpx2.AsyncClient, previews: Previews
+):
+    """The Universal slot comes last, even with free weapon slots; nobody owns two longbows."""
+    loadout: JsonValue = {"universal": ["longbow"], "weapons": ["pocket_pistol", "longbow"]}
+    fighter: JsonValue = {"name": "A", "character": "gunslinger", "loadout": loadout}
+    body: dict[str, JsonValue] = {"sides": [[fighter], armed("B")]}
+    assert (await sim_client.post("/admin/simulate/duel", json=body)).status_code == 200
+    [(_, fighters)] = previews.duels
+    assert [w.id for w in fighters[0].weapons] == ["pocket_pistol", "longbow", "longbow"]
 
 
 async def test_random_fighters_can_fight(sim_client: httpx2.AsyncClient):

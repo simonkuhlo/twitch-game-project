@@ -8,7 +8,7 @@
 //   groups  the active character's slot groups ({ id, name, amount, kinds })
 //   cards   card id -> card ({ id, kind, equipable, size, ... }), every card the player owns.
 //           Cards that aren't equipable (characters) never go into a group.
-//   owned   card id -> copies owned
+//   owned   card id -> copies owned; without it, there are enough copies of every card
 //
 // A drag starts at a source and ends on a target:
 //   source  { cardId }                        a card from the inventory
@@ -32,7 +32,7 @@ export function countEquipped(loadout) {
 }
 
 export const freeCopies = (rules, loadout, cardId) =>
-  (rules.owned[cardId] || 0) - (countEquipped(loadout)[cardId] || 0);
+  !rules.owned ? Infinity : (rules.owned[cardId] || 0) - (countEquipped(loadout)[cardId] || 0);
 
 // Whether the page allows this loadout: kinds, capacity and owned copies. Cards the page knows
 // nothing about (no longer owned) are left to the server.
@@ -45,6 +45,7 @@ export function allowed(rules, loadout) {
     }
     if (usedIn(rules, loadout, group) > group.amount) return false;
   }
+  if (!rules.owned) return true;
   for (const [id, count] of Object.entries(countEquipped(loadout))) {
     if (rules.cards[id] && count > (rules.owned[id] || 0)) return false;
   }
@@ -134,7 +135,8 @@ export function placement(rules, loadout, cardId, group) {
   const size = sizeOf(rules, cardId);
   const left = Math.max(0, group.amount - usedIn(rules, loadout, group));
   const slots = (n) => (n === 1 ? "1 slot" : `${n} slots`);
-  const copies = rules.owned[cardId] === 1 ? "Your only copy is" : `All ${rules.owned[cardId]} copies are`;
+  const owned = rules.owned?.[cardId];
+  const copies = owned === 1 ? "Your only copy is" : `All ${owned} copies are`;
 
   let reason = null;
   if (size > group.amount) reason = `Needs ${slots(size)}, ${group.name} has ${group.amount}`;
@@ -149,6 +151,27 @@ export function placement(rules, loadout, cardId, group) {
     : (loadout[group.id] || []).flatMap((id, index) =>
         id !== cardId && applyDrop(rules, loadout, source, { group: group.id, index }) ? [index] : []);
   return { source, free, reason, replace };
+}
+
+// A loadout made for other slot groups (another character's, or from before the catalog changed)
+// put into these: every card stays in its group if it can, else it goes into the first one that
+// takes it. Cards that fit nowhere or that the page doesn't know are left out.
+export function refit(rules, loadout) {
+  const next = Object.fromEntries(rules.groups.map((group) => [group.id, []]));
+  const put = (id, group) => {
+    const list = next[group.id];
+    list.push(id);
+    if (rules.cards[id] && allowed(rules, next)) return true;
+    list.pop();
+    return false;
+  };
+  const left = [];
+  for (const [groupId, ids] of Object.entries(loadout)) {
+    const group = rules.groups.find((g) => g.id === groupId);
+    for (const id of ids) if (!group || !put(id, group)) left.push(id);
+  }
+  for (const id of left) rules.groups.some((group) => put(id, group));
+  return next;
 }
 
 export const accepts = (group, card) => card.equipable && (group.kinds.length === 0 || group.kinds.includes(card.kind));

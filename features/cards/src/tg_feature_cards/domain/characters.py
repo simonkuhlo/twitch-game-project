@@ -74,10 +74,10 @@ def auto_equip(
 def loadout_problems(
     character: Character,
     loadout: Mapping[str, Sequence[str]],
-    owned: Mapping[str, int],
+    owned: Mapping[str, int] | None,
     cards: Mapping[str, Card],
 ) -> list[str]:
-    """Why a loadout a player asks for is not allowed; empty if it is.
+    """Why a loadout is not allowed; empty if it is. ``owned=None``: any number of copies.
 
     Checks every rule: slot groups and cards exist, each group accepts the kinds put into it
     and has room for their sizes, and no card is equipped more often than it is owned. Each
@@ -103,6 +103,8 @@ def loadout_problems(
             equipped[card_id] += 1
         if used > group.amount:
             problems.append(f"{group.name} holds {group.amount}, but the cards need {used}.")
+    if owned is None:
+        return problems
     for card_id, count in equipped.items():
         have = owned.get(card_id, 0)
         if card_id in cards and count > have:

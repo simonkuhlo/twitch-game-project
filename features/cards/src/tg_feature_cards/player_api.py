@@ -141,13 +141,13 @@ class LoadoutRequest(BaseModel):
     slots: Loadout
 
 
-def _card_info(settings: CardsGame, card: Card) -> CardInfo:
+def card_info(settings: CardsGame, card: Card) -> CardInfo:
     weapon = None
     if isinstance(card, WeaponCard):
         weapon = WeaponInfo.model_validate(card, from_attributes=True)
     character = None
     if isinstance(card, Character):
-        character = CharacterCardInfo(stats=card.stats, slots=_slot_infos(card))
+        character = CharacterCardInfo(stats=card.stats, slots=slot_infos(card))
     return CardInfo(
         id=card.id,
         kind=card.kind,
@@ -170,7 +170,7 @@ def _passive_info(card: Card) -> PassiveInfo | None:
     return PassiveInfo(name=card.passive.name, description=card.passive.description)
 
 
-def _slot_infos(character: Character) -> list[SlotInfo]:
+def slot_infos(character: Character) -> list[SlotInfo]:
     return [
         SlotInfo(id=g.id, name=g.name, amount=g.amount, kinds=list(g.kinds))
         for g in character.slots
@@ -206,7 +206,7 @@ def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> 
             RarityInfo(key=key, name=rarity.name, color=rarity.color)
             for key, rarity in settings.rarities.items()
         ],
-        cards=[_card_info(settings, card) for card in known],
+        cards=[card_info(settings, card) for card in known],
         owned={card.id: owned[card.id] for card in known},
         missing=_missing_cards(settings, owned),
         characters=[
@@ -214,7 +214,7 @@ def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> 
                 id=character.id,
                 name=character.name,
                 stats=character.stats,
-                slots=_slot_infos(character),
+                slots=slot_infos(character),
                 passive=_passive_info(character),
             )
             for character in playable

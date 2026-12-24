@@ -5,7 +5,7 @@ import random
 import pytest
 
 from tg_feature_cards import CardsGame
-from tg_feature_cards.domain.balance import Contender, balance, equip, random_loadout
+from tg_feature_cards.domain.balance import Contender, balance, build_fighter, equip, random_loadout
 
 
 @pytest.fixture
@@ -13,9 +13,9 @@ def settings(demo_game: CardsGame) -> CardsGame:
     return demo_game
 
 
-STRONG = Contender("Strong", "gunslinger", ("golden_revolver",))
-WEAK = Contender("Weak", "gunslinger", ("pocket_pistol",))
-MID = Contender("Mid", "sharpshooter", ("hunting_rifle",))
+STRONG = Contender("Strong", "gunslinger", {"weapons": ["golden_revolver"]})
+WEAK = Contender("Weak", "gunslinger", {"weapons": ["pocket_pistol"]})
+MID = Contender("Mid", "sharpshooter", {"weapons": ["hunting_rifle"]})
 
 
 def test_equip_places_cards_like_auto_equip(settings: CardsGame):
@@ -31,12 +31,15 @@ def test_equip_places_cards_like_auto_equip(settings: CardsGame):
 
 def test_random_loadouts_fit_and_have_a_weapon(settings: CardsGame):
     picked = [random_loadout(settings, random.Random(seed)) for seed in range(200)]
-    for character, cards in picked:
-        equip(settings, character, cards)  # raises if they don't fit
-        assert settings.card_by_id[cards[0]].kind == "weapon"
+    sizes: set[int] = set()
+    for character, loadout in picked:
+        build_fighter(settings, character, loadout, "A")  # raises if it isn't possible
+        cards = [card_id for ids in loadout.values() for card_id in ids]
+        assert any(settings.card_by_id[card_id].kind == "weapon" for card_id in cards)
         assert len(set(cards)) == len(cards)
+        sizes.add(len(cards))
     assert {character for character, _ in picked} == {c.id for c in settings.characters}
-    assert len({len(cards) for _, cards in picked}) > 3, "some carry little, some a lot"
+    assert len(sizes) > 3, "some carry little, some a lot"
 
 
 def test_matrix_is_mirrored_and_counts_every_duel(settings: CardsGame):
@@ -69,7 +72,7 @@ def test_same_seed_same_report(settings: CardsGame):
 
 
 def test_sides_alternate_so_mirror_matches_are_even(settings: CardsGame):
-    twin = Contender("Twin", STRONG.character, STRONG.cards)
+    twin = Contender("Twin", STRONG.character, STRONG.loadout)
     report = balance(settings, settings.combat, [STRONG, twin], runs=200, seed=1)
     cell = report.matchups[0][1]
     assert cell is not None
@@ -77,11 +80,11 @@ def test_sides_alternate_so_mirror_matches_are_even(settings: CardsGame):
 
 
 def test_bad_input_names_the_contender(settings: CardsGame):
-    with pytest.raises(ValueError, match="Broken: unknown cards"):
+    with pytest.raises(ValueError, match="Broken: There is no card 'x'"):
         balance(
             settings,
             settings.combat,
-            [STRONG, Contender("Broken", "gunslinger", ("x",))],
+            [STRONG, Contender("Broken", "gunslinger", {"weapons": ["x"]})],
             runs=1,
             seed=0,
         )

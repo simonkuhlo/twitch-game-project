@@ -4,14 +4,15 @@ The models several tools use are here too."""
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from tg_feature_cards.domain import is_equipable
+from tg_feature_cards.domain import Loadout, is_equipable
+from tg_feature_cards.player_api import (
+    CardInfo,
+    RarityInfo,
+    SlotInfo,
+    card_info,
+    slot_infos,
+)
 from tg_feature_cards.settings import CardsGame
-
-
-class AdminSlot(BaseModel):
-    id: str
-    name: str
-    amount: int
 
 
 class AdminPack(BaseModel):
@@ -22,13 +23,14 @@ class AdminPack(BaseModel):
 class ContenderRequest(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     character: str
-    cards: list[str] = Field(max_length=50)
+    loadout: Loadout
+    """Slot group id → card ids. Nobody needs to own the cards."""
 
 
 class CatalogCharacter(BaseModel):
     id: str
     name: str
-    slots: list[AdminSlot]
+    slots: list[SlotInfo]
 
 
 class CatalogCard(BaseModel):
@@ -42,7 +44,9 @@ class CatalogCard(BaseModel):
 
 class CatalogSummary(BaseModel):
     characters: list[CatalogCharacter]
-    cards: list[CatalogCard]
+    rarities: list[RarityInfo]
+    """From most common to rarest."""
+    cards: list[CardInfo]
     """The equipable cards, rarest first."""
     all_cards: list[CatalogCard]
     """Every card, for overlay previews."""
@@ -62,19 +66,16 @@ def add_catalog_routes(router: APIRouter, settings: CardsGame) -> None:
                 CatalogCharacter(
                     id=c.id,
                     name=c.name,
-                    slots=[AdminSlot(id=g.id, name=g.name, amount=g.amount) for g in c.slots],
+                    slots=slot_infos(c),
                 )
                 for c in settings.characters
             ],
+            rarities=[
+                RarityInfo(key=key, name=rarity.name, color=rarity.color)
+                for key, rarity in settings.rarities.items()
+            ],
             cards=[
-                CatalogCard(
-                    id=card.id,
-                    name=card.name,
-                    kind_name=settings.texts.kinds.of(card.kind),
-                    rarity=settings.rarities[card.rarity].name,
-                    color=settings.rarities[card.rarity].color,
-                    size=card.size,
-                )
+                card_info(settings, card)
                 for card in settings.by_rarity(settings.cards)
                 if is_equipable(card)
             ],
