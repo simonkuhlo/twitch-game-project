@@ -21,12 +21,13 @@ A request without a login gets ``401`` before the route runs.
 Features can also contribute to the page's **admin area** with ``ctx.admin(...)`` (see
 :class:`AdminContribution`): an admin router, served under ``/f/<feature>/api/admin/`` and
 reachable by admins only (the server checks this for every route, so feature code can't
-forget it), a panel shown for each player the admin looks up, a way to find players, and
-tool pages that aren't about one player (e.g. balancing, editing the catalog).
+forget it), tabs shown for each player, a way to find players together with columns for the
+player list, and pages that aren't about one player: pages of their own in the menu (e.g. the
+catalog editor) and tools (e.g. balancing).
 Admin routes may still take :data:`CurrentAdmin` to know who made the change.
 """
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
@@ -54,20 +55,34 @@ class WebContribution:
     """Folders of the feature's own files served with the assets, by name."""
 
 
-type PlayerFinder = Callable[[str, int], Awaitable[list[Viewer]]]
-"""``find(query, limit)``: up to ``limit`` players whose login or display name contains
-``query`` (any case), best matches first. An empty query lists players without filtering."""
+@dataclass(frozen=True)
+class PlayerRow:
+    """What a feature tells the admin area's player list about one player."""
+
+    player: Viewer
+    values: Mapping[str, str | int | float] = field(default_factory=dict[str, str | int | float])
+    """Column key (see :attr:`AdminContribution.columns`) → value. Use one type per column, so
+    that sorting makes sense; a missing value is shown empty and sorted last."""
+
+
+type PlayerFinder = Callable[[str], Awaitable[Sequence[PlayerRow]]]
+"""``find(query)``: every player whose login or display name contains ``query`` (any case), in
+any order; all players for an empty query. All of them, because the list is sorted across
+features before it is cut into pages."""
 
 
 @dataclass(frozen=True)
-class AdminTool:
-    """A page of the admin area that isn't about one player."""
+class AdminModule:
+    """An ES module a feature adds to the admin area: a player's tab, a page or a tool."""
 
     key: str
-    """Unique within the feature; the admin page links to it as ``?tool=<feature>/<key>``."""
+    """Unique among the feature's tabs, and among its pages and tools; part of the address:
+    ``/admin/players/<id>/<feature>/<key>`` or ``/admin/f/<feature>/<key>``."""
     title: str
     module: str
-    """URL of an ES module exporting ``AdminPage()``, a Preact component."""
+    """URL of the module. A tab exports ``PlayerTab({ player, base })`` (``player`` is a
+    :class:`Viewer` as JSON), a page or tool ``AdminPage({ base })``, both Preact components.
+    ``base`` is the address they are shown at."""
 
 
 @dataclass(frozen=True)
@@ -76,15 +91,19 @@ class AdminContribution:
 
     feature: str
     title: str
-    """Heading of the feature's panel on a player, e.g. "Cards"."""
+    """Names the feature where several features' tabs or columns meet, e.g. "Cards"."""
     router: APIRouter | None = None
     """Served under ``/f/<feature>/api/admin/``, to admins only."""
-    panel: str | None = None
-    """URL of an ES module exporting ``PlayerPanel({ player })``, a Preact component that shows
-    and edits this feature's data of one player (``player`` is a :class:`Viewer` as JSON)."""
+    tabs: tuple[AdminModule, ...] = ()
+    """What the page of one player shows: this feature's data of them, by topic."""
     find_players: PlayerFinder | None = None
-    """How the admin search finds this feature's players."""
-    tools: tuple[AdminTool, ...] = ()
+    """How the player list finds this feature's players."""
+    columns: Mapping[str, str] = field(default_factory=dict[str, str])
+    """Column key → title: what ``find_players`` adds to the player list."""
+    pages: tuple[AdminModule, ...] = ()
+    """Pages with an entry of their own in the menu."""
+    tools: tuple[AdminModule, ...] = ()
+    """Pages listed under *Tools* in the menu."""
 
 
 def viewer_of(request: Request) -> Viewer | None:

@@ -282,7 +282,7 @@ async def test_without_cards_every_action_answers_and_refunds(tmp_path: Path, co
     assert {m.text for m in replies} == {"The card game isn't set up yet."}
     assert {m.outcome for m in refunds} == {"canceled"}
     assert ctx.admin_contribution is not None
-    assert [tool.key for tool in ctx.admin_contribution.tools] == ["catalog"]
+    assert [page.key for page in ctx.admin_contribution.pages] == ["catalog"]
 
 
 # --- Data stored before there were collections -----------------------------------------------

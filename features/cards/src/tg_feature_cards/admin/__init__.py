@@ -4,7 +4,7 @@ The game host lets only admins reach these routes. Those below ``/players`` work
 player, by id (``404`` if the feature has never seen them); changes answer with the player's new
 :class:`AdminPlayerData`.
 
-- ``GET    /players/{id}``                     everything the panel shows
+- ``GET    /players/{id}``                     everything the tabs show
 - ``PUT    /players/{id}/cards/{card}``        ``{"count": n}``: own exactly n copies (0: none)
 - ``POST   /players/{id}/packs/{pack}``        open a pack for them (no overlay, no chat)
 - ``PUT    /players/{id}/character``           ``{"character": id}``: the active character

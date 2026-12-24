@@ -1,34 +1,45 @@
-/* The admin area: search on the left, the selected player's panels on the right. */
+/* The admin area: the menu on the left, the page on the right. */
 
-.admin { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 16px; align-items: start; }
-@media (max-width: 760px) { .admin { grid-template-columns: 1fr; } }
+.page.wide { max-width: 1500px; }
 
-.admin .search input { width: 100%; margin-bottom: 10px; }
-.admin .results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 70vh; overflow: auto; }
-.admin .results button { width: 100%; text-align: left; }
-.admin .results button.picked { background: var(--accent); }
+.admin { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 24px; align-items: start; }
+.admin-menu { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 20px; }
+.admin-menu h2 { margin: 14px 0 2px; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.admin-menu a, .tab-links a {
+  color: var(--text); text-decoration: none; padding: 7px 10px; border-radius: 2px;
+}
+.admin-menu a:hover, .tab-links a:hover { background: var(--panel); }
+.admin-menu a[aria-current], .tab-links a[aria-current] { background: var(--accent); color: var(--accent-text); }
+@media (max-width: 900px) {
+  .admin { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .admin-menu { position: static; flex-flow: row wrap; align-items: center; }
+  .admin-menu h2 { margin: 0; }
+}
 
-.admin .who h2 { margin-bottom: 2px; }
-.admin code { font: 13px ui-monospace, monospace; color: var(--text); }
+.breadcrumbs { margin-bottom: 10px; }
+.admin-content input[type="search"] { min-width: min(260px, 100%); }
 
-.admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+/* Building blocks for the features' tabs and pages. */
+.tab-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab-links a { border: 1px solid var(--border); padding: 5px 12px; }
+.tab-links a[aria-current] { border-color: transparent; }
 
-/* Building blocks for feature panels and tool pages. */
-.admin table, .admin-tool table { width: 100%; border-collapse: collapse; }
-.admin th, .admin td, .admin-tool th, .admin-tool td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.admin th { color: var(--muted); font-weight: 600; }
-.admin td.num, .admin th.num { text-align: right; }
-.admin input.count { width: 70px; text-align: right; }
-.admin .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.admin h3 { margin: 18px 0 8px; font-size: 16px; }
-.admin button.danger { background: #b23a4a; }
-.admin .notice { color: var(--gold); }
-.admin-tool th { color: var(--muted); font-weight: 600; }
-.admin-tool .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.admin-tool h3 { margin: 18px 0 8px; font-size: 16px; }
-.admin-tool button.danger { background: #b23a4a; }
-.admin-tool .notice { color: var(--gold); }
-.admin-tool textarea {
+.admin-content table { width: 100%; border-collapse: collapse; }
+.admin-content th, .admin-content td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.admin-content th { color: var(--muted); font-weight: 600; }
+.admin-content th.num, .admin-content td.num { text-align: right; }
+.admin-content th button.sort { background: none; border: 0; padding: 0; color: inherit; font-weight: inherit; }
+.admin-content th[aria-sort] { color: var(--text); }
+.admin-content .data-table { overflow-wrap: anywhere; }
+.admin-content .data-table tbody tr:hover { background: var(--panel-2); }
+
+.admin-content .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.admin-content .grow { flex: 1; }
+.admin-content h3 { margin: 18px 0 8px; font-size: 16px; }
+.admin-content button.danger { background: #b23a4a; }
+.admin-content .notice { color: var(--gold); }
+.admin-content code { font: 13px ui-monospace, monospace; color: var(--text); }
+.admin-content textarea {
   font: 13px ui-monospace, monospace; color: var(--text); background: var(--panel-2);
   border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; width: 100%;
 }

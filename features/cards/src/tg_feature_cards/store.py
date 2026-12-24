@@ -398,16 +398,48 @@ def player_by_id(db: sqlite3.Connection, player_id: str) -> Viewer | None:
     return None if row is None else Viewer(id=row[0], login=row[1], display_name=row[2])
 
 
-def find_players(db: sqlite3.Connection, query: str, limit: int) -> list[Viewer]:
+@dataclass(frozen=True, kw_only=True)
+class PlayerSummary:
+    player: Viewer
+    owned: int
+    """Cards, every copy counted."""
+    wins: int
+    losses: int
+
+
+def find_players(db: sqlite3.Connection, query: str) -> list[PlayerSummary]:
     """Players whose login or display name contains ``query`` (any case), by name."""
     pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rows: list[tuple[str, str, str]] = db.execute(
-        "SELECT id, login, display_name FROM players"
-        " WHERE login LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\'"
-        " ORDER BY display_name COLLATE NOCASE LIMIT ?2",
-        (pattern, limit),
+    rows: list[tuple[str, str, str, int, int, int]] = db.execute(
+        """
+        WITH owned AS (SELECT player_id, SUM(count) AS cards FROM inventory GROUP BY player_id),
+        sides AS (
+            SELECT player_a AS id, winner FROM duels UNION ALL SELECT player_b, winner FROM duels
+        ),
+        results AS (
+            SELECT id, COUNT(CASE WHEN winner = id THEN 1 END) AS wins,
+                   COUNT(CASE WHEN winner != id THEN 1 END) AS losses
+            FROM sides GROUP BY id
+        )
+        SELECT p.id, p.login, p.display_name,
+               COALESCE(o.cards, 0), COALESCE(r.wins, 0), COALESCE(r.losses, 0)
+        FROM players p
+        LEFT JOIN owned o ON o.player_id = p.id
+        LEFT JOIN results r ON r.id = p.id
+        WHERE p.login LIKE ?1 ESCAPE '\\' OR p.display_name LIKE ?1 ESCAPE '\\'
+        ORDER BY p.display_name COLLATE NOCASE
+        """,
+        (pattern,),
     ).fetchall()
-    return [Viewer(id=i, login=lo, display_name=d) for i, lo, d in rows]
+    return [
+        PlayerSummary(
+            player=Viewer(id=i, login=login, display_name=name),
+            owned=owned,
+            wins=wins,
+            losses=losses,
+        )
+        for i, login, name, owned, wins, losses in rows
+    ]
 
 
 def set_card_count(db: sqlite3.Connection, player_id: str, card_id: str, count: int) -> None:

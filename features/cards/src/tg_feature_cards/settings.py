@@ -67,6 +67,19 @@ class SimulatorSettings(StrictModel):
     shows them."""
 
 
+class AdminLabels(StrictModel):
+    """What the admin area calls the tabs of a player and the columns of the player list."""
+
+    overview_tab: str = Field(default="Overview", min_length=1)
+    collection_tab: str = Field(default="Collection", min_length=1)
+    characters_tab: str = Field(default="Characters", min_length=1)
+    duels_tab: str = Field(default="Duels", min_length=1)
+    owned_column: str = Field(default="Cards", min_length=1)
+    """How many cards a player owns, every copy counted."""
+    wins_column: str = Field(default="Won", min_length=1)
+    losses_column: str = Field(default="Lost", min_length=1)
+
+
 class NewCollection(StrictModel):
     """What a collection created on the *Card catalog* page starts with."""
 
@@ -93,7 +106,8 @@ class CardsRules(StrictModel):
     page_title: str = Field(default="Your cards", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
     admin_title: str = Field(default="Cards", min_length=1)
-    """Heading of this feature's panel on a player in the admin area."""
+    """Names this feature in the admin area where several features have tabs for a player."""
+    admin_labels: AdminLabels = AdminLabels()
     balancing_title: str = Field(default="Balancing", min_length=1)
     """Name of the admin area's balancing page."""
     catalog_title: str = Field(default="Card catalog", min_length=1)
@@ -105,6 +119,11 @@ class CardsRules(StrictModel):
 
     def image_of(self, card: Card) -> str:
         return card.image or self.images.of(card.kind)
+
+
+def image_url(settings: CardsRules, card: Card) -> str:
+    """Where the player page gets the card's image."""
+    return f"/f/cards/assets/{settings.image_of(card)}"
 
 
 _MOVED = ("rarities", "weapon_types", "action_types", "cards", "packs")

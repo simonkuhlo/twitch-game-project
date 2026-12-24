@@ -45,7 +45,7 @@ export function PlayerImport({ onImport, label = "Add a player's loadout..." }) 
   useEffect(() => {
     if (!query.trim()) { setFound([]); return undefined; }
     const timer = setTimeout(() => {
-      api("GET", `/api/admin/players?q=${encodeURIComponent(query.trim())}&limit=8`).then(setFound).catch(() => setFound([]));
+      api("GET", `/api/admin/players?q=${encodeURIComponent(query.trim())}&limit=8`).then((list) => setFound(list.players)).catch(() => setFound([]));
     }, 250);
     return () => clearTimeout(timer);
   }, [query]);

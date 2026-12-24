@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import JsonValue
 
-from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage, Viewer
+from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
 from tg_feature_cards import store
 from tg_feature_cards.admin import admin_router
 from tg_feature_cards.chat import format_loadout, format_player_page, format_player_page_unavailable
@@ -25,7 +25,14 @@ from tg_feature_cards.duels.stream import setup_duels
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.reveal import reveal_data
 from tg_feature_cards.settings import CardsSettings
-from tg_runtime import CurrentViewer, FeatureContext, FeatureStorage, LoadedFeature, log_fields
+from tg_runtime import (
+    CurrentViewer,
+    FeatureContext,
+    FeatureStorage,
+    LoadedFeature,
+    PlayerRow,
+    log_fields,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +83,7 @@ def _set_up_without_cards(
     ctx.admin(
         title=ctx.settings.admin_title,
         router=_collections(ctx, library, assembled, ctx.open_storage(store.MIGRATIONS)),
-        tools={ctx.settings.catalog_title: "catalog.js"},
+        pages={ctx.settings.catalog_title: "catalog.js"},
     )
 
     async def refuse(event: ActionTriggered) -> None:
@@ -106,8 +113,11 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     ctx.web(title=settings.page_title, router=player_router(settings, storage), pages="pages")
     rng = random.Random()
 
-    async def find_players(query: str, limit: int) -> list[Viewer]:
-        return await storage.run(partial(store.find_players, query=query, limit=limit))
+    async def find_players(query: str) -> list[PlayerRow]:
+        return [
+            PlayerRow(found.player, {"owned": found.owned, "won": found.wins, "lost": found.losses})
+            for found in await storage.run(partial(store.find_players, query=query))
+        ]
 
     def duel_cue(
         result: CombatResult,
@@ -155,13 +165,24 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         access=ctx,
     )
     router.include_router(_collections(ctx, library, assembled, storage))
+    labels = settings.admin_labels
     ctx.admin(
         title=settings.admin_title,
         router=router,
-        panel="admin.js",
+        tabs={
+            labels.overview_tab: "player/overview.js",
+            labels.collection_tab: "player/collection.js",
+            labels.characters_tab: "player/characters.js",
+            labels.duels_tab: "player/duels.js",
+        },
         find_players=find_players,
+        columns={
+            "owned": labels.owned_column,
+            "won": labels.wins_column,
+            "lost": labels.losses_column,
+        },
+        pages={settings.catalog_title: "catalog.js"},
         tools={
-            settings.catalog_title: "catalog.js",
             settings.balancing_title: "balance.js",
             settings.simulators_title: "simulators.js",
         },

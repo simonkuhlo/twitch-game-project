@@ -34,7 +34,7 @@ table.matrix td.weak { color: var(--error); }
 .catalog .list button.picked { background: var(--accent); }
 .catalog .list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .catalog .list .changed { color: var(--gold); }
-.catalog .fields, .admin-tool .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
+.catalog .fields, .admin-content .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
 .catalog .fields .hint { grid-column: 2; margin-top: -6px; font-size: 12px; color: var(--muted); }
 img.preview { width: 64px; height: 64px; object-fit: contain; }
 .catalog .fields > label { align-self: start; padding-top: 6px; }
@@ -54,3 +54,19 @@ img.preview { width: 64px; height: 64px; object-fit: contain; }
 .pack-reward details { margin-top: 8px; }
 .pack-reward details .fields { margin-top: 8px; }
 .pack-reward input[type="color"] { width: 56px; height: 32px; padding: 3px; }
+
+/* The tabs of a player (player/). */
+.facts { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 0; }
+.fact dt { color: var(--muted); font-size: 14px; }
+.fact dd { margin: 0; font-size: 20px; font-weight: 700; }
+.fact dd .small { font-weight: 400; }
+.gap { width: 14px; }
+.owned-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-compact-w), 1fr)); gap: 14px; margin: 14px 0; }
+.owned-card { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.owned-card.none .card-face { opacity: .45; }
+.copies { display: flex; gap: 4px; }
+.copies input { width: 52px; padding: 2px 4px; text-align: center; }
+.admin-character { display: flex; gap: 16px; align-items: flex-start; }
+.admin-character .card-face { flex: none; }
+.admin-character h3 { margin: 0; }
+.slot-name { min-width: 90px; }

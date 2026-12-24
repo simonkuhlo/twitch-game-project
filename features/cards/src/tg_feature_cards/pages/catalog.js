@@ -8,7 +8,7 @@
 // (credits, packs, rarities, types) is the kit's schema form. The packs' channel point rewards
 // are not part of the collection: their tab (rewards.js) loads and saves on its own.
 
-import { html, useState, useEffect, useMemo, api, ActionButton, loadStyles } from "/static/player.js";
+import { html, useState, useEffect, useMemo, api, useLeaveGuard, ActionButton, loadStyles } from "/static/player.js";
 import { SchemaForm, firstUnreadable } from "/static/common/form/form.js";
 import { NumberField } from "./fields.js";
 import { Rewards } from "./rewards.js";
@@ -45,6 +45,7 @@ export function AdminPage() {
   useEffect(() => {
     reload().then((data) => { if (data?.collections.length) setSelected(data.collections[0].id); });
   }, []);
+  useLeaveGuard(() => unsaved.collection || unsaved.rewards);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
   if (!list) return html`<p class="muted">Loading…</p>`;
   const created = async (id) => { await reload(); setSelected(id); setMessage(""); };

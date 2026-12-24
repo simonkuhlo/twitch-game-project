@@ -98,7 +98,7 @@ class DuelSettings(StrictModel):
     page_history: int = Field(default=10, ge=0, le=100)
     """Latest duels a viewer sees on their cards page. 0: only the stats."""
     admin_history: int = Field(default=50, ge=1, le=1000)
-    """Latest duels of a player the admin panel lists."""
+    """Latest duels of a player the admin area lists."""
     replay: ReplaySettings = ReplaySettings()
     texts: DuelTexts = DuelTexts()
 

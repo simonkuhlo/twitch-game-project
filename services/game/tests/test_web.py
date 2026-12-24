@@ -7,7 +7,7 @@ import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx2
 import pytest
@@ -321,7 +321,27 @@ async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch, pages: Path, b
         assert ("Secure" in session) is (base == PUBLIC)
 
 
-@pytest.mark.parametrize("target", ["https://evil.example/", "//evil.example", "/api/session"])
+async def test_a_login_returns_to_the_admin_page_it_started_from(
+    tmp_path: Path, twitch: FakeTwitch
+):
+    page = "/admin/players/dev-A%20b.c/cards/duels"
+    async for client in client_for(tmp_path, twitch, login="redirect"):
+        answer = await start_redirect(client, twitch, f"/login/twitch?{urlencode({'next': page})}")
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == page
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://evil.example/",
+        "//evil.example",
+        "/api/session",
+        "/admin//evil.example",
+        "/admin/a?b=//evil.example",
+        "/admin/a%0d%0aX: y",
+    ],
+)
 async def test_a_login_only_leads_to_known_pages(tmp_path: Path, twitch: FakeTwitch, target: str):
     async for client in client_for(tmp_path, twitch, login="redirect"):
         answer = await start_redirect(client, twitch, f"/login/twitch?next={target}")
@@ -421,7 +441,7 @@ async def test_admin_area_from_the_internet(tmp_path: Path, twitch: FakeTwitch, 
             await client.get("/login/callback", params=answer)
             session = (await client.get("/api/session", headers=headers)).json()
             assert (session["viewer"]["login"], session["admin"]) == ("alice", admin)
-            response = await client.get("/api/admin/panels", headers=headers)
+            response = await client.get("/api/admin/menu", headers=headers)
             assert response.status_code == (200 if admin else 403)
 
 
