@@ -583,6 +583,8 @@ A page to design what the duel replay looks like. It replays fights with pause, 
 uv run tgame-combat-lab [--port N] [--no-browser] [--fights FILE] [--config DIR] [--data DIR] [--assets DIR]
 ```
 
+On Windows you can also double-click [`features\cards\scripts\combat-lab.cmd`](scripts/combat-lab.cmd). It takes the same options and works like the game's own [shortcuts](../../docs/guide/cli.md#shortcuts-windows): the window stays open if it ended with an error.
+
 It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the enabled collections and the configured rules. What you see is what the overlay shows: the lab uses the same replay data, template and template engine. **Playback** is slow motion for everything; at 1x it plays like on the overlay. Stop it with Ctrl+C.
 
 | Part | What it is for |
