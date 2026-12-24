@@ -1,7 +1,8 @@
 ﻿// The cards feature's Simulators page in the admin area: play pack-open and duel replays on
-// the overlay without touching player data, to test styling and animations.
+// the overlay without touching player data, to test styling and animations. Each has a tab with
+// an address of its own: <base>/pack and <base>/duel.
 
-import { html, useState, useEffect, api, ActionButton, loadStyles } from "/static/player.js";
+import { html, useState, useEffect, api, pathBelow, useLocation, ActionButton, loadStyles } from "/static/player.js";
 import { SchemaForm } from "/static/common/form/form.js";
 import { ContenderEditor, PlayerImport } from "./contenders.js";
 
@@ -9,15 +10,27 @@ loadStyles("/f/cards/admin-tools.css");
 
 const API = "/f/cards/api/admin";
 
-export function AdminPage() {
+const TABS = [["pack", "Pack opening", PackSimulator], ["duel", "Duel replay", DuelSimulator]];
+
+export function AdminPage({ base }) {
+  const { path } = useLocation();
   const [catalog, setCatalog] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => { api("GET", `${API}/catalog`).then(setCatalog).catch((e) => setError(e.message)); }, []);
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
   if (!catalog) return html`<p class="muted">Loading...</p>`;
+  const wanted = pathBelow(path, base)[0];
+  const current = TABS.some(([key]) => key === wanted) ? wanted : TABS[0][0];
   return html`
-    <${PackSimulator} catalog=${catalog} />
-    <${DuelSimulator} catalog=${catalog} />`;
+    <section class="card">
+      <h2>Simulators</h2>
+      <nav class="tab-links" aria-label="Simulators">
+        ${TABS.map(([key, title]) => html`
+          <a href=${`${base}/${key}`} aria-current=${key === current ? "page" : undefined}>${title}</a>`)}
+      </nav>
+    </section>
+    ${TABS.map(([key, , Simulator]) => html`
+      <div key=${key} hidden=${key !== current}><${Simulator} catalog=${catalog} /></div>`)}`; // both stay, with what was entered
 }
 
 function PackSimulator({ catalog }) {
@@ -27,9 +40,6 @@ function PackSimulator({ catalog }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const byId = Object.fromEntries(catalog.all_cards.map((c) => [c.id, c]));
-  // Characters are not in catalog.cards (equipable only), but the simulator may want them.
-  // The /catalog endpoint only returns equipable cards; exact-card picks come from that list
-  // plus we allow typing isn't needed. Good enough: use the equipable list and also show names.
 
   const play = async () => {
     setError("");

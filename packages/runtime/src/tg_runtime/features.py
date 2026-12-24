@@ -40,7 +40,7 @@ from tg_contracts import (
 from tg_runtime.bus import EventBus, Handler, Subscription, request
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
-from tg_runtime.web import AdminContribution, AdminTool, PlayerFinder, WebContribution
+from tg_runtime.web import AdminContribution, AdminModule, PlayerFinder, WebContribution
 
 logger = logging.getLogger(__name__)
 
@@ -306,19 +306,25 @@ class FeatureContext[S: BaseModel]:
         *,
         title: str,
         router: APIRouter | None = None,
-        panel: str | None = None,
+        tabs: Mapping[str, str] | None = None,
         find_players: PlayerFinder | None = None,
+        columns: Mapping[str, str] | None = None,
+        pages: Mapping[str, str] | None = None,
         tools: Mapping[str, str] | None = None,
     ) -> None:
         """Contribute to the player page's admin area (see :mod:`tg_runtime.web`).
 
-        ``router`` is served under ``/f/<feature>/api/admin/``, to admins only. ``panel`` is
-        a module in the folder given to :meth:`web` as ``pages`` (like ``"admin.js"``) that
-        exports ``PlayerPanel``; it is shown, under ``title``, for each player the admin
-        opens. ``find_players`` lets the admin search find this feature's players.
-        ``tools`` maps titles to modules in the same folder (like ``{"Balancing":
-        "balance.js"}``) that export ``AdminPage``: pages of the admin area not about one
-        player. Call once in ``setup``, after :meth:`web` if there is a panel or a tool.
+        ``router`` is served under ``/f/<feature>/api/admin/``, to admins only.
+
+        ``tabs``, ``pages`` and ``tools`` map titles to modules in the folder given to
+        :meth:`web` as ``pages`` (like ``{"Balancing": "admin/balance.js"}``). The file's name
+        without its ending becomes part of the address. ``tabs`` export ``PlayerTab`` and are
+        shown for each player the admin opens; ``pages`` (an entry in the menu each) and
+        ``tools`` (listed under *Tools*) export ``AdminPage``.
+
+        ``find_players`` lets the player list find this feature's players; ``columns`` (key →
+        title) are the values it reports about them. ``title`` names the feature where several
+        features meet. Call once in ``setup``, after :meth:`web` if there is any module.
         """
         if self._admin is not None:
             raise RuntimeError(f"Feature {self.key!r} registered its admin part twice")
@@ -327,25 +333,32 @@ class FeatureContext[S: BaseModel]:
         def module_url(module: str) -> str:
             if pages_dir is None:
                 raise RuntimeError(
-                    f"Feature {self.key!r}: admin panels and tools need ctx.web(pages=...)"
+                    f"Feature {self.key!r}: admin tabs, pages and tools need ctx.web(pages=...)"
                 )
             if not (pages_dir / module).is_file():
                 raise ConfigError(f"Feature {self.key!r}: no admin module {module} in {pages_dir}")
             return f"/f/{self.key}/{module}"
 
-        panel_url = module_url(panel) if panel is not None else None
-        admin_tools = tuple(
-            AdminTool(key=Path(module).stem, title=title, module=module_url(module))
-            for title, module in (tools or {}).items()
-        )
-        if len({tool.key for tool in admin_tools}) < len(admin_tools):
-            raise RuntimeError(f"Feature {self.key!r}: two admin tools use the same module")
+        def modules(titles: Mapping[str, str] | None) -> tuple[AdminModule, ...]:
+            return tuple(
+                AdminModule(key=Path(module).stem, title=title, module=module_url(module))
+                for title, module in (titles or {}).items()
+            )
+
+        admin_tabs, admin_pages, admin_tools = modules(tabs), modules(pages), modules(tools)
+        for group in (admin_tabs, (*admin_pages, *admin_tools)):  # each shares its addresses
+            if len({module.key for module in group}) < len(group):
+                raise RuntimeError(f"Feature {self.key!r}: two admin modules have the same name")
+        if columns and find_players is None:
+            raise RuntimeError(f"Feature {self.key!r}: admin columns need find_players")
         self._admin = AdminContribution(
             feature=self.key,
             title=title,
             router=router,
-            panel=panel_url,
+            tabs=admin_tabs,
             find_players=find_players,
+            columns=dict(columns or {}),
+            pages=admin_pages,
             tools=admin_tools,
         )
 

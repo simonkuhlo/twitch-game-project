@@ -590,7 +590,7 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face); `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face), `card.css` also the look of the loadout's slots, shared with the admin area; `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
 
 ## Card face
 
@@ -623,13 +623,20 @@ The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip
 
 ## Admin panel
 
-In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest `duels.admin_history` duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds four tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
 
-API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Ids in paths are the prefixed ones (`.../cards/western/colt`). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
+- **Overview**: active character, cards owned, duel results.
+- **Collection**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
+- **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout, drawn as slots like on the cards page: used and total per slot group, each card as wide as its size.
+- **Duels**: the latest `duels.admin_history` duels, to delete.
+
+The player list finds every player in `players` by login or display name and gets three columns: cards owned (every copy), duels won and lost. What admins see and can do is described in the guide.
+
+API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Ids in paths are the prefixed ones (`.../cards/western/colt`). Every route answers `404` for a player the feature doesn't know; changes answer with the new player data and are logged with the admin's login.
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, then cards owned but no longer in the catalog with `known: false`), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
 | `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
 | `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |
@@ -663,7 +670,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin/` (routes of the panel, Balancing and Simulators), `collections/` (`api.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
+Code: `admin/` (routes of the player tabs, Balancing and Simulators), `collections/` (`api.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -673,7 +680,7 @@ Sides alternate between duels, so the engine's side order can't skew the result,
 
 ### Simulators
 
-The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data:
+The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data. Each simulator is a tab with an address of its own (`.../simulators/pack`, `.../simulators/duel`); what was entered stays when switching:
 
 - **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
 - **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
@@ -715,7 +722,8 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
-| `admin_title` | text | `"Cards"` | Heading of this feature's panel in the [admin area](#admin-panel) |
+| `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-panel) where several features have tabs for a player |
+| `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-panel) in the admin area |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
@@ -740,6 +748,18 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
 | `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
+`[settings.admin_labels]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `overview_tab` | `"Overview"` | Tab with the player's numbers |
+| `collection_tab` | `"Collection"` | Tab with their cards |
+| `characters_tab` | `"Characters"` | Tab with their characters and loadouts |
+| `duels_tab` | `"Duels"` | Tab with their duels |
+| `owned_column` | `"Cards"` | Column of the player list: cards owned |
+| `wins_column` | `"Won"` | Column of the player list: duels won |
+| `losses_column` | `"Lost"` | Column of the player list: duels lost |
+
 `[settings.balancing]`:
 
 | Key | Default | Meaning |
@@ -762,7 +782,7 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
-| `admin_history` | `50` | Latest duels of a player the [admin panel](#admin-panel) lists (1–1000) |
+| `admin_history` | `50` | Latest duels of a player the [admin area](#admin-panel) lists (1–1000) |
 | `replay` | see below | Replay speed, timing and texts |
 | `texts` | see below | Chat texts of duels |
 

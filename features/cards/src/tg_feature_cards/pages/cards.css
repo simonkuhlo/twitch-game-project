@@ -18,11 +18,6 @@ ul.error { margin: 8px 0; padding-left: 20px; }
 .character button { align-self: flex-start; }
 
 .groups { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
-.group-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
-.empty-slot {
-  flex: 1; min-height: var(--card-compact-h); display: grid; place-items: center;
-  border: 2px dashed var(--border); border-radius: var(--radius); color: var(--muted);
-}
 
 .tabs { display: flex; gap: 6px; }
 /* Collection: a detailed card per entry, with its count and controls below (the card itself has none). */
@@ -46,12 +41,7 @@ table.duels .result.win { color: #6fdc8c; }
 table.duels .result.loss { color: var(--error); }
 table.duels .result.draw { color: var(--muted); }
 
-/* Loadout cells and drag and drop (drag.js). */
-/* A loadout cell is as wide as the card's size in columns; the compact card stretches over it. */
-.cells { display: grid; grid-template-columns: repeat(auto-fill, var(--card-compact-w)); gap: 8px; }
-.cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: var(--radius); }
-.cell.empty-slot { display: grid; }
-.cell .card-face { width: 100%; }
+/* Drag and drop (drag.js) on the loadout cells of card.css. */
 .group.can-drop .empty-slot { border-color: var(--accent); }
 .drop-ok { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drop-no { outline: 2px solid var(--error); outline-offset: 2px; }

@@ -1,4 +1,4 @@
-"""A player's fought duels, as the player page and the admin panel show them."""
+"""A player's fought duels, as the player page and the admin area show them."""
 
 import sqlite3
 from typing import Literal

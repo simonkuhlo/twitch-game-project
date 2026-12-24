@@ -8,6 +8,9 @@
 // - api(method, path, body) / ApiError: JSON calls with the X-Tgame header (api.js).
 // - useSocket(path, onMessage): a reconnecting WebSocket as a hook (socket.js).
 // - ActionButton, StatusPill, Banner, loadStyles: small building blocks (components.js).
+// - useRouter, useLocation, navigate, pathBelow, useQueryState, useLeaveGuard: pages with
+//   addresses (router.js).
+// - SearchBox, Choice, DataTable, nextSort: lists to search, filter and sort (lists.js).
 // - The schema form lives next to it in form/ (import it from /static/common/form/form.js).
 
 export {
@@ -17,3 +20,7 @@ export {
 export { api, ApiError } from "./api.js";
 export { useSocket } from "./socket.js";
 export { ActionButton, StatusPill, Banner, loadStyles } from "./components.js";
+export {
+  navigate, pathBelow, useLeaveGuard, useLocation, useQueryState, useRouter,
+} from "./router.js";
+export { Choice, DataTable, SearchBox, nextSort } from "./lists.js";

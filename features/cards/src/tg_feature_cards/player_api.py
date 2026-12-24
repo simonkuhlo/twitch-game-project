@@ -30,7 +30,7 @@ from tg_feature_cards.domain import (
     loadout_problems,
 )
 from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
-from tg_feature_cards.settings import CardsGame
+from tg_feature_cards.settings import CardsGame, image_url
 from tg_runtime import CurrentViewer, FeatureStorage
 
 
@@ -143,7 +143,7 @@ def _card_info(settings: CardsGame, card: Card) -> CardInfo:
         equipable=is_equipable(card),
         size=card.size if is_equipable(card) else None,
         description=card.description,
-        image=f"/f/cards/assets/{settings.image_of(card)}",
+        image=image_url(settings, card),
         weapon=weapon,
         character=character,
         passive=_passive_info(card),

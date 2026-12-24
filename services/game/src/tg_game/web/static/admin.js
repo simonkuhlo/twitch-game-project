@@ -1,145 +1,179 @@
-// The admin area: find a player, then edit what each feature keeps of them.
+// The admin area. Every page has an address of its own:
 //
-// The page itself knows no feature. It asks the server for the features' admin panels
-// (/api/admin/panels) and searches players across all features (/api/admin/players?q=).
-// Each panel is an ES module a feature ships, exporting PlayerPanel({ player }); it talks to
-// its feature's admin API at /f/<feature>/api/admin/.
+//   /admin/players                         the players (?q=...&sort=...)
+//   /admin/players/<id>/<feature>/<tab>    one player, one of the features' tabs
+//   /admin/f/<feature>/<page>              a feature's page or tool; what follows is up to it
 //
-// Features can also contribute tool pages that aren't about one player (/api/admin/tools):
-// modules exporting AdminPage(), shown as tabs next to "Players" (?tool=<feature>/<key>).
-//
-// The selected player, the search and the tool are kept in the URL (?q=...&player=<id>), so a
-// reload or a shared link opens the same view.
+// The page itself knows no feature. The server tells which pages, tools and tabs there are
+// (/api/admin/menu) and lists the players with the features' columns (/api/admin/players).
+// Tabs and pages are ES modules the features ship, exporting PlayerTab({ player, base }) or
+// AdminPage({ base }); they talk to their feature's admin API at /f/<feature>/api/admin/.
 
-import { html, render, useState, useEffect, useRef, api, Page } from "/static/player.js";
+import {
+  html, render, useState, useEffect, useRef, api, navigate, pathBelow, useLocation, useQueryState, useRouter,
+  DataTable, SearchBox, Page,
+} from "/static/player.js";
+
+const PLAYERS = "/admin/players";
+const PER_PAGE = 50;
+
+const pageUrl = (entry) => `/admin/f/${entry.feature}/${entry.key}`;
+const playerUrl = (id) => `${PLAYERS}/${encodeURIComponent(id)}`;
 
 function AdminArea() {
-  const [tools, setTools] = useState([]);
-  const [tool, setTool] = useState(new URLSearchParams(location.search).get("tool"));
-  useEffect(() => { api("GET", "/api/admin/tools").then(setTools).catch(() => setTools([])); }, []);
-  const open = (key) => {
-    setTool(key);
-    history.replaceState(null, "", key ? `?tool=${encodeURIComponent(key)}` : location.pathname);
-  };
-  const current = tools.find((t) => `${t.feature}/${t.key}` === tool);
-  return html`
-    ${tools.length > 0 && html`
-      <nav class="admin-tabs">
-        <button class=${current ? "ghost" : ""} onClick=${() => open(null)}>Players</button>
-        ${tools.map((t) => html`
-          <button class=${current === t ? "" : "ghost"} onClick=${() => open(`${t.feature}/${t.key}`)}>${t.title}</button>`)}
-      </nav>`}
-    ${current ? html`<${ToolPage} key=${current.module} tool=${current} />` : html`<${Admin} />`}`;
-}
-
-function ToolPage({ tool }) {
-  const [module, setModule] = useState(modules.get(tool.module) || null);
+  useRouter("/admin");
+  const { path, params } = useLocation();
+  const [menu, setMenu] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (module) return;
-    import(tool.module)
-      .then((m) => { modules.set(tool.module, m); setModule(m); })
-      .catch((e) => setError(`Can't load the page: ${e.message}`));
-  }, [tool.module]);
+  useEffect(() => { api("GET", "/api/admin/menu").then(setMenu).catch((e) => setError(e.message)); }, []);
+
+  const parts = pathBelow(path, "/admin");
+  useEffect(() => { // the start page, and addresses from before every page had its own
+    if (parts.length > 0) return;
+    const [player, tool, q] = ["player", "tool", "q"].map((name) => params.get(name));
+    navigate(player ? playerUrl(player) : tool ? `/admin/f/${tool}` : PLAYERS + (q ? `?q=${encodeURIComponent(q)}` : ""),
+      { replace: true });
+  }, [path]);
+
   if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
-  if (!module) return html`<p class="muted">Loading…</p>`;
-  return html`<div class="admin-tool"><${module.AdminPage} /></div>`;
-}
-
-function Admin() {
-  const params = new URLSearchParams(location.search);
-  const [query, setQuery] = useState(params.get("q") || "");
-  const [results, setResults] = useState(null);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState(null);
-  const [panels, setPanels] = useState(null);
-  const wanted = useRef(params.get("player"));
-
-  useEffect(() => {
-    api("GET", "/api/admin/panels").then(setPanels).catch((e) => setError(e.message));
-  }, []);
-
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      try {
-        const found = await api("GET", `/api/admin/players?q=${encodeURIComponent(query.trim())}`);
-        setResults(found);
-        setError("");
-        if (wanted.current) {
-          setSelected(found.find((p) => p.id === wanted.current) || null);
-          wanted.current = null;
-        }
-      } catch (e) {
-        setError(e.message);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  useEffect(() => {
-    const url = new URLSearchParams();
-    if (query) url.set("q", query);
-    if (selected) url.set("player", selected.id);
-    const search = url.toString();
-    history.replaceState(null, "", search ? `?${search}` : location.pathname);
-  }, [query, selected]);
-
+  if (!menu || parts.length === 0) return html`<p class="muted">Loading…</p>`;
   return html`
     <div class="admin">
-      <section class="card search">
-        <h2>Players</h2>
-        <input type="search" value=${query} placeholder="Search by name or login"
-          onInput=${(e) => setQuery(e.target.value)} autofocus />
-        ${error && html`<p class="error">${error}</p>`}
-        ${results === null ? html`<p class="muted">Searching…</p>`
-          : results.length === 0 ? html`<p class="muted">Nobody found.</p>`
-          : html`
-            <ul class="results">
-              ${results.map((p) => html`
-                <li key=${p.id}>
-                  <button class=${selected?.id === p.id ? "picked" : "ghost"} onClick=${() => setSelected(p)}>
-                    <strong>${p.display_name}</strong>
-                    ${p.login !== p.display_name.toLowerCase() && html` <span class="muted">${p.login}</span>`}
-                  </button>
-                </li>`)}
-            </ul>`}
-      </section>
-      <div class="player">
-        ${selected ? html`<${Player} key=${selected.id} player=${selected} panels=${panels || []} />`
-          : html`<section class="card"><p class="muted">Pick a player to see and edit their data.</p></section>`}
-      </div>
+      <${Menu} menu=${menu} path=${path} />
+      <div class="admin-content"><${Content} parts=${parts} menu=${menu} /></div>
     </div>`;
 }
 
-function Player({ player, panels }) {
+function Menu({ menu, path }) {
+  const link = (url, title) => {
+    const current = path === url || path.startsWith(`${url}/`);
+    return html`<a href=${url} aria-current=${current ? "page" : undefined}>${title}</a>`;
+  };
   return html`
-    <section class="card who">
-      <h2>${player.display_name}</h2>
-      <p class="muted">Login <code>${player.login}</code> · id <code>${player.id}</code></p>
-    </section>
-    ${panels.length === 0 && html`<section class="card"><p class="muted">No feature offers admin tools.</p></section>`}
-    ${panels.map((panel) => html`<${FeaturePanel} key=${panel.feature} panel=${panel} player=${player} />`)}`;
+    <nav class="admin-menu" aria-label="Admin area">
+      ${link(PLAYERS, "Players")}
+      ${menu.pages.map((page) => link(pageUrl(page), page.title))}
+      ${menu.tools.length > 0 && html`
+        <h2>Tools</h2>
+        ${menu.tools.map((tool) => link(pageUrl(tool), tool.title))}`}
+    </nav>`;
 }
 
-// Loads a feature's panel module once and renders its PlayerPanel.
+function Content({ parts, menu }) {
+  const [section, ...rest] = parts;
+  if (section === "players" && rest.length === 0) return html`<${Players} />`;
+  if (section === "players") {
+    const [id, ...tab] = rest;
+    return html`<${Player} key=${id} id=${id} tab=${tab.slice(0, 2).join("/")} tabs=${menu.tabs} />`;
+  }
+  const page = section === "f" && [...menu.pages, ...menu.tools].find((p) => p.feature === rest[0] && p.key === rest[1]);
+  if (page) {
+    return html`
+      <${Titled} title=${page.title} />
+      <${Module} key=${page.module} url=${page.module} name="AdminPage" props=${{ base: pageUrl(page) }} />`;
+  }
+  return html`
+    <section class="card"><p>There is no such page. <a href=${PLAYERS}>Go to the players</a>.</p></section>`;
+}
+
+// The name of the browser tab, and so of bookmarks.
+function Titled({ title }) {
+  useEffect(() => { document.title = `${title} · Admin`; }, [title]);
+  return null;
+}
+
+// Loads a feature's module once and shows the component it exports as `name`.
 const modules = new Map();
 
-function FeaturePanel({ panel, player }) {
-  const [module, setModule] = useState(modules.get(panel.panel) || null);
+function Module({ url, name, props }) {
+  const [module, setModule] = useState(modules.get(url) || null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (module) return;
-    import(panel.panel)
-      .then((m) => { modules.set(panel.panel, m); setModule(m); })
-      .catch((e) => setError(`Can't load the panel: ${e.message}`));
-  }, [panel.panel]);
+    import(url)
+      .then((m) => { modules.set(url, m); setModule(m); })
+      .catch((e) => setError(`Can't load the page: ${e.message}`));
+  }, [url]);
+  if (error) return html`<section class="card"><p class="error">${error}</p></section>`;
+  if (!module) return html`<p class="muted">Loading…</p>`;
+  return html`<${module[name]} ...${props} />`;
+}
+
+function Players() {
+  const [{ q, sort }, set] = useQueryState({ q: "", sort: "" });
+  const [limit, setLimit] = useState(PER_PAGE);
+  const [found, setFound] = useState(null);
+  const [error, setError] = useState("");
+  const latest = useRef(0); // answers may arrive in another order
+  useEffect(() => {
+    const request = ++latest.current;
+    const query = new URLSearchParams({ q: q.slice(0, 50), sort, limit });
+    api("GET", `/api/admin/players?${query}`)
+      .then((list) => { if (request === latest.current) { setFound(list); setError(""); } })
+      .catch((e) => { if (request === latest.current) setError(e.message); });
+  }, [q, sort, limit]);
+
+  const columns = [
+    { key: "name", title: "Name", cell: (p) => html`<a href=${playerUrl(p.id)}>${p.display_name}</a>` },
+    { key: "login", title: "Login", cell: (p) => html`<span class="muted">${p.login}</span>` },
+    ...(found?.columns || []).map((column) => ({
+      ...column,
+      numeric: found.players.some((p) => typeof p.values[column.key] === "number"),
+      cell: (p) => p.values[column.key] ?? "",
+    })),
+  ];
   return html`
-    <section class="card panel">
-      <h2>${panel.title}</h2>
-      ${error ? html`<p class="error">${error}</p>`
-        : module ? html`<${module.PlayerPanel} player=${player} />`
-        : html`<p class="muted">Loading…</p>`}
+    <${Titled} title="Players" />
+    <section class="card">
+      <div class="row">
+        <h2 class="grow">Players</h2>
+        <${SearchBox} value=${q} placeholder="Search by name or login" maxlength="50" autofocus
+          onSearch=${(text) => { setLimit(PER_PAGE); set({ q: text }); }} />
+      </div>
+      ${error && html`<p class="error">${error}</p>`}
+      ${!found ? !error && html`<p class="muted">Loading…</p>` : html`
+        <${DataTable} columns=${columns} rows=${found.players} sort=${sort} onSort=${(next) => set({ sort: next })}
+          empty=${q ? "Nobody found." : "Nobody has played yet."} />
+        ${found.total > found.players.length && html`
+          <div class="row">
+            <span class="muted">${found.players.length} of ${found.total} players</span>
+            ${limit < 1000
+              ? html`<button class="ghost" onClick=${() => setLimit(Math.min(limit + PER_PAGE, 1000))}>Show more</button>`
+              : html`<span class="muted">Search to find the others.</span>`}
+          </div>`}`}
     </section>`;
+}
+
+function Player({ id, tab, tabs }) {
+  const [player, setPlayer] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("GET", `/api/admin/players/${encodeURIComponent(id)}`).then(setPlayer)
+      .catch((e) => setError(e.status === 404 ? "There is no such player." : e.message));
+  }, []);
+  const url = (entry) => `${playerUrl(id)}/${entry.feature}/${entry.key}`;
+  const current = tabs.find((t) => `${t.feature}/${t.key}` === tab);
+  useEffect(() => { if (!tab && tabs.length > 0) navigate(url(tabs[0]), { replace: true }); }, [tab]);
+
+  const several = new Set(tabs.map((t) => t.feature)).size > 1;
+  return html`
+    <nav class="breadcrumbs" aria-label="Breadcrumbs">
+      <a href=${PLAYERS}>Players</a> <span aria-hidden="true">›</span> <span>${player?.display_name || id}</span>
+    </nav>
+    ${error && html`<section class="card"><p class="error">${error}</p></section>`}
+    ${player && html`
+      <${Titled} title=${player.display_name} />
+      <section class="card player-head">
+        <h2>${player.display_name}</h2>
+        <p class="muted">Login <code>${player.login}</code> · id <code>${player.id}</code></p>
+        ${tabs.length === 0 && html`<p class="muted">No feature keeps anything to show here.</p>`}
+        <nav class="tab-links" aria-label="About this player">
+          ${tabs.map((t) => html`
+            <a href=${url(t)} aria-current=${t === current ? "page" : undefined}>${several && `${t.feature_title}: `}${t.title}</a>`)}
+        </nav>
+      </section>
+      ${current && html`<${Module} key=${current.module} url=${current.module} name="PlayerTab" props=${{ player, base: url(current) }} />`}
+      ${tab && !current && html`<section class="card"><p class="muted">There is no such tab.</p></section>`}`}`;
 }
 
 render(html`<${Page} title="Admin" admin><${AdminArea} /><//>`, document.getElementById("app"));

@@ -523,7 +523,7 @@ def log_in(live: LiveSystem, page: Page) -> None:
 
 def open_catalog(live: LiveSystem, page: Page) -> None:
     page.goto(f"{live.player_url}/admin")
-    page.get_by_role("button", name="Card catalog").click()
+    page.get_by_role("link", name="Card catalog").click()
 
 
 def collection_file(live: LiveSystem, collection: str) -> str:
@@ -698,7 +698,8 @@ def test_replay_settings_are_tried_on_the_overlay_and_saved(live: LiveSystem, pa
 
     log_in(live, page)
     page.goto(f"{live.player_url}/admin")
-    page.get_by_role("button", name="Simulators").click()
+    page.get_by_role("link", name="Simulators").click()
+    page.get_by_role("link", name="Duel replay").click()
     page.get_by_text("Replay settings").click()
     field('["usual_rate"]').get_by_role("combobox").select_option('"lasting"')
     play = page.get_by_role("button", name="Play on overlay").last

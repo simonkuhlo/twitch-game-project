@@ -27,13 +27,13 @@ export function useSession() {
 export function Page({ feature, title, children, admin = false }) {
   const [session, reload] = useSession();
   const logout = async () => { await api("POST", "/api/logout"); reload(); };
+  const own = session?.pages.find((p) => p.feature === feature);
+  const heading = own ? own.title : title;
+  useEffect(() => { document.title = heading; }, [heading]);
   if (session === null) return html`<div class="page"><p class="muted">Loading…</p></div>`;
   const viewer = session.viewer;
-  const own = session.pages.find((p) => p.feature === feature);
-  const heading = own ? own.title : title;
-  document.title = heading;
   return html`
-    <div class="page">
+    <div class=${admin ? "page wide" : "page"}>
       <header class="top">
         <a class="brand" href="/">Player page</a>
         <span class="title">${heading}</span>

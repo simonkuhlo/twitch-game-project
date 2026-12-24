@@ -14,7 +14,7 @@ Everything is an issue, so everything lives on the Project and can be created an
 | **Idea** | An issue labelled `idea`: a suggestion to discuss. No work starts from it | Nothing by itself. Closed *as completed* once it has been turned into goals or tasks (linked in a comment), or *as not planned* when it is dropped (with the reason) |
 | **Bug** | An issue labelled `bug`: something that does not work as it should, with the steps to reproduce it. See [bugs](#bugs) | Like a task once it is reproduced and estimated: its own branch (`fix/<number>-<slug>`) and PR that closes it, or a task of a goal. Closed *as not planned* if it can't be reproduced |
 
-A goal can be small (two tasks) or large. A theme too big for one pull request (e.g. a co-op boss fight) is a goal whose sub-issues are smaller goals, each delivered as above. Milestones are no longer used ([decision #87](../decisions.md)); M0–M15 stay as closed milestones for history.
+A goal can be small (two tasks) or large. A theme too big for one pull request (e.g. a co-op boss fight) is a goal whose sub-issues are smaller goals, each delivered as above. If they should reach streamers together, the parent goal has a branch of its own (`goal/<parent>-<slug>`): the smaller goals' pull requests go into that branch, and a last one brings it to `main`. GitHub closes issues only from pull requests into `main`, so that last one lists every goal and task to close. Milestones are no longer used ([decision #87](../decisions.md)); M0–M15 stay as closed milestones for history.
 
 There are no sprints. Work happens in bursts, so the goal is the rhythm: it ends with something that runs.
 

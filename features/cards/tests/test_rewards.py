@@ -335,7 +335,7 @@ def test_loading_names_packs_nobody_can_open(
 
 # Stands in for the game host's files (features don't import services).
 PLAYER_JS = 'export * from "/static/common/kit.js";'
-INDEX = """<!doctype html><div id="app" class="admin-tool"></div><script type="module">
+INDEX = """<!doctype html><div id="app" class="admin-content"></div><script type="module">
 import { html, render } from "/static/common/kit.js";
 import { AdminPage } from "/f/cards/catalog.js";
 render(html`<${AdminPage} />`, document.getElementById("app"));

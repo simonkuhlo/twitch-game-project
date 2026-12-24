@@ -1,4 +1,4 @@
-"""The admin panel on a player."""
+"""The admin API of the tabs on a player."""
 
 import httpx2
 
@@ -18,8 +18,8 @@ async def give(storage: FeatureStorage, settings: CardsGame, *card_ids: str) -> 
 
 async def test_finding_players_by_login_or_name(storage: FeatureStorage):
     async def find(query: str) -> list[str]:
-        found = await storage.run(lambda db: store.find_players(db, query, 10))
-        return [v.id for v in found]
+        found = await storage.run(lambda db: store.find_players(db, query))
+        return [f.player.id for f in found]
 
     assert await find("") == [ALICE.id, BOB.id]
     assert await find("BOB") == [BOB.id]  # by display name, any case
@@ -73,9 +73,12 @@ async def test_cards_no_longer_in_the_catalog_can_be_removed(
     assert data["cards"][-1] == {
         "id": "retired_card",
         "name": "retired_card",
+        "kind": None,
         "kind_name": "?",
+        "image": None,
         "rarity": "?",
         "color": None,
+        "size": None,
         "owned": 1,
         "known": False,
     }
@@ -152,6 +155,10 @@ async def test_duel_history_and_deleting_duels(client: httpx2.AsyncClient, stora
     await duel(storage, ALICE.id, "2026-12-01T10:00:00+00:00")
     await duel(storage, BOB.id, "2026-12-02T10:00:00+00:00")
     await duel(storage, None, "2026-12-03T10:00:00+00:00")
+
+    await storage.run(lambda db: store.add_cards(db, ALICE.id, ["longbow", "longbow", "fanning"]))
+    summaries = await storage.run(lambda db: store.find_players(db, ""))
+    assert [(s.owned, s.wins, s.losses) for s in summaries] == [(3, 1, 1), (0, 1, 1)]
 
     data = (await client.get(URL)).json()
     assert data["stats"] == {"wins": 1, "losses": 1, "draws": 1}

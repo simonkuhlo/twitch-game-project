@@ -34,22 +34,24 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Logins in `admins`** in [`config/web.toml`](configuration.md#webtoml), e.g. `admins = ["my_mod"]` for moderators.
 - **Dev logins** only when listed by their id, e.g. `admins = ["dev-Tester"]`. A dev login can pick any name, so the name alone never makes it an admin.
 
-**Using it:** type part of a login or display name on the left (empty lists everyone); pick a player. Every feature with admin tools shows a panel for them. The address keeps the player (`/admin?player=<id>`), so a reload or a bookmark opens them again. With the [cards feature](../../features/cards/README.md#admin-panel):
+**Finding your way:** the menu on the left leads to the *Players*, to pages of the features and to their *Tools*. Every page has an address of its own, so reload, Back and bookmarks work. Leaving a page with unsaved changes asks first. (Older links, `/admin?player=<id>` and `/admin?tool=...`, still lead to the right page.)
 
-- **Duel stats** (won, lost, drawn) and the **active character**: only characters the player owns (or the default one) can be chosen. If they chose a character whose card they no longer have, the panel says so; they play the default one until they get the card again.
-- **Give a pack**: opens a pack for the player, silently (no overlay, no chat), and shows what was pulled.
-- **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them. Character cards are listed too: giving one lets the player play that character.
-- **Loadouts** of every character; *×* removes an equipped card.
+**Players** lists everyone the game knows. Search by login or display name, and click a column's heading to sort (again to turn the order around). With the cards feature, the list shows how many cards each player owns and the duels they won and lost. Click a name to open the player.
+
+**One player** has a page with tabs. With the [cards feature](../../features/cards/README.md#admin-panel):
+
+- **Overview**: the active character, how many cards they own, their duel results.
+- **Collection**: the cards the player owns, with search, filters by kind and rarity, and sorting; *All cards* instead of *Owned* shows the rest of the catalog too. **−** and **+** take or give one copy; or type a number and press Enter (0 takes the card away). *Give card* gives one copy of any card, *Open pack for them* opens a pack, silently (no overlay, no chat), and shows what was pulled. Taking copies away also unequips them. Character cards are included: giving one lets the player play that character. **Take all cards** removes every card and loadout and resets the character. Duels stay.
+- **Characters**: the characters the player can play, each with its loadout as slots: every group shows how many are used and how many there are (*2 / 3*), a card is as wide as the slots it takes, and free slots are marked *empty*. *Make active* switches to a character, *×* removes an equipped card. If they chose a character whose card they no longer have, the page says so; they play the default one until they get the card again.
 - **Duels**, the latest 50 (`duels.admin_history`): *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
-- **Take all cards**: removes every card and loadout and resets the character. Duels stay.
 
 Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).
 
-**Tool pages:** features can add pages that aren't about one player; they show as tabs next to *Players* (`/admin?tool=<feature>/<key>`). The cards feature has three:
+**Pages and tools:** features can add pages that aren't about one player (`/admin/f/<feature>/<key>`). The cards feature has a page and two tools:
 
 - **Card catalog**: create, import, export, enable and remove collections, and edit their cards (search, duplicate, delete, weapon stats, passives, rarity, images to upload), packs, rarities and credits. The game ships without cards, so this is where a new installation starts. *Save* writes the collection's folder in `data/cards/collections/`; the game uses it after a **system restart** in the manager. Creating, enabling and removing a collection needs `tgame run` or `tgame dev` (the manager). See the [cards README](../../features/cards/README.md#card-catalog-editor).
 - **Balancing**: build loadouts (or copy a player's), simulate many duels between every pair, read the win rates. See the [cards README](../../features/cards/README.md#balancing).
-- **Simulators**: play a pack opening (rolled from a pack, or with picked cards) or one real duel replay on the overlay, to try out overlay styling. A test duel can have several fighters per side, set up by hand, at random or from players' loadouts. For duels, a form changes the replay settings (speed, times, texts) for this one replay, or saves them; what the replay looks like is designed in the [combat lab](../../features/cards/README.md#combat-lab). Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
+- **Simulators**: play a pack opening (tab *Pack opening*: rolled from a pack, or with picked cards) or one real duel replay (tab *Duel replay*) on the overlay, to try out overlay styling. A test duel can have several fighters per side, set up by hand, at random or from players' loadouts. For duels, a form changes the replay settings (speed, times, texts) for this one replay, or saves them; what the replay looks like is designed in the [combat lab](../../features/cards/README.md#combat-lab). Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
 
 ## Logging in
 
