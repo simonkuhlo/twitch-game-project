@@ -41,7 +41,7 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
 
     assert set(loaded.config.actions) == {
         "open_pack",
-        "show_collection",
+        "show_inventory",
         "show_loadout",
         "duel",
         "accept_duel",
@@ -63,7 +63,7 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
     assert (loaded.assets_dir / settings.images.pack).is_file()
     assert settings.collections == ()
     assert loaded.config.actions["open_pack"].triggers == ()
-    trigger = loaded.config.actions["show_collection"].triggers[0]
+    trigger = loaded.config.actions["show_inventory"].triggers[0]
     assert trigger.kind == "chat_command"
     assert trigger.command == "inventory"
 
@@ -313,7 +313,7 @@ async def test_storage_failure_raises_before_anything_is_shown(harness: Harness)
 
 
 async def test_inventory_command_posts_player_page_link(harness: Harness):
-    await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
+    await harness.trigger("show_inventory", source="chat_command", chat_message_id="m-1")
 
     [message] = harness.of(SendChatMessage)
     assert message.text == "Alice, manage your cards here: http://localhost:8092/f/cards/"
@@ -329,7 +329,7 @@ async def test_inventory_command_uses_configured_url_and_text(
         '[settings]\nplayer_page_url = "https://example.test/cards"\n'
         '[settings.texts]\nplayer_page = "{viewer}: {url}"\n',
     )
-    await harness.trigger("show_collection", source="chat_command")
+    await harness.trigger("show_inventory", source="chat_command")
     await harness.ctx.close()
 
     assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: https://example.test/cards"]
@@ -339,7 +339,7 @@ async def test_inventory_command_uses_page_url_from_context(
     tmp_path: Path, data_dir: Path, environ: dict[str, str]
 ):
     harness = Harness(tmp_path, environ, page_url="http://localhost:9999/f/cards/")
-    await harness.trigger("show_collection", source="chat_command")
+    await harness.trigger("show_inventory", source="chat_command")
     await harness.ctx.close()
 
     [message] = harness.of(SendChatMessage)
@@ -350,7 +350,7 @@ async def test_inventory_command_sends_configured_message_when_url_unavailable(
     tmp_path: Path, data_dir: Path, environ: dict[str, str]
 ):
     harness = Harness(tmp_path, environ, page_url=None)
-    await harness.trigger("show_collection", source="chat_command", chat_message_id="m-1")
+    await harness.trigger("show_inventory", source="chat_command", chat_message_id="m-1")
     await harness.ctx.close()
 
     [message] = harness.of(SendChatMessage)
@@ -367,13 +367,13 @@ async def test_inventory_command_unavailable_message_is_configurable(
         '[settings.texts]\nplayer_page_unavailable = "{viewer}: no page"\n',
         page_url=None,
     )
-    await harness.trigger("show_collection", source="chat_command")
+    await harness.trigger("show_inventory", source="chat_command")
     await harness.ctx.close()
 
     assert [m.text for m in harness.of(SendChatMessage)] == ["Alice: no page"]
 
 
-async def test_collection_and_loadout_survive_a_restart(
+async def test_inventory_and_loadout_survive_a_restart(
     tmp_path: Path, data_dir: Path, environ: dict[str, str]
 ):
     first = Harness(tmp_path, environ)
@@ -382,7 +382,7 @@ async def test_collection_and_loadout_survive_a_restart(
     await first.ctx.close()
 
     second = Harness(tmp_path, environ)  # a restart: new context, same database file
-    await second.trigger("show_collection", source="chat_command", chat_message_id="m-1")
+    await second.trigger("show_inventory", source="chat_command", chat_message_id="m-1")
     await second.trigger("show_loadout", source="chat_command", chat_message_id="m-2")
     await second.ctx.close()
 
@@ -412,7 +412,7 @@ async def test_new_player_gets_starter_cards_once(
 starter_cards = { "demo/pocket_pistol" = 2, "demo/quick_hand" = 1 }
 """
     first = Harness(tmp_path, environ, config)
-    await first.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await first.trigger("show_inventory", source="chat_command", chat_message_id="m1")
     await first.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await first.ctx.close()
 
@@ -440,12 +440,12 @@ async def test_existing_player_does_not_get_newly_configured_starters(
     tmp_path: Path, data_dir: Path, environ: dict[str, str]
 ):
     before = Harness(tmp_path, environ)
-    await before.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await before.trigger("show_inventory", source="chat_command", chat_message_id="m1")
     await before.ctx.close()
     assert before.rows("SELECT * FROM inventory") == []
 
     after = Harness(tmp_path, environ, '[settings]\nstarter_cards = { "demo/pocket_pistol" = 1 }\n')
-    await after.trigger("show_collection", source="chat_command", chat_message_id="m2")
+    await after.trigger("show_inventory", source="chat_command", chat_message_id="m2")
     await after.ctx.close()
     assert after.rows("SELECT * FROM inventory") == []
 
@@ -459,7 +459,7 @@ auto_equip = false
 starter_cards = { "demo/pocket_pistol" = 1 }
 """
     harness = Harness(tmp_path, environ, config)
-    await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await harness.trigger("show_inventory", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
     _link, loadout = harness.of(SendChatMessage)
@@ -473,7 +473,7 @@ async def test_a_starter_character_is_owned_but_not_equipped(
     harness = Harness(
         tmp_path, environ, '[settings]\nstarter_cards = { "demo/sharpshooter" = 1 }\n'
     )
-    await harness.trigger("show_collection", source="chat_command", chat_message_id="m1")
+    await harness.trigger("show_inventory", source="chat_command", chat_message_id="m1")
     await harness.trigger("show_loadout", source="chat_command", chat_message_id="m2")
     await harness.ctx.close()
     _link, loadout = harness.of(SendChatMessage)

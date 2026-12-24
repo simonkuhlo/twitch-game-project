@@ -1,6 +1,6 @@
 # Player page
 
-A web page where viewers log in with their Twitch account and use what the game's features offer them. With the [cards feature](../../features/cards/README.md): pick a character, equip cards into its slots, and browse their collection.
+A web page where viewers log in with their Twitch account and use what the game's features offer them. With the [cards feature](../../features/cards/README.md): pick a character, equip cards into its slots, and browse their inventory.
 
 The game host serves it while the system runs: **http://localhost:8092/**. Settings are in [`config/web.toml`](configuration.md#webtoml).
 
@@ -18,7 +18,7 @@ By default only this computer can open it. It can also be opened to your home ne
      - Below an equipped card: **‹** and **›** change the order (a character attacks with the first weapon that is ready), **i** shows the card's details, **×** takes it out.
      - **Drag and drop** does the same: from the cards onto any row, between slots, and back onto the cards to take a card out. An empty slot adds the card at the end of the row; a card moves aside, or is replaced or swapped if the row is full. Rows that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels.
      - *Save* stores the loadout, *Undo* discards the changes; leaving with unsaved changes asks first. Until then, duels use the saved loadout. The server checks the rules again when saving.
-   - **Collection**: every card the viewer owns, rarest first, with the number of copies, and how many of all cards they have found. Search (name, type, description), filters by kind, rarity, weapon type and size, and sorting; they are part of the address. Cards still to find are shown as **?** with only their kind and rarity. Click a card for its details and which characters have it equipped.
+   - **Inventory**: every card the viewer owns, rarest first, with the number of copies, and how many of all cards they have found. Search (name, type, description), filters by kind, rarity, weapon type and size, and sorting; they are part of the address. Cards still to find are shown as **?** with only their kind and rarity. Click a card for its details and which characters have it equipped.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
@@ -40,7 +40,7 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 **One player** has a page with tabs. With the [cards feature](../../features/cards/README.md#admin-panel):
 
 - **Overview**: the active character, how many cards they own, their duel results.
-- **Collection**: the cards the player owns, with search, filters by kind and rarity, and sorting; *All cards* instead of *Owned* shows the rest of the catalog too. **−** and **+** take or give one copy; or type a number and press Enter (0 takes the card away). *Give card* gives one copy of any card, *Open pack for them* opens a pack, silently (no overlay, no chat), and shows what was pulled. Taking copies away also unequips them. Character cards are included: giving one lets the player play that character. **Take all cards** removes every card and loadout and resets the character. Duels stay.
+- **Inventory**: the cards the player owns, with search, filters by kind and rarity, and sorting; *All cards* instead of *Owned* shows the rest of the catalog too. **−** and **+** take or give one copy; or type a number and press Enter (0 takes the card away). *Give card* gives one copy of any card, *Open pack for them* opens a pack, silently (no overlay, no chat), and shows what was pulled. Taking copies away also unequips them. Character cards are included: giving one lets the player play that character. **Take all cards** removes every card and loadout and resets the character. Duels stay.
 - **Characters**: the characters the player can play, each with its loadout as slots: every group shows how many are used and how many there are (*2 / 3*), a card is as wide as the slots it takes, and free slots are marked *empty*. *Make active* switches to a character, *×* removes an equipped card. If they chose a character whose card they no longer have, the page says so; they play the default one until they get the card again.
 - **Duels**, the latest 50 (`duels.admin_history`): *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
 

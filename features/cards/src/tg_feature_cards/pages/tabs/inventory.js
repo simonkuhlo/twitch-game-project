@@ -1,4 +1,4 @@
-// The Collection tab: every card the viewer owns, and how many there are still to find. The
+// The Inventory tab: every card the viewer owns, and how many there are still to find. The
 // server tells only kind and rarity of missing cards. Search and filters are in the address.
 
 import { html, useMemo, useState, Choice, useQueryState } from "/static/player.js";
@@ -8,7 +8,7 @@ import { CardFilters, FILTERS, NO_FILTERS, filterCards } from "./filters.js";
 
 const SHOW = [["", "All cards"], ["owned", "Owned"], ["missing", "Missing"]];
 
-export function Collection({ data }) {
+export function Inventory({ data }) {
   const [values, set] = useQueryState({ ...FILTERS, show: "" });
   const [open, setOpen] = useState(null);
   const rarities = useMemo(() => Object.fromEntries(data.rarities.map((r) => [r.key, r])), [data]);
@@ -22,7 +22,7 @@ export function Collection({ data }) {
   return html`
     <section class="card">
       <div class="row">
-        <h2 class="grow">Collection</h2>
+        <h2 class="grow">Inventory</h2>
         <span class="muted">${data.cards.length} of ${total} cards found</span>
       </div>
       <${CardFilters} cards=${data.cards} also=${data.missing} rarities=${data.rarities} values=${values} set=${set}>

@@ -29,7 +29,7 @@ Expected output (a new installation also warns that the card game is not set up:
 Configuration OK
 Version:  0.5.0
 Features: cards
-Actions:  cards.open_pack, cards.show_collection, cards.show_loadout, cards.duel, cards.accept_duel, cards.decline_duel, cards.duel_stats, cards.duel_leaderboard
+Actions:  cards.open_pack, cards.show_inventory, cards.show_loadout, cards.duel, cards.accept_duel, cards.decline_duel, cards.duel_stats, cards.duel_leaderboard
 Scenarios: lobby
 Services: game, overlay, obs
 Player page: http://localhost:8092/
@@ -57,7 +57,7 @@ uv run tgame dev
 
 1. Open http://127.0.0.1:8090/?debug in a browser. `?debug` adds a checkerboard background, so you can see what would otherwise be transparent.
 2. Activate the lobby scenario. If OBS is running with obs-websocket ([setup](obs.md)), switch to a scene listed in `config/scenarios.toml`. Otherwise type `scene Lobby` in the console.
-3. Type `show_collection Alice` and press Enter. The console prints the reply that would go to chat: `[chat] The card game isn't set up yet.`
+3. Type `show_inventory Alice` and press Enter. The console prints the reply that would go to chat: `[chat] The card game isn't set up yet.`
 
 ### Your first cards
 
@@ -69,7 +69,7 @@ The game ships without cards, so make a **collection** (or import one you got fr
 4. Under **Cards**, create a *Character* and a *Weapon*, and name them.
 5. Under **Packs**, choose *New pack*, name it `Starter` (its id becomes `starter`) and *Create* it. It contains one card of any kind.
 6. Restart the system in the manager, activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
-7. `show_collection Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
+7. `show_inventory Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
 8. To let viewers open the pack with channel points, open the pack's page again, tick *Redeemable* under **Reward**, choose a title and cost, *Save reward* and restart. The reward appears on your channel once [Twitch](twitch.md) is set up.
 
 Packs only open while a scenario that includes the cards feature is active. That's the point of scenarios.

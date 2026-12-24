@@ -171,7 +171,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         router=router,
         tabs={
             labels.overview_tab: "player/overview.js",
-            labels.collection_tab: "player/collection.js",
+            labels.inventory_tab: "player/inventory.js",
             labels.characters_tab: "player/characters.js",
             labels.duels_tab: "player/duels.js",
         },
@@ -225,8 +225,8 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         )
         await complete(event, "fulfilled")
 
-    async def show_collection(event: ActionTriggered) -> None:
-        # The player page shows the full collection and loadout; the command just shares the link.
+    async def show_inventory(event: ActionTriggered) -> None:
+        # The player page shows the whole inventory and loadout; the command just shares the link.
         def touch(db: sqlite3.Connection) -> None:
             store.ensure_player(db, settings, event.viewer, equip=settings.auto_equip)
 
@@ -257,5 +257,5 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
 
     ctx.action(OPEN_PACK, open_pack)
-    ctx.action("show_collection", show_collection)
+    ctx.action("show_inventory", show_inventory)
     ctx.action("show_loadout", show_loadout)

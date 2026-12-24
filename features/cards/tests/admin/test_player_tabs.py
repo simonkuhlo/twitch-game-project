@@ -125,8 +125,8 @@ def test_overview_sums_up(url: str, page: Page, demo_game: CardsGame):
     expect(facts.nth(2)).to_contain_text("1")
 
 
-def test_collection_is_filtered_and_changed(url: str, page: Page, demo_game: CardsGame):
-    page.goto(f"{url}/collection")
+def test_inventory_is_filtered_and_changed(url: str, page: Page, demo_game: CardsGame):
+    page.goto(f"{url}/inventory")
     cards = page.locator(".owned-card")
     expect(cards).to_have_count(3)
     longbow = page.get_by_role("group", name="Longbow")
@@ -156,7 +156,7 @@ def test_collection_is_filtered_and_changed(url: str, page: Page, demo_game: Car
 
 
 def test_giving_a_card_and_a_pack_and_taking_all(url: str, page: Page):
-    page.goto(f"{url}/collection")
+    page.goto(f"{url}/inventory")
     page.get_by_label("Card to give").select_option("pocket_pistol")
     page.get_by_role("button", name="Give card").click()
     expect(page.get_by_role("status")).to_have_text("Gave Pocket Pistol.")

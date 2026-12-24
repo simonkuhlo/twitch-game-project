@@ -11,11 +11,11 @@
 //   owned   card id -> copies owned
 //
 // A drag starts at a source and ends on a target:
-//   source  { cardId }                        a card from the collection
+//   source  { cardId }                        a card from the inventory
 //           { cardId, group, index }          an equipped card
 //   target  { group, index }                  an equipped card's cell
 //           { group, index: null }            an empty cell of the group
-//           { collection: true }              the collection: unequips
+//           { inventory: true }               the inventory: unequips
 // Other keys in a target are ignored.
 
 export const copy = (loadout) => JSON.parse(JSON.stringify(loadout || {}));
@@ -54,15 +54,15 @@ export function allowed(rules, loadout) {
 // The loadout after dropping `source` on `target`, or null if that drop is not allowed or
 // changes nothing.
 //
-// - On the collection: an equipped card is unequipped.
+// - On the inventory: an equipped card is unequipped.
 // - On an empty cell: the card goes to the end of the group (cards always sit side by side).
 // - On a card of the same group: the dragged card moves to that card's position.
 // - On a card of another group: the dragged card goes in before it if the group has room;
-//   otherwise the two swap places (a card from the collection replaces it, and the replaced
-//   card goes back to the collection).
+//   otherwise the two swap places (a card from the inventory replaces it, and the replaced
+//   card goes back to the inventory).
 export function applyDrop(rules, loadout, source, target) {
   const fromSlot = source.group != null;
-  if (target.collection) {
+  if (target.inventory) {
     if (!fromSlot) return null;
     const next = copy(loadout);
     next[source.group].splice(source.index, 1);

@@ -1,4 +1,4 @@
-// A player in the admin area, tab Collection: the cards they own, how many of each, and giving
+// A player in the admin area, tab Inventory: the cards they own, how many of each, and giving
 // them cards and packs. The filters are kept in the address.
 
 import { html, useState, useEffect, ActionButton, Choice, SearchBox, useQueryState } from "/static/player.js";
@@ -13,7 +13,7 @@ export function PlayerTab({ player }) {
     <${PlayerData} player=${player}>
       ${({ data, change }) => html`
         <${Give} data=${data} change=${change} />
-        <${Collection} player=${player} data=${data} change=${change} />`}
+        <${Inventory} player=${player} data=${data} change=${change} />`}
     <//>`;
 }
 
@@ -54,7 +54,7 @@ function Give({ data, change }) {
     </section>`;
 }
 
-function Collection({ player, data, change }) {
+function Inventory({ player, data, change }) {
   const [{ q, kind, rarity, show, sort }, set] = useQueryState({ q: "", kind: "", rarity: "", show: "", sort: "" });
   const total = data.cards.reduce((sum, c) => sum + c.owned, 0);
   const options = (all, pick) => [["", all], ...new Set(data.cards.map(pick))].map((o) => (Array.isArray(o) ? o : [o, o]));

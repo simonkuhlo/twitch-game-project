@@ -71,7 +71,7 @@ class AdminLabels(StrictModel):
     """What the admin area calls the tabs of a player and the columns of the player list."""
 
     overview_tab: str = Field(default="Overview", min_length=1)
-    collection_tab: str = Field(default="Collection", min_length=1)
+    inventory_tab: str = Field(default="Inventory", min_length=1)
     characters_tab: str = Field(default="Characters", min_length=1)
     duels_tab: str = Field(default="Duels", min_length=1)
     owned_column: str = Field(default="Cards", min_length=1)
@@ -101,7 +101,7 @@ class CardsRules(StrictModel):
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
     player_page_url: str | None = None
-    """Link the ``show_collection`` command posts in chat (the player page's cards view).
+    """Link the ``show_inventory`` command posts in chat (the player page's cards view).
     When not set, the address is taken from the running web server (``config/web.toml``)."""
     page_title: str = Field(default="Your cards", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
