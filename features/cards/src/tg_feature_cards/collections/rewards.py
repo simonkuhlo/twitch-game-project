@@ -156,7 +156,7 @@ def check_packs_left(
         pack_id = pack_of(trigger)
         if collection_of(pack_id) == collection_id and pack_id not in there:
             where = (
-                "Switch it off on the Rewards tab"
+                "Switch off Redeemable on the pack's page"
                 if isinstance(trigger, ChannelPointTrigger)
                 else "Remove it in the manager's settings"
             )

@@ -18,7 +18,7 @@ typo in a card fails at startup.
 """
 
 from collections.abc import Iterable
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import Field, model_validator
 
@@ -68,8 +68,15 @@ OWN_ATTACK_TRIGGERS: frozenset[Trigger] = frozenset(
 )
 """The triggers about the owner's own attacks (with one of the owner's weapons)."""
 
+BLOCKABLE_TRIGGERS: frozenset[Trigger] = frozenset({"incoming_hit", "incoming_crit"})
+"""The triggers before a hit lands, which an effect can still stop."""
+
 type Target = Literal["self", "enemies", "all"]
 """Who an effect applies to: the trait's owner, every living enemy, or every living fighter."""
+
+STATS: tuple[Stat, ...] = get_args(Stat.__value__)
+TRIGGERS: tuple[Trigger, ...] = get_args(Trigger.__value__)
+TARGETS: tuple[Target, ...] = get_args(Target.__value__)
 
 
 class WeaponFilter(StrictModel):
@@ -182,7 +189,7 @@ class TraitRule(WeaponFilter):
             raise ValueError("`combat_start` involves no weapon, so it can't filter weapons")
         if self.health_below is not None and self.on != "damage_taken":
             raise ValueError("`health_below` only works with `damage_taken`")
-        if self.on not in ("incoming_hit", "incoming_crit") and any(
+        if self.on not in BLOCKABLE_TRIGGERS and any(
             isinstance(effect, BlockEffect) for effect in self.effects
         ):
             raise ValueError("`block` only works with `incoming_hit` or `incoming_crit`")

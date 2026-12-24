@@ -6,28 +6,37 @@ collection is enabled yet. Changes apply when the system restarts.
 - ``POST /collections``        ``{"id": ..., "name": ...}``: create one and enable it (the
   manager writes the setting); ``409`` if it exists
 - ``GET  /collections/{id}``   one collection to edit, see :class:`CollectionEdit`
-- ``PUT  /collections/{id}``   ``{"collection": {...}, "version": v}``: save the whole
-  collection; the answer says what's wrong if it is refused
 - ``PUT  /collections/{id}/enabled``  ``{"enabled": bool}``: through the manager
 - ``DELETE /collections/{id}``  disable it and move its folder to the removed ones
 
-Exports, imports and images: ``sharing_api.py``.
+Saving a card, a pack, the rarities and types or the details: ``editing.py``. Rewards:
+``rewards_api.py``. Exports, imports and images: ``sharing_api.py``.
 """
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import BaseModel, Field, JsonValue
 
-from tg_contracts import SettingsProblem, TriggerSpec
+from tg_contracts import TriggerSpec
 from tg_feature_cards.collections.admin import CollectionAdmin, CollectionUsage
+from tg_feature_cards.collections.editing import PartVersions, add_editing_routes, part_versions
 from tg_feature_cards.collections.library import CollectionLibrary
 from tg_feature_cards.collections.rewards_api import add_reward_routes
 from tg_feature_cards.collections.sharing import IMAGE_SUFFIXES
 from tg_feature_cards.collections.sharing_api import add_sharing_routes
 from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, Collection
+from tg_feature_cards.domain.traits import (
+    BLOCKABLE_TRIGGERS,
+    OWN_ATTACK_TRIGGERS,
+    STATS,
+    TARGETS,
+    TRIGGERS,
+    Stat,
+    Target,
+    Trigger,
+)
 from tg_feature_cards.saving import SettingsAccess
 from tg_feature_cards.settings import CardsSettings
 from tg_runtime import ConfigError, CurrentAdmin, FeatureStorage, log_fields
@@ -62,17 +71,31 @@ class NewCollectionRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
+class RuleOptions(BaseModel):
+    """What the rules of traits and passives can say."""
+
+    triggers: list[Trigger] = list(TRIGGERS)
+    stats: list[Stat] = list(STATS)
+    targets: list[Target] = list(TARGETS)
+    own_attacks: list[Trigger] = [t for t in TRIGGERS if t in OWN_ATTACK_TRIGGERS]
+    """Those about the owner's own attacks."""
+    blockable: list[Trigger] = [t for t in TRIGGERS if t in BLOCKABLE_TRIGGERS]
+    """Those a ``block`` effect works with."""
+
+
 class CollectionEdit(BaseModel):
     id: str
     collection: dict[str, JsonValue]
     """As in the file."""
-    version: str
+    versions: PartVersions
+    """To save a part, see ``editing.py``."""
     error: str | None
     enabled: bool
     usage: CollectionUsage
-    json_schema: dict[str, JsonValue]
-    """Of everything but the cards, which have their own editor."""
     kind_names: dict[str, str]
+    default_images: dict[str, str]
+    """Card kind → URL of the image of cards without one."""
+    rule_options: RuleOptions
     owned: dict[str, int]
     """Card id (without the collection) → copies all players own."""
     assets: str
@@ -87,11 +110,6 @@ class CollectionEdit(BaseModel):
     """The file, or whether it is enabled, differs from what the running system uses."""
 
 
-class CollectionSave(BaseModel):
-    collection: dict[str, JsonValue]
-    version: str
-
-
 class CollectionEnabled(BaseModel):
     enabled: bool
 
@@ -99,12 +117,6 @@ class CollectionEnabled(BaseModel):
 class CollectionRemoved(BaseModel):
     folder: str
     """Where the collection is now."""
-
-
-class CollectionSaved(BaseModel):
-    outcome: Literal["saved", "invalid", "stale"]
-    message: str = ""
-    problems: list[SettingsProblem] = []
 
 
 def collections_router(
@@ -186,12 +198,15 @@ def collections_router(
         return CollectionEdit(
             id=collection_id,
             collection=raw,
-            version=library.version(collection_id),
+            versions=part_versions(raw),
             error=error,
             enabled=enabled,
             usage=await admin_.usage(collection_id),
-            json_schema=_schema_without_cards(),
             kind_names={kind: settings.texts.kinds.of(kind) for kind in CARD_KINDS},
+            default_images={
+                kind: f"/f/cards/assets/{settings.images.of(kind)}" for kind in CARD_KINDS
+            },
+            rule_options=RuleOptions(),
             owned=await admin_.owned(collection_id),
             assets=f"/f/cards/assets/{COLLECTIONS_FOLDER}/{collection_id}/",
             images=list(library.images(collection_id)),
@@ -199,43 +214,6 @@ def collections_router(
             folder=str(library.folder(collection_id).resolve()),
             restart_needed=restart_needed(collection_id, content, enabled),
         )
-
-    @router.put("/collections/{collection_id}")
-    async def save(  # pyright: ignore[reportUnusedFunction]
-        collection_id: str, body: CollectionSave, admin: CurrentAdmin
-    ) -> CollectionSaved:
-        admin_.existing(collection_id)
-        try:
-            edited = Collection.model_validate(body.collection)
-        except ValidationError as error:
-            problems = [
-                SettingsProblem(path=tuple(e["loc"]), message=e["msg"]) for e in error.errors()
-            ]
-            return CollectionSaved(
-                outcome="invalid",
-                message="Not saved: some values are invalid.",
-                problems=problems,
-            )
-        current = await admin_.saved_settings()
-        triggers = await admin_.saved_triggers()
-        try:  # together with the other collections and the settings that refer to it
-            admin_.check(current, triggers, collection_id, edited)
-        except ConfigError as error:
-            return CollectionSaved(outcome="invalid", message=f"Not saved: {error}")
-        # No await between this check and the write, so no other save can come in between.
-        if library.version(collection_id) != body.version:
-            return CollectionSaved(
-                outcome="stale", message="The collection changed meanwhile. Load it again."
-            )
-        library.save(collection_id, edited)
-        logger.info(
-            "Admin %s saved collection %s (%d cards)",
-            admin.login,
-            collection_id,
-            len(edited.cards),
-            extra=log_fields(admin=admin.login, collection=collection_id),
-        )
-        return CollectionSaved(outcome="saved")
 
     @router.put("/collections/{collection_id}/enabled")
     async def enable(  # pyright: ignore[reportUnusedFunction]
@@ -272,10 +250,5 @@ def collections_router(
         )
         return CollectionRemoved(folder=str(folder.resolve()))
 
+    add_editing_routes(router, admin_)
     return router
-
-
-def _schema_without_cards() -> dict[str, Any]:
-    schema = Collection.model_json_schema()
-    del schema["properties"]["cards"]
-    return schema
