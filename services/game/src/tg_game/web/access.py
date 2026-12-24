@@ -15,14 +15,12 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from tg_contracts import Viewer
-from tg_game.web.admins import AdminPolicy
-from tg_game.web.operator import OPERATOR_COOKIE, on_this_computer
+from tg_game.web.admins import AdminPolicy, dev_names
+from tg_game.web.operator import on_this_computer
 from tg_game.web.pages import PageLink
 from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
 from tg_runtime import NO_STORE, OPERATOR, Admin, is_admin, require_admin, viewer_of
-
-SESSION_COOKIE = "tgame_session"
 
 
 class SessionInfo(BaseModel):
@@ -31,6 +29,8 @@ class SessionInfo(BaseModel):
     twitch_ready: bool
     """False if Twitch logins can't work (no ``client_id`` configured)."""
     dev_login: bool
+    dev_admins: list[str]
+    """Names whose dev login is an admin's, to offer them with one click."""
     pages: list[PageLink]
     admin: bool
     """Whether the admin area (``/admin``) may be used."""
@@ -60,7 +60,7 @@ class Access:
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         """Middleware: sets ``request.state.viewer`` and ``request.state.admin``."""
-        token = request.cookies.get(SESSION_COOKIE)
+        token = request.cookies.get(self._settings.session_cookie)
         viewer = await self._sessions.viewer(token) if token else None
         request.state.viewer = viewer
         request.state.admin = await self._admin_of(request, viewer)
@@ -83,7 +83,7 @@ class Access:
     async def _admin_of(self, request: Request, viewer: Viewer | None) -> Admin | None:
         if viewer is not None and self.admin_open(request) and self._policy.is_admin(viewer):
             return Admin(login=viewer.login, viewer=viewer)
-        token = request.cookies.get(OPERATOR_COOKIE)
+        token = request.cookies.get(self._settings.operator_cookie)
         if token and self.operator_allowed(request) and await self._sessions.is_operator(token):
             return Admin(login=OPERATOR)
         return None
@@ -108,6 +108,7 @@ def session_router(
             login=settings.login,
             twitch_ready=twitch_ready,
             dev_login=settings.dev_login,
+            dev_admins=dev_names(settings.admins) if settings.dev_login else [],
             pages=pages,
             admin=admin is not None,
             operator=admin is not None and admin.viewer is None,
@@ -120,14 +121,14 @@ def session_router(
 
     @router.post("/logout")
     async def logout(request: Request, response: Response) -> dict[str, bool]:  # pyright: ignore[reportUnusedFunction]
-        token = request.cookies.get(SESSION_COOKIE)
+        token = request.cookies.get(settings.session_cookie)
         if token:
             await sessions.delete(token)
-        response.delete_cookie(SESSION_COOKIE)
-        operator = request.cookies.get(OPERATOR_COOKIE)
+        response.delete_cookie(settings.session_cookie)
+        operator = request.cookies.get(settings.operator_cookie)
         if operator:
             await sessions.delete_operator(operator)
-        response.delete_cookie(OPERATOR_COOKIE)
+        response.delete_cookie(settings.operator_cookie)
         return {"ok": True}
 
     return router

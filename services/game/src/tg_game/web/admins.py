@@ -14,6 +14,11 @@ DEV_ID_PREFIX = "dev-"
 """Ids of viewers logged in with ``dev_login`` (and of the dev console's viewers)."""
 
 
+def dev_names(admins: Iterable[str]) -> list[str]:
+    """The names in ``admins`` that log in with a dev login."""
+    return [name[len(DEV_ID_PREFIX) :] for name in admins if name.lower().startswith(DEV_ID_PREFIX)]
+
+
 class AdminPolicy:
     def __init__(self, admins: Iterable[str], broadcaster: Viewer | None = None) -> None:
         self._admins = frozenset(name.lower() for name in admins)

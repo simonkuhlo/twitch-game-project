@@ -90,10 +90,16 @@ class Setup:
             ),
         )
 
+    def _refuse_in_sandbox(self) -> None:
+        # Its settings are fixed anyway, but some steps talk to OBS before they save.
+        if self._manager.sandbox:
+            raise SetupError("This is a sandbox: OBS, Twitch and the internet stay off")
+
     # --- OBS -----------------------------------------------------------------------------
 
     async def connect_obs(self, request: ObsSetupRequest) -> ObsScenes:
         """Try the connection; save it only if it works."""
+        self._refuse_in_sandbox()
         saved = self._manager.store.load("obs", ObsSettings)
         password = SecretStr(request.password) if request.password else saved.password
         tried = saved.model_copy(
@@ -111,6 +117,7 @@ class Setup:
         return scenes
 
     async def scenes(self) -> ObsScenes:
+        self._refuse_in_sandbox()
         return await list_scenes(self._manager.store.load("obs", ObsSettings))
 
     async def choose_scenes(self, scenario: str, scenes: list[str]) -> None:
@@ -129,6 +136,7 @@ class Setup:
             raise SetupError(f"There is no scenario {name!r}")
 
     async def add_overlay(self, scene: str) -> OverlayOutcome:
+        self._refuse_in_sandbox()
         system = self._manager.system
         if system is None:
             raise NoSystemError("The system isn't running")
@@ -148,6 +156,7 @@ class Setup:
 
     async def connect_twitch(self, client_id: str | None) -> None:
         """Switch Twitch on, with another application if ``client_id`` is given."""
+        self._refuse_in_sandbox()
         values: dict[ConfigPath, JsonValue] = {("enabled",): True}
         if client_id is not None:
             values[("client_id",)] = client_id
@@ -157,6 +166,7 @@ class Setup:
 
     async def change_account(self) -> None:
         """Forget the Twitch login, so the gateway asks for a new one."""
+        self._refuse_in_sandbox()
         await self._manager.stop_service("twitch")
         forget_login(self._manager.store.load("twitch", TwitchSettings))
         await self._manager.start_service("twitch")
@@ -165,6 +175,7 @@ class Setup:
 
     async def go_online(self, address: str) -> None:
         """Save the address viewers use, and the login that works best there."""
+        self._refuse_in_sandbox()
         values: dict[ConfigPath, JsonValue] = {
             ("enabled",): True,
             ("public_url",): _internet_address(address),

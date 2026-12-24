@@ -2,6 +2,7 @@
 
 ```
 uv run tgame [check|run|dev] [--config DIR] [-v]
+uv run tgame sandbox [--real-data] [--config DIR] [-v]
 uv run tgame config export|import ... [--config DIR]
 uv run tgame --version
 ```
@@ -18,7 +19,7 @@ Without a command, `tgame` means `tgame run`.
 |-----------|---------|
 | `0` | Finished normally (Ctrl+C or `quit` included) |
 | `1` | The manager UI couldn't start, usually because its port is taken (another `tgame` running?) |
-| `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev`. For `config`: the export or import was refused |
+| `2` | Invalid configuration: everything for `check`; only `manager.toml` for `run` and `dev`; what the demo or copied data needs for `sandbox`. For `config`: the export or import was refused |
 
 ## Version
 
@@ -104,6 +105,41 @@ Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[c
 ```
 
 Actions triggered here are marked with source `dev`. They never have a redemption id, so nothing is fulfilled or refunded on Twitch.
+
+## `tgame sandbox`
+
+Starts a second instance next to a running game, to look at the pages with realistic data or to try something out. It doesn't touch your configuration, data, Twitch rewards or OBS. Runs until **Ctrl+C** and then deletes everything it stored.
+
+```
+uv run tgame sandbox [--real-data]
+```
+
+```
+Sandbox: a second instance with its own data, without Twitch and OBS.
+  Overlay:      http://localhost:8190/
+  Player page:  http://localhost:8192/
+  Manager:      http://localhost:8191/
+  Admin area:   http://localhost:8192/admin  (click "Continue as Admin")
+Ctrl+C stops it and deletes its data.
+```
+
+It prints the addresses and never opens a browser. The login box offers *Continue as Admin*; any other name works too, e.g. `Alice`, one of the demo players.
+
+| | Without option | `--real-data` |
+|--|--|--|
+| Features' data | Demo data the features bring, e.g. the cards feature's [demo cards and players](../../features/cards/README.md#demo-data) | A copy of the databases and files of the enabled features, also while the game is running |
+| Features' settings | The demo's; otherwise the defaults | A copy of yours (`config/features/`) |
+| Other settings | A copy of yours | A copy of yours |
+
+What it doesn't take over from your game:
+
+- **`*.local.toml` files and `TGAME_*` variables** are ignored, so no passwords get in. Only to find your data, `--real-data` reads them.
+- **Logins**: neither the Twitch login nor the player page's sessions are copied.
+- **Fixed values**: its own ports, only this computer (`127.0.0.1`), no `public_url`, Twitch and OBS off, dev login on, no log file. The settings page can't change them, and the guided setup refuses to connect OBS or Twitch.
+
+Everything else can be changed freely, also on the settings page: it only changes the copy. Ports and the admin's name are set in [`[sandbox]`](configuration.md#managertoml) in `manager.toml`. If the sandbox is killed instead of stopped, its folder `tgame-sandbox-…` stays in the system's temporary folder; it can be deleted. After `--real-data` it contains player names.
+
+For developers, with a tour of the pages: [Working with the sandbox](../dev/sandbox.md).
 
 ## `tgame config`
 

@@ -112,6 +112,21 @@ class LogSettings(BaseModel):
         return None if value == "" else value
 
 
+class SandboxSettings(BaseModel):
+    """``[sandbox]`` in ``config/manager.toml``: the second instance of ``tgame sandbox``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+
+    manager_port: int = Field(default=8191, ge=0, le=65535)
+    """Port of the sandbox's manager UI. 0 picks any free port."""
+    overlay_port: int = Field(default=8190, ge=0, le=65535)
+    """Port of the sandbox's overlay page."""
+    web_port: int = Field(default=8192, ge=0, le=65535)
+    """Port of the sandbox's player page."""
+    admin: str = Field(default="Admin", max_length=25, pattern=r"^\w+$")
+    """Name of the admin the sandbox's login box offers."""
+
+
 class ManagerSettings(BaseModel):
     """``config/manager.toml``. Read once when ``tgame`` starts."""
 
@@ -128,6 +143,7 @@ class ManagerSettings(BaseModel):
     history_size: int = Field(default=500, ge=10, le=100_000)
     """Bus messages and log lines kept for pages that connect later."""
     log: LogSettings = LogSettings()
+    sandbox: SandboxSettings = SandboxSettings()
 
 
 def manager_section() -> ConfigSection:
@@ -144,8 +160,11 @@ class Manager:
         *,
         environ: Mapping[str, str] | None = None,
         available: Mapping[str, FeatureDefinition[Any]] | None = None,
+        sandbox: bool = False,
     ) -> None:
+        """``sandbox``: this is ``tgame sandbox``, which never touches OBS or Twitch."""
         self.settings = settings
+        self.sandbox = sandbox
         self._config_dir = config_dir
         self._environ = os.environ if environ is None else environ
         self._available = discover_features() if available is None else available

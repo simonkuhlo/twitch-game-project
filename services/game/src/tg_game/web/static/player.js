@@ -37,7 +37,7 @@ const RESTART_TIMEOUT_MS = 30_000;
 /** Event on `window`: the system was restarted from this page. */
 export const RESTARTED = "tgame:restarted";
 
-// The session: { viewer, login, twitch_ready, dev_login, pages, admin, operator }, or null while
+// The session: { viewer, login, twitch_ready, dev_login, dev_admins, pages, admin, operator }, or null while
 // loading. `operator`: the admin area was opened from the manager; `viewer` can still be null.
 export function useSession() {
   const [session, setSession] = useState(null);
@@ -105,7 +105,7 @@ export function Login({ session, onLogin, admin = false }) {
       ${session.twitch_ready && session.login === "redirect" && html`
         <a class="button" href=${`/login/twitch?next=${encodeURIComponent(location.pathname)}`}>Log in with Twitch</a>
         ${problem && html`<p class="error">${problem}</p>`}`}
-      ${session.dev_login && html`<${DevLogin} onLogin=${onLogin} />`}
+      ${session.dev_login && html`<${DevLogin} admins=${session.dev_admins} onLogin=${onLogin} />`}
     </section>`;
 }
 
@@ -156,21 +156,22 @@ function DeviceLogin({ onLogin }) {
     </div>`;
 }
 
-function DevLogin({ onLogin }) {
+function DevLogin({ admins, onLogin }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
-  const submit = async (event) => {
-    event.preventDefault();
+  const logIn = async (as) => {
     try {
-      await api("POST", "/api/login/dev", { name });
+      await api("POST", "/api/login/dev", { name: as });
       onLogin();
     } catch (e) {
       setError(e.status === 422 ? "Letters, digits and _ only (up to 25)." : e.message);
     }
   };
   return html`
-    <form class="dev" onSubmit=${submit}>
+    <form class="dev" onSubmit=${(event) => { event.preventDefault(); logIn(name); }}>
       <p class="muted">Dev login (testing only): any name, no Twitch.</p>
+      ${admins.map((admin) => html`
+        <p><button type="button" onClick=${() => logIn(admin)}>Continue as ${admin}</button></p>`)}
       <input value=${name} onInput=${(e) => setName(e.target.value)} placeholder="Viewer name" />
       <button class="ghost" type="submit" disabled=${!name}>Log in</button>
       ${error && html`<p class="error">${error}</p>`}

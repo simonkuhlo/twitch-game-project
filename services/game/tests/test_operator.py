@@ -12,7 +12,7 @@ from fastapi import APIRouter
 
 from tg_contracts import Viewer
 from tg_game.web import PlayerWeb, SessionStore, TwitchApp, WebSettings, create_app
-from tg_game.web.operator import OPERATOR_COOKIE, OperatorLinks
+from tg_game.web.operator import OperatorLinks
 from tg_runtime import (
     CSRF_HEADER,
     OPERATOR,
@@ -22,6 +22,7 @@ from tg_runtime import (
     WebContribution,
 )
 
+OPERATOR_COOKIE = WebSettings().operator_cookie
 PAGE = "/admin/setup/demo"
 PUBLIC = "https://game.example.com"
 HEADERS = {CSRF_HEADER: "1"}

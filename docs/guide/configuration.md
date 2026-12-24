@@ -222,9 +222,10 @@ assets_override_dir = "assets"
 | `enabled` | `true`/`false` | `true` | Serve the player page |
 | `host` | text | `"127.0.0.1"` | Network address. `127.0.0.1`: this computer only. `"0.0.0.0"`: also phones and other computers in your network (LAN). The page is plain HTTP, so only open it to a network you trust; see [Player page → Security](player-page.md#security) |
 | `port` | number | `8092` | Port of the player page: `http://<host>:<port>/`. `0` picks any free port (mainly for tests) |
-| `public_url` | URL or omit | omitted | The address viewers open the page at, e.g. `"https://game.example.com"` ([on the internet](internet.md)) or `"http://192.168.1.5:8092"` (your network); links in chat (such as the cards feature's `!inventory`) start with it. Only scheme, host and port, no path. When omitted, links are built from `host` and `port`, with `localhost` for `127.0.0.1` and `0.0.0.0`, which only works on this computer. Set it when `host` is `"0.0.0.0"`. The page answers to this name, but it doesn't open the page to anyone: `host` or a tunnel does. An HTTPS address counts as being on the internet, see [Security](player-page.md#security) |
+| `public_url` | URL, `""` or omit | omitted | The address viewers open the page at, e.g. `"https://game.example.com"` ([on the internet](internet.md)) or `"http://192.168.1.5:8092"` (your network); links in chat (such as the cards feature's `!inventory`) start with it. Only scheme, host and port, no path. When omitted, links are built from `host` and `port`, with `localhost` for `127.0.0.1` and `0.0.0.0`, which only works on this computer. Set it when `host` is `"0.0.0.0"`. The page answers to this name, but it doesn't open the page to anyone: `host` or a tunnel does. An HTTPS address counts as being on the internet, see [Security](player-page.md#security) |
 | `login` | `"device_code"` or `"redirect"` | `"device_code"` | How viewers log in with Twitch; see [Player page → Logging in](player-page.md#logging-in). Both need `client_id` in [`twitch.toml`](#twitchtoml) |
 | `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page; refused together with an HTTPS `public_url` |
+| `cookie_prefix` | text | `"tgame"` | Start of the login cookies' names (letters, digits and `_`). Browsers share cookies between all ports of a computer, so two games on one computer need different ones. Changing it logs everyone out |
 | `session_days` | number ≥ 1 | `30` | How long a login lasts |
 | `operator_link_seconds` | number, 5 to 3600 | `60` | How long a link from the manager to the admin area can be used (once); see [Opened from the manager](player-page.md#opened-from-the-manager) |
 | `operator_hours` | number ≥ 1 | `12` | How long the browser on this computer stays signed in to the admin area after such a link |
@@ -254,6 +255,7 @@ Read once when `tgame` starts; changes need a restart of `tgame` itself. If this
 | `autostart` | `true`/`false` | `true` | Start all services when `tgame` starts. With `false`, the manager starts with every service stopped; press **Start** in the UI |
 | `history_size` | number 10–100000 | `500` | How many bus messages and log lines the manager keeps for pages that are opened later |
 | `log` | table | see below | Where log lines go; see [Command line → Logs](cli.md#logs) |
+| `sandbox` | table | see below | The second instance started by [`tgame sandbox`](cli.md#tgame-sandbox) |
 
 `[log]`:
 
@@ -264,6 +266,15 @@ Read once when `tgame` starts; changes need a restart of `tgame` itself. If this
 | `file_level` | like `level` | `"DEBUG"` | Lowest level written to the file |
 | `file_max_mb` | number > 0 | `5` | When the file reaches this size it is renamed to `tgame.jsonl.1` (older ones move up) and a new one is started |
 | `file_backups` | number ≥ 0 | `3` | How many of those old files are kept |
+
+`[sandbox]`, for [`tgame sandbox`](cli.md#tgame-sandbox):
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `manager_port` | number | `8191` | Port of its manager UI. `0` picks any free port, here and below |
+| `overlay_port` | number | `8190` | Port of its overlay page |
+| `web_port` | number | `8192` | Port of its player page |
+| `admin` | text | `"Admin"` | Name of the admin its login box offers (letters, digits and `_`, up to 25) |
 
 ## Feature files
 

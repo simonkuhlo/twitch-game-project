@@ -1018,6 +1018,18 @@ Card and character ids are the prefixed ones (`western/colt`). Copies of cards t
 
 Delete the file to reset all players. Stop the system first.
 
+### Demo data
+
+[`tgame sandbox`](../../docs/guide/cli.md#tgame-sandbox) starts with demo cards and players from `src/tg_feature_cards/demo/`. A real game never uses them:
+
+| File | Content |
+|------|---------|
+| `files/collections/demo/` | A small neutral collection without images; the tests play with it too |
+| `config.toml` | The feature's settings in the sandbox: the collection, starter cards, rewards for two packs |
+| `players.toml` | The players with the packs they opened, and how many duels they fought. The same `seed` always gives the same cards and results |
+
+Log in with a player's name (e.g. `Alice`) to see their cards.
+
 ## Example configuration
 
 ```toml

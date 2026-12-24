@@ -18,8 +18,6 @@ from tg_contracts import Viewer
 from tg_game.host import GameHost
 from tg_game.scenarios import ScenariosSettings, ScenarioTable
 from tg_game.web import PlayerWeb, SessionStore, TwitchApp, TwitchLogin, WebSettings, create_app
-from tg_game.web.access import SESSION_COOKIE
-from tg_game.web.login import LOGIN_COOKIE
 from tg_runtime import (
     CSRF_HEADER,
     ConfigStore,
@@ -31,6 +29,8 @@ from tg_runtime import (
     load_features,
 )
 
+SESSION_COOKIE = WebSettings().session_cookie
+LOGIN_COOKIE = WebSettings().login_cookie
 HEADERS = {CSRF_HEADER: "1"}
 APP = TwitchApp("cid", auth_url="https://id.test/oauth2", api_url="https://api.test/helix")
 
@@ -182,6 +182,7 @@ async def test_session_lists_pages_and_login_method(client: httpx2.AsyncClient):
         "login": "device_code",
         "twitch_ready": True,
         "dev_login": True,
+        "dev_admins": [],
         "pages": [{"feature": "demo", "title": "Demo", "url": "/f/demo/"}],
         "admin": False,
         "operator": False,
@@ -205,6 +206,24 @@ async def test_dev_login_is_off_by_default(tmp_path: Path, twitch: FakeTwitch):
         response = await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
         assert response.status_code == 404
         assert (await client.get("/api/session")).json()["dev_login"] is False
+
+
+async def test_admins_with_a_dev_login_are_offered(tmp_path: Path):
+    admins = ["dev-Boss", "a_mod"]
+    async for client in client_for(tmp_path, None, dev_login=True, admins=admins):
+        assert (await client.get("/api/session")).json()["dev_admins"] == ["Boss"]
+    async for client in client_for(tmp_path, None, admins=admins):
+        assert (await client.get("/api/session")).json()["dev_admins"] == [], "dev login is off"
+
+
+async def test_games_with_their_own_cookies_keep_their_logins_apart(tmp_path: Path):
+    """Browsers send the cookies of localhost to every port."""
+    async for client in client_for(tmp_path, None, dev_login=True, cookie_prefix="other"):
+        client.cookies.set(SESSION_COOKIE, "of the first game")
+        await client.post("/api/login/dev", json={"name": "Bob"}, headers=HEADERS)
+        assert (await client.get("/api/session")).json()["viewer"]["login"] == "bob"
+        await client.post("/api/logout", headers=HEADERS)
+        assert dict(client.cookies) == {SESSION_COOKIE: "of the first game"}
 
 
 async def test_logout_ends_the_session(client: httpx2.AsyncClient):
@@ -514,6 +533,11 @@ async def test_logins_are_announced(tmp_path: Path, twitch: FakeTwitch):
     await sessions.close()
 
 
+def test_an_empty_public_url_is_none():
+    """So an environment variable can take back what a file sets."""
+    assert WebSettings(public_url="", dev_login=True).public_url is None
+
+
 def test_dev_login_is_refused_on_the_internet():
     with pytest.raises(ValidationError, match="dev_login"):
         WebSettings(dev_login=True, public_url=PUBLIC)
@@ -628,7 +652,6 @@ def test_public_url_is_for_viewers_only(tmp_path: Path, public_url: str):
 @pytest.mark.parametrize(
     "public_url",
     [
-        "",
         "192.168.1.5:8092",
         "ftp://cards.example",
         "http://0.0.0.0:8092",

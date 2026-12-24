@@ -25,7 +25,7 @@ class WebSettings(BaseModel):
     ``http://192.168.1.5:8092`` (your network): links in chat start with it. When not set,
     they are built from ``host`` and ``port``, with ``localhost`` for ``127.0.0.1`` and
     ``0.0.0.0``, which only works on this computer. The page answers to this name, but it
-    doesn't open the page to anyone: ``host`` or a tunnel does."""
+    doesn't open the page to anyone: ``host`` or a tunnel does. Empty text: not set."""
     login: Literal["device_code", "redirect"] = "device_code"
     """How viewers log in with Twitch. ``device_code``: the page shows a code the viewer
     confirms on twitch.tv/activate; works from any address. ``redirect``: one click on "Log in
@@ -35,6 +35,10 @@ class WebSettings(BaseModel):
     dev_login: bool = False
     """Offer a login without Twitch (type any name), for testing. Its viewers have the id
     ``dev-<name>``, like the dev console's. Refused together with an HTTPS ``public_url``."""
+    cookie_prefix: str = Field(default="tgame", pattern=r"^[A-Za-z0-9_]+$")
+    """Start of the login cookies' names. Browsers share cookies between all ports of a computer,
+    so two games on one computer need different ones, or logging in to one logs out of the
+    other. Changing it logs everyone out."""
     session_days: int = Field(default=30, ge=1)
     """How long a login lasts."""
     assets_override_dir: Path | None = Path("assets")
@@ -52,6 +56,19 @@ class WebSettings(BaseModel):
     """How long a link to the admin area works that you open in the manager. It works once."""
     operator_hours: int = Field(default=12, ge=1)
     """How long such a link keeps you signed in to the admin area on this computer."""
+
+    @property
+    def session_cookie(self) -> str:
+        return f"{self.cookie_prefix}_session"
+
+    @property
+    def operator_cookie(self) -> str:
+        return f"{self.cookie_prefix}_operator"
+
+    @property
+    def login_cookie(self) -> str:
+        """The redirect login under way: ``<state>.<PKCE verifier>.<page to return to>``."""
+        return f"{self.cookie_prefix}_login"
 
     @property
     def internet_host(self) -> str | None:
@@ -76,7 +93,7 @@ class WebSettings(BaseModel):
     @field_validator("public_url")
     @classmethod
     def _is_a_base_url(cls, value: str | None) -> str | None:
-        if value is None:
+        if not value:  # an environment variable can only say "none" with an empty text
             return None
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or not parts.hostname:
