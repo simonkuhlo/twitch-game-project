@@ -143,7 +143,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             color_of=lambda card: settings.rarities[card.rarity].color,
         )
 
-    enqueue_duel = setup_duels(
+    replays = setup_duels(
         ctx,
         settings,
         settings.combat,
@@ -165,7 +165,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
     ) -> None:
         cue, duration_ms = duel_cue(result, fighters, replay)
-        await enqueue_duel(cue=cue, duration_ms=duration_ms)
+        await replays.add_preview(cue=cue, duration_ms=duration_ms)
 
     router = admin_router(
         settings,

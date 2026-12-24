@@ -13,7 +13,7 @@ from tg_feature_cards.collections.rewards import NewReward
 from tg_feature_cards.collections.sharing import CollectionLimits
 from tg_feature_cards.domain import Card, CardKind, Catalog, Rarity, StrictModel
 from tg_feature_cards.domain.combat import CombatRules
-from tg_feature_cards.duels.stream import DuelSettings
+from tg_feature_cards.duels.settings import DuelSettings
 
 
 class RevealSettings(StrictModel):

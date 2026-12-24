@@ -882,7 +882,7 @@ What it looks like isn't a setting: see [Combat lab](#combat-lab).
 | `leaderboard_entry` | `{rank}`, `{player}`, `{wins}`, `{losses}`, `{draws}` | One entry of it |
 | `leaderboard_empty` | | No duels yet |
 
-The defaults are in [`duels/stream.py`](src/tg_feature_cards/duels/stream.py) (class `DuelTexts`).
+The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py) (class `DuelTexts`).
 
 `[settings.reveal]`:
 
@@ -998,8 +998,11 @@ src/tg_feature_cards/
                   api.py, editing.py (saving one card, pack, ...), sharing_api.py, rewards_api.py:
                   the Card catalog page's API
                   (admin.py: what they share)
-  duels/          stream.py: challenges, the fight, the replay queue, stats; replay.py: a fight's
-                  timeline → the data of the `cards.duel` cue; history.py: fought duels for the pages
+  duels/          stream.py connects the parts: matchmaking.py: finding an opponent; waiting.py:
+                  unanswered challenges and their refunds; fight.py: the fight and its result;
+                  queue.py: the replay queue; stats.py: the stats commands; chat.py: messages and
+                  redemptions; settings.py: settings and texts; replay.py: a fight's timeline → the
+                  data of the `cards.duel` cue; history.py: fought duels for the pages
   admin/          the rest of the admin area's API, one module per tool: players.py, balancing.py,
                   simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command

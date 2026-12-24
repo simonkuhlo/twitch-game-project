@@ -14,8 +14,9 @@ from tg_feature_cards.admin.catalog import ContenderRequest
 from tg_feature_cards.domain import Card, Loadout, Pack, roll_pack
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
+from tg_feature_cards.duels.queue import ArenaFull
 from tg_feature_cards.duels.replay import DATA_VERSION, ReplaySettings
-from tg_feature_cards.duels.stream import ArenaFull, DuelSettings
+from tg_feature_cards.duels.settings import DuelSettings
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
 from tg_feature_cards.settings import CardsGame
 from tg_runtime import CurrentAdmin, NoReplyError, log_fields
