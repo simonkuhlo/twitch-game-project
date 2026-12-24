@@ -212,7 +212,12 @@ While running:
 
 | Module | Contents |
 |--------|----------|
-| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/` (through an `AssetResolver`, so `assets_override_dir` wins like in the overlay; no caching), its pages under `/f/<key>/` (`PageFiles`). A login only returns to `/`, `/admin`, a feature's page or an address below those. `PlayerWeb`: starts and stops the server |
+| `server.py` | `create_app()` connects the parts below; the order counts, because routes match in it. `PlayerWeb`: starts and stops the server |
+| `access.py` | `Access`: the middleware that finds out who sends a request, and whether it comes from the internet. `GET /api/session`, `GET /api/reach`, `POST /api/logout` |
+| `login.py` | The ways to log in: redirect, device code, dev login and the manager's one-time link |
+| `admin_area.py` | `/api/admin/*` (menu, restart, players) and the features' admin routers |
+| `players.py` | The admin area's player list: asks every feature, merges, ranks and sorts |
+| `pages.py` | The shell pages (`static/`), and what every feature contributes: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/` (through an `AssetResolver`, so `assets_override_dir` wins like in the overlay; no caching), its pages under `/f/<key>/` (`PageFiles`). `may_return_to()`: a login only returns to `/`, `/admin`, a feature's page or an address below those |
 | `sessions.py` | `SessionStore`: `data/web.sqlite3` (a `FeatureStorage`), table `sessions` (SHA-256 of the cookie token, viewer id/login/name, expiry), and `operator_sessions` (hash and expiry) |
 | `operator.py` | `OperatorLinks` (one-time links) and `on_this_computer(request)`, see above |
 | `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), authorization code flow with PKCE (`authorize_url`, `token_from_code`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested. Network errors, 5xx and 429 raise `LoginUnavailableError` (a `LoginFailedError` that asking again can cure); a missing display name falls back to the login |

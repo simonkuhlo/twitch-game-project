@@ -3,7 +3,7 @@
 Why the system is built the way it is. Each row is a decision that shaped the architecture, the game rules or the way we work, with its reason. The rest of `docs/` describes *what* the system does; this page explains *why*.
 
 - **Adding a decision:** take the next free number and add a row at the end. Mention the issue, goal or milestone it came from, and note *(chosen by the user)* when it was the user's call between options.
-- **Changing a decision:** never delete or renumber a row; other pages refer to decisions by number (e.g. "decision #49"). Edit the row so it describes today, and say what replaced what, like *(Characters became cards in #87, see 82.)*.
+- **Changing a decision:** never delete or renumber a row; other pages refer to decisions by number (e.g. "decision #49"). Edit the row so it describes today, and say what replaced what, like *(Characters became cards in #87, see 82.)*. If a new row changes an older one, name it with *revises*, *extends*, *narrows*, *completes* or *replaces* and its number (*extends 66*), and add the reference back to the older row (*extended by 102*); a test checks that it is there.
 - Numbers 1–40 come from the MVP (M0–M6), 41–76 and 82 from the card game (M7–M11 and the issues after it), 77–81 from M12, 83–86 from M14, 87 from #126, 88–89 from #129, 90 from #132, 91–92 from M15 (goal #89). Gaps in the order are historical; the numbers are what counts.
 
 | # | Decision | Why |
@@ -15,7 +15,7 @@ Why the system is built the way it is. Each row is a decision that shaped the ar
 | 5 | Channel points as the main input (channel is partnered), chat commands as secondary | Matches the design. Only rewards created by our own Twitch client ID can be enabled/disabled and fulfilled by us, so the app creates its own rewards. |
 | 6 | Twitch EventSub over WebSocket | No public URL or webhook server needed for a local app. Library choice revised in #23. |
 | 7 | OBS via obs-websocket v5 (built into OBS 28+) | Only needed to read scene changes. Library choice revised in #19. |
-| 8 | Overlay as plain HTML/JS served by FastAPI | No frontend framework to learn for the MVP. |
+| 8 | Overlay as plain HTML/JS served by FastAPI *(extended by 58: the player page uses Preact, still without a build step)* | No frontend framework to learn for the MVP. |
 | 9 | Tooling: ruff (lint + format), pyright strict, pytest + pytest-asyncio | Fast feedback, consistent style. |
 | 10 | Each goal is built by Claude and explained afterwards *(milestones until #126, see 87)* | Learning project: understanding comes from walkthroughs of working code. |
 | 11 | Configuration-driven, feature-modular design (see [Design principles](dev/architecture.md#design-principles)) | Features can be added, changed and removed without touching infrastructure; streamers can customize without code. |
