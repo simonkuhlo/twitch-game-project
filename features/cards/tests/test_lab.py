@@ -98,6 +98,34 @@ def test_fights_with_missing_cards_are_left_out(demo_game: CardsGame, tmp_path: 
     assert [fighter.name for fighter in fights[1].fighters] == ["A", "B", "C"]
 
 
+def test_the_random_fights_are_there_for_any_cards_and_stay_the_same(demo_game: CardsGame):
+    fights = [fight for fight in load_fights(demo_game) if fight.name.startswith("Random")]
+    assert len(fights) >= 3
+    assert any(len(fight.fighters) > 2 for fight in fights)
+    assert len({str(fight.fighters) for fight in fights}) == len(fights), "each is another fight"
+    again = [fight for fight in load_fights(demo_game) if fight.name.startswith("Random")]
+    assert fights == again
+
+
+def test_random_and_chosen_fighters_can_be_mixed(demo_game: CardsGame, tmp_path: Path):
+    path = tmp_path / "fights.toml"
+    path.write_text(
+        """
+        [[fights]]
+        name = "Mixed"
+        seed = 1
+        sides = [["A = random"], ["B = gunslinger:"]]
+        """,
+        encoding="utf-8",
+    )
+    _, fight = load_fights(demo_game, path)
+    a, b = fight.fighters
+    assert (a.name, b.name) == ("A", "B")
+    assert a.weapons
+    assert b.character.id == "gunslinger"
+    assert not b.weapons
+
+
 @pytest.fixture
 def lab(demo_game: CardsGame, tmp_path: Path) -> FastAPI:
     return create_lab(

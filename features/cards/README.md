@@ -548,26 +548,28 @@ uv run tgame-duel <fighter> <fighter> [--seed N] [--runs N] [--config DIR] [--da
 
 A fighter is `<character>:<card>,<card>,...`, with prefixed ids. `--config` and `--data` are the config and data folders (default `config` and `data`). The cards go into the character's slot groups like [auto-equip](#loadouts-and-auto-equip) does; cards that don't fit are an error. With `--runs 1` (the default) it prints the timeline; with more, the win rates. Without `--seed` a random seed is used and printed, so a fight can be repeated.
 
+This is the drifter of the [`western` collection above](#collections) with two Colts against one with a single Colt:
+
 ```
-> uv run tgame-duel hunt/character_gunslinger:hunt/weapon_uppercut,hunt/weapon_scottfield_precision,hunt/trait_fanning,hunt/btrait_smoke_bomb,hunt/btrait_resilience hunt/character_sharpshooter:hunt/weapon_mosin_nagant,hunt/trait_scoped_weapon --seed 3
-   0.00s  Fight! Gunslinger (side 0, 150 HP): Uppercut, ...; Sharpshooter (side 1, 150 HP): Mosin Nagant, Scoped Weapon. Initiative: Sharpshooter, Gunslinger
+> uv run tgame-duel western/drifter:western/colt,western/colt western/drifter:western/colt --seed 3
+   0.00s  Fight! Drifter 1 (side 0, 100 HP): Colt, Colt; Drifter 2 (side 1, 100 HP): Colt. Initiative: Drifter 2, Drifter 1
+   0.00s  Drifter 1: acts next at 1.00s
    ...
-   0.00s  Gunslinger: Fanning fires (combat_start)
-   0.00s  Gunslinger: action_rate x0.5 for revolver/single
+   1.00s  Drifter 2 -> Drifter 1 with Colt (56%): miss, ammo 5
+   1.00s  Drifter 2: Colt cycling until 1.50s
+   1.00s  Drifter 2: acts next at 2.00s
+   1.00s  Drifter 1 -> Drifter 2 with Colt (56%): hit 30.0, Drifter 2 at 70.0, ammo 5
    ...
-   0.50s  Gunslinger -> Sharpshooter with Uppercut (21%): miss, ammo 5
-   0.75s  Gunslinger -> Sharpshooter with Scottfield Precision (25%): hit 70.0, Sharpshooter at 80.0, ammo 5
-   ...
-   3.25s  Sharpshooter dies
-   3.25s  Fight over (victory): side 0 wins
+   5.00s  Drifter 2 dies
+   5.00s  Fight over (victory): side 0 wins
 (seed 3)
 
-> uv run tgame-duel hunt/character_gunslinger:hunt/weapon_uppercut,hunt/trait_fanning hunt/character_sharpshooter:hunt/weapon_mosin_nagant --runs 1000 --seed 1
+> uv run tgame-duel western/drifter:western/colt,western/colt western/drifter:western/colt --runs 1000 --seed 1
 1000 duels:
-  Gunslinger: 429 wins (42.9%)
-  Sharpshooter: 571 wins (57.1%)
+  Drifter 1: 581 wins (58.1%)
+  Drifter 2: 419 wins (41.9%)
   Draws: 0 (0.0%)
-  Average length: 2.5s
+  Average length: 5.6s
 (seeds 1-1000)
 ```
 
@@ -585,7 +587,7 @@ It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the
 
 | Part | What it is for |
 |------|----------------|
-| **Fight** | *Every attack* shows a miss, a block, a hit and a critical hit in turn, as shots and as melee. The others are real fights from [`lab/fights.toml`](src/tg_feature_cards/lab/fights.toml) with fixed seeds; a fight whose cards you don't have is left out |
+| **Fight** | *Every attack* shows a miss, a block, a hit and a critical hit in turn, as shots and as melee. The others are simulated fights from [`lab/fights.toml`](src/tg_feature_cards/lab/fights.toml), or your own file with `--fights`. The *Random* ones have random characters and cards of your enabled collections. Every fight has a fixed seed, so it stays the same between starts until you change the cards or the combat rules. A fight with a card you don't have is left out. How to write one is at the top of the file |
 | **Presentation** | Layout (compact box, full screen, or a small box in a corner), scale, gap between the sides. The background is only for the lab |
 | **Components** | How used cards are shown (they flash, the whole loadout is visible, or weapons are visible and traits flash), the action rate (around the portrait, a badge, off), cycling and reloading (ring, bar, off). |
 | **Effects** | The look of shots (tracer, smoke trail, flash and impact) and melee attacks (slash, lunge and slash, swung weapon), how a fight starts (fade in, entrance, face-off) and how it ends (banner, the winner steps forward, stamp). Choosing a start or an end plays it |

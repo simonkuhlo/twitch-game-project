@@ -1,6 +1,29 @@
 # The fights the combat lab replays. A fight whose cards aren't in the enabled collections is
 # left out. Restart the lab after a change.
-# `sides`: a list of fighters per side, each "<name> = <character>:<card>,<card>,..."
+# `sides`: a list of fighters per side, each "<name> = <character>:<card>,<card>,..." or
+# "<name> = random": a random character of the enabled collections with random cards that fit.
+# The `seed` decides the random fighters and how the fight goes: the same cards and rules always
+# give the same fight.
+
+[[fights]]
+name = "Random 1"
+seed = 1
+sides = [["Alice = random"], ["Bob = random"]]
+
+[[fights]]
+name = "Random 2"
+seed = 2
+sides = [["Alice = random"], ["Bob = random"]]
+
+[[fights]]
+name = "Random 3"
+seed = 3
+sides = [["Alice = random"], ["Bob = random"]]
+
+[[fights]]
+name = "Random 2 against 2"
+seed = 4
+sides = [["Alice = random", "Carol = random"], ["Bob = random", "Dave = random"]]
 
 [[fights]]
 name = "Short"
