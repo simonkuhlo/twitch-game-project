@@ -1,4 +1,4 @@
-"""The fights to look at: real ones from ``fights.toml``, and one that shows every attack."""
+"""The fights to look at: simulated ones from ``fights.toml``, and one that shows every attack."""
 
 import logging
 import random
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tg_feature_cards.domain import StrictModel, WeaponCard
+from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import (
     Attack,
     Combatant,
@@ -26,6 +27,8 @@ from tg_feature_cards.simulate import parse_fighter
 logger = logging.getLogger(__name__)
 
 FIGHTS = Path(__file__).parent / "fights.toml"
+RANDOM = "random"
+"""In place of a fighter's character and cards. No id: those have the collection in front."""
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,8 @@ class FightSpec(StrictModel):
     name: str
     seed: int
     sides: tuple[tuple[str, ...], ...]
-    """Fighters per side, each ``<name> = <character>:<card>,<card>,...``."""
+    """Fighters per side, each ``<name> = <character>:<card>,<card>,...`` or
+    ``<name> = random``."""
 
 
 class _Fights(StrictModel):
@@ -61,19 +65,23 @@ def load_fights(game: CardsGame, path: Path = FIGHTS) -> list[Fight]:
     specs = _Fights.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
     fights = [showcase(game)]
     for spec in specs.fights:
+        rng = random.Random(spec.seed)
         try:
-            sides = [[_fighter(text, game) for text in side] for side in spec.sides]
+            sides = [[_fighter(text, game, rng) for text in side] for side in spec.sides]
         except ValueError as error:
             logger.warning("Left out the fight %r: %s", spec.name, error)
             continue
-        result = simulate(sides, game.combat, random.Random(spec.seed))
+        result = simulate(sides, game.combat, rng)
         fights.append(Fight(spec.name, result, [f for side in sides for f in side]))
     return fights
 
 
-def _fighter(text: str, game: CardsGame) -> Combatant:
-    name, _, spec = text.partition("=")
-    return parse_fighter(spec.strip(), name.strip(), game)
+def _fighter(text: str, game: CardsGame, rng: random.Random) -> Combatant:
+    name, _, spec = (part.strip() for part in text.partition("="))
+    if spec == RANDOM:
+        character_id, loadout = random_loadout(game, rng)
+        return build_fighter(game, character_id, loadout, name)
+    return parse_fighter(spec, name, game)
 
 
 GAP = 1.5
