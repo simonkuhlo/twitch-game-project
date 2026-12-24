@@ -13,6 +13,7 @@
   border-radius: var(--radius); background: var(--panel-2);
   border: 2px solid var(--rarity); box-shadow: 0 0 10px color-mix(in srgb, var(--rarity) 30%, transparent);
 }
+.card-face .card-image:has(img) { background: var(--tg-image-bg); }
 .card-face img { width: 100%; height: 100%; object-fit: contain; }
 
 /* detailed: header, image, info bar, tabs, details. The height fits a weapon's stats and the tabs. */

@@ -13,7 +13,7 @@ from playwright.sync_api import Dialog, Page, expect, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from tg_contracts import Viewer
-from tg_game.web import SessionStore, WebSettings, create_app
+from tg_game.web import SessionStore, ThemeSettings, WebSettings, create_app
 from tg_runtime import (
     AdminContribution,
     AdminModule,
@@ -102,7 +102,11 @@ def demo_app(tmp_path: Path, sessions: SessionStore) -> FastAPI:
         tools=(module("tune", "Tuning"),),
     )
     web = WebContribution(feature="demo", title="Demo", pages_dir=pages)
-    settings = WebSettings(dev_login=True, admins=["dev-Boss"])
+    themes = {
+        "plain": ThemeSettings(title="Plain"),
+        "night": ThemeSettings(title="Night", css="night.css"),
+    }
+    settings = WebSettings(dev_login=True, admins=["dev-Boss"], themes=themes)
     return create_app(settings, sessions, None, [web], [admin])
 
 
@@ -262,3 +266,25 @@ def test_a_filter_changed_before_the_effects_ran_is_shown(page: Page, url: str):
     expect(page).to_have_url(re.compile(r"\?kind=few$"))
     page.evaluate("releaseEffects()")
     expect(page.get_by_text("Shown: few")).to_be_visible()
+
+
+def test_a_theme_applies_at_once_and_stays(url: str, page: Page):
+    page.goto(f"{url}/admin/f/demo/editor")
+    page.get_by_label("Text").fill("unsaved")
+    body = page.locator("body")
+    standard, night = "rgb(222, 210, 187)", "rgb(27, 24, 20)"
+    expect(body).to_have_css("background-color", standard)
+
+    page.get_by_label("Theme").select_option(label="Night")
+    expect(body).to_have_css("background-color", night)
+    page.get_by_label("Theme").select_option(label="Plain")
+    expect(body).to_have_css("background-color", standard)
+    page.get_by_label("Theme").select_option(label="Night")
+    expect(body).to_have_css("background-color", night)
+    expect(page.get_by_label("Text")).to_have_value("unsaved")
+
+    page.goto(url)
+    expect(body).to_have_css("background-color", night)
+    expect(page.get_by_label("Theme")).to_have_value("night")
+    page.get_by_role("button", name="Log out").click()
+    expect(page.get_by_label("Theme")).to_have_value("night")

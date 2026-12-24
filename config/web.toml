@@ -33,3 +33,25 @@ operator_hours = 12
 
 # Offer the admin area at an https public_url too, not only on this computer and your network.
 admin_from_internet = false
+
+# The theme of viewers who haven't chosen one at the top of the page.
+theme = "parchment"
+
+# The themes to choose from. `css` is a file in assets/themes/, or one the game ships (night.css,
+# winter.css); without it: the standard look. Guide: docs/guide/player-page.md#themes
+[themes.parchment]
+title = "Parchment"
+
+[themes.night]
+title = "Night"
+css = "night.css"
+
+[themes.winter]
+title = "Winter"
+css = "winter.css"
+
+# Days (month-day, every year) on which another theme is the default.
+[[seasons]]
+theme = "winter"
+first_day = "12-01"
+last_day = "01-06"

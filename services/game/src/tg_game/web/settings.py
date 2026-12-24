@@ -1,12 +1,63 @@
 """``config/web.toml``: the player web page served by the game host."""
 
+from datetime import date
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from tg_runtime import is_wildcard
+
+
+def _is_a_day(value: str) -> str:
+    try:
+        date.fromisoformat(f"2024-{value}")  # a leap year, so 02-29 is fine
+    except ValueError:
+        raise ValueError("must be a day of the year as MM-DD, e.g. 12-24") from None
+    return value
+
+
+Day = Annotated[str, Field(pattern=r"^\d\d-\d\d$"), AfterValidator(_is_a_day)]
+"""A day of any year, ``MM-DD``."""
+
+
+class ThemeSettings(BaseModel):
+    """A look of the player page: ``[themes.<key>]``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+
+    title: str = Field(min_length=1)
+    """What viewers choose it by."""
+    css: str | None = None
+    """Its stylesheet: a file in ``themes`` in ``assets_override_dir``, or one the game ships
+    (``night.css``, ``winter.css``). When not set: the standard look."""
+
+
+class SeasonSettings(BaseModel):
+    """Days of every year on which another theme is the default: ``[[seasons]]``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", use_attribute_docstrings=True)
+
+    theme: str
+    """Key of the theme."""
+    first_day: Day
+    """``MM-DD``, by this computer's clock."""
+    last_day: Day
+    """``MM-DD``, included. Before ``first_day``: the season goes on into the next year."""
+
+    def includes(self, day: date) -> bool:
+        today = f"{day:%m-%d}"
+        if self.first_day <= self.last_day:
+            return self.first_day <= today <= self.last_day
+        return today >= self.first_day or today <= self.last_day
 
 
 class WebSettings(BaseModel):
@@ -57,6 +108,18 @@ class WebSettings(BaseModel):
     operator_hours: int = Field(default=12, ge=1)
     """How long such a link keeps you signed in to the admin area on this computer."""
 
+    themes: dict[str, ThemeSettings] = Field(default_factory=dict[str, ThemeSettings])
+    """The looks viewers can choose from, by key."""
+    theme: str | None = None
+    """Key of the theme viewers see who haven't chosen one. When not set: the standard look."""
+    seasons: list[SeasonSettings] = Field(default_factory=list[SeasonSettings])
+    """Days on which another theme takes the place of ``theme``. If several include today, the
+    first one counts. A viewer's own choice stays."""
+
+    @property
+    def theme_cookie(self) -> str:
+        return f"{self.cookie_prefix}_theme"
+
     @property
     def session_cookie(self) -> str:
         return f"{self.cookie_prefix}_session"
@@ -88,6 +151,17 @@ class WebSettings(BaseModel):
                 "dev_login lets anyone log in as anyone: turn it off, or remove the https "
                 "public_url while testing"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _themes_exist(self) -> Self:
+        used = [season.theme for season in self.seasons]
+        if self.theme is not None:
+            used.append(self.theme)
+        for key in used:
+            if key not in self.themes:
+                known = ", ".join(self.themes) or "none"
+                raise ValueError(f"there is no theme {key!r} in themes (there are: {known})")
         return self
 
     @field_validator("public_url")

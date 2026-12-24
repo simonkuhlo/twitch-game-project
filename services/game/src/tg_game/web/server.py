@@ -7,6 +7,7 @@ Routes, by the module that has them:
 - :mod:`.login`       ``/login/*``, ``/api/login/*``
 - :mod:`.access`      ``/api/session``, ``/api/reach``, ``/api/logout``
 - :mod:`.admin_area`  ``/api/admin/*``, ``/f/<feature>/api/admin/*`` (admins only)
+- :mod:`.themes`      ``/theme.css``, ``/api/theme``
 - ``/static/common/*``: the shared frontend kit (htm + Preact, ``api()``, components)
 - ``/static/*``: the page's own scripts and styles
 
@@ -40,6 +41,7 @@ from tg_game.web.pages import (
 )
 from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
+from tg_game.web.themes import Themes, theme_router
 from tg_game.web.twitch_login import TwitchApp, TwitchLogin
 from tg_runtime import (
     AdminContribution,
@@ -93,6 +95,7 @@ def create_app(
             settings, sessions, access, pages, twitch_ready=twitch is not None, run_id=run_id
         )
     )
+    app.include_router(theme_router(settings, Themes(settings), access.at_public_address))
     # Before the features' own routers, so their path parameters can't swallow /admin/...
     app.include_router(admin_router(admin_contributions, setups, on_restart))
     add_feature_pages(app, contributions, settings.assets_override_dir)

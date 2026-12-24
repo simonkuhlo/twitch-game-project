@@ -68,7 +68,7 @@ Rules:
 
 ## Theme
 
-All cues share one look, set by CSS variables in the shared theme `/static/common/theme.css` (in `tg_runtime/kit/`). The [player page](player-page.md) uses the same file, so the overlay and the page match.
+All cues share one look, set by CSS variables in the shared theme `/static/common/theme.css` (in `tg_runtime/kit/`). The [player page](player-page.md) uses the same file, so the overlay and the page match unless a [theme](player-page.md#themes) is chosen there.
 
 | Variable | Used for |
 |----------|----------|
@@ -81,6 +81,7 @@ All cues share one look, set by CSS variables in the shared theme `/static/commo
 | `--tg-error`, `--tg-success` | Damage and errors; health and success |
 | `--tg-track` | The empty part of a bar |
 | `--tg-radius`, `--tg-shadow`, `--tg-font` | Corner radius, box shadow, font family |
+| `--tg-bg-image`, `--tg-image-bg`, `--tg-backdrop`, `--tg-color-scheme` | Player page only: pattern on the background; colour behind pictures (light in a dark theme, so dark drawings stay visible); colour over the page behind a dialog; `light` or `dark` scrollbars and form controls |
 
 The overlay page also has a few shared building blocks (in `/static/common/cues.css`) any template can use:
 
