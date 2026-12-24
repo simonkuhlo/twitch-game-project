@@ -169,7 +169,7 @@ Useful messages:
 | `Configuration is invalid, nothing started` | The error follows; fix it, then press **Start** in the manager UI |
 | `Saved <section>: <keys>` | Settings were saved from the manager UI; they apply after a restart |
 | `Imported settings into <sections>` | A file of all pages was imported in the manager UI; applies after a restart |
-| `Stopping the system: <reason>` / `Restarting the system: <reason>` | Why all services are about to stop: `Ctrl+C`, `quit in the dev console`, `the dev console's input ended`, `Stop in the manager UI` or `Restart in the manager UI`, `the setup saved <section>`, `the setup needs the <name> service`, or the error that ended `tgame`. If the log ends without this line, `tgame` was killed, e.g. by closing its window |
+| `Stopping the system: <reason>` / `Restarting the system: <reason>` | Why all services are about to stop: `Ctrl+C`, `quit in the dev console`, `the dev console's input ended`, `Stop in the manager UI` or `Restart in the manager UI`, `the setup saved <section>`, `the setup needs the <name> service`, `requested by <admin>` (a restart from the admin area), or the error that ended `tgame`. If the log ends without this line, `tgame` was killed, e.g. by closing its window |
 | `Service <name>: running` (or `stopping`, `stopped`, `failed`) | Service lifecycle |
 | `Service <name> failed` | A service crashed; the traceback follows. The other services keep running |
 | `Game host ready with actions: ...` | Features are set up; these actions can be triggered |
