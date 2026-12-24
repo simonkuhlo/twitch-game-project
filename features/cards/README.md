@@ -590,7 +590,7 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face); `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face), `card.css` also the look of the loadout's slots, shared with the admin area; `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
 
 ## Card face
 
@@ -627,7 +627,7 @@ In the player page's [admin area](../../docs/guide/player-page.md#admin-area), t
 
 - **Overview**: active character, cards owned, duel results.
 - **Collection**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
-- **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout.
+- **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout, drawn as slots like on the cards page: used and total per slot group, each card as wide as its size.
 - **Duels**: the latest `duels.admin_history` duels, to delete.
 
 The player list finds every player in `players` by login or display name and gets three columns: cards owned (every copy), duels won and lost. What admins see and can do is described in the guide.
@@ -636,7 +636,7 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
 | `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
 | `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |

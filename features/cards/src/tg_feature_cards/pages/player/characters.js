@@ -2,7 +2,8 @@
 // active, and each one's loadout.
 
 import { html, useMemo, ActionButton } from "/static/player.js";
-import { Card } from "../card.js";
+import { Card, MissingCard } from "../card.js";
+import { cellsOf, usedIn } from "../loadout.js";
 import { PlayerData, characterName } from "./data.js";
 
 export function PlayerTab({ player }) {
@@ -30,6 +31,9 @@ function Characters({ data, change }) {
 
 function Character({ character, active, cards, change }) {
   const card = cards[character.id];
+  const { slots: groups, loadout } = character;
+  const rules = { groups, cards };
+  const equipped = groups.some((group) => loadout[group.id]?.length > 0);
   const unequip = (slot, index) => {
     const slots = { ...character.loadout, [slot]: character.loadout[slot].filter((_, i) => i !== index) };
     return change("PUT", `/loadout/${encodeURIComponent(character.id)}`, { slots });
@@ -45,19 +49,33 @@ function Character({ character, active, cards, change }) {
               ? html`<${ActionButton} class="small" action=${() => change("PUT", "/character", { character: character.id })}>Make active<//>`
               : html`<span class="muted">Not owned any more, the loadout is kept</span>`}
         </div>
-        ${character.slots.map((slot) => {
-          const equipped = character.loadout[slot.id] || [];
-          return html`
-            <div class="row" key=${slot.id}>
-              <span class="muted slot-name">${slot.name}</span>
-              ${equipped.length === 0 && html`<span class="muted">empty</span>`}
-              ${equipped.map((id, index) => html`
-                <span class="chip" style=${{ borderColor: cards[id]?.color || "#888" }}>
-                  ${cards[id]?.name || id}
-                  <${ActionButton} class="small ghost" title=${`Unequip ${cards[id]?.name || id}`} action=${() => unequip(slot.id, index)}>×<//>
-                </span>`)}
-            </div>`;
-        })}
+        ${equipped
+          ? html`
+            <div class="slot-groups">
+              ${groups.map((group) => html`
+                <div class="slot-group" key=${group.id} role="group" aria-label=${group.name} style=${`--slots: ${group.amount}`}>
+                  <div class="group-head">
+                    <b>${group.name}</b>
+                    <span class="muted">${usedIn(rules, loadout, group)} / ${group.amount}</span>
+                  </div>
+                  <div class="cells">
+                    ${cellsOf(rules, loadout, group).map((cell) => html`
+                      <${Cell} cell=${cell} card=${cards[cell.cardId]} unequip=${() => unequip(group.id, cell.index)} />`)}
+                  </div>
+                </div>`)}
+            </div>`
+          : html`
+            <p class="muted">Nothing equipped. Slots: ${groups.map((group) => `${group.name} ${group.amount}`).join(" · ")}</p>`}
       </div>
     </section>`;
+}
+
+// A free slot, or an equipped card over as many slots as it takes.
+function Cell({ cell, card, unequip }) {
+  if (cell.cardId === null) return html`<div class="cell empty-slot">empty</div>`;
+  return html`
+    <div class="cell" style=${`grid-column: span ${cell.span}`}>
+      ${card ? html`<${Card} card=${card} rarity=${card} variant="compact" />` : html`<${MissingCard} id=${cell.cardId} />`}
+      <${ActionButton} class="small ghost" title=${`Unequip ${card?.name || cell.cardId}`} action=${unequip}>×<//>
+    </div>`;
 }

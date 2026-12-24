@@ -78,6 +78,7 @@ async def test_cards_no_longer_in_the_catalog_can_be_removed(
         "image": None,
         "rarity": "?",
         "color": None,
+        "size": None,
         "owned": 1,
         "known": False,
     }

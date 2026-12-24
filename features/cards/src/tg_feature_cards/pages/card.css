@@ -1,4 +1,4 @@
-/* The card face (card.js). Shared page look comes from /static/player.css.
+/* The card face (card.js) and the slots of a loadout. Shared page look comes from /static/player.css.
    Sizes are the same for every kind; tune them here. */
 
 :root {
@@ -66,3 +66,15 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .card-face.compact.missing { --rarity: var(--border); justify-content: center; color: var(--muted); }
+
+/* The slots of a loadout (cellsOf in loadout.js), on the cards page and in the admin area. */
+.group-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
+.empty-slot {
+  flex: 1; min-height: var(--card-compact-h); display: grid; place-items: center;
+  border: 2px dashed var(--border); border-radius: var(--radius); color: var(--muted);
+}
+/* A loadout cell is as wide as the card's size in columns; the compact card stretches over it. */
+.cells { display: grid; grid-template-columns: repeat(auto-fill, var(--card-compact-w)); gap: 8px; }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 4px; border-radius: var(--radius); }
+.cell.empty-slot { display: grid; }
+.cell .card-face { width: 100%; }

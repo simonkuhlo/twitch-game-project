@@ -10,7 +10,14 @@ from pydantic import BaseModel, Field
 from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin.catalog import AdminPack, AdminSlot
-from tg_feature_cards.domain import CardKind, Loadout, clean_loadout, loadout_problems, roll_pack
+from tg_feature_cards.domain import (
+    CardKind,
+    Loadout,
+    clean_loadout,
+    is_equipable,
+    loadout_problems,
+    roll_pack,
+)
 from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_feature_cards.settings import CardsGame, image_url
 from tg_runtime import CurrentAdmin, FeatureStorage, log_fields
@@ -28,6 +35,8 @@ class AdminCard(BaseModel):
     """URL of the card's image."""
     rarity: str
     """Rarity name."""
+    size: int | None
+    """Slots it takes; ``None`` for characters and cards no longer in the catalog."""
     color: str | None
     """The rarity's color; ``None`` for a card no longer in the catalog."""
     owned: int
@@ -92,6 +101,7 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
             kind_name=settings.texts.kinds.of(card.kind),
             image=image_url(settings, card),
             rarity=settings.rarities[card.rarity].name,
+            size=card.size if is_equipable(card) else None,
             color=settings.rarities[card.rarity].color,
             owned=owned.get(card.id, 0),
             known=True,
@@ -106,6 +116,7 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
             kind_name="?",
             image=None,
             rarity="?",
+            size=None,
             color=None,
             owned=n,
             known=False,

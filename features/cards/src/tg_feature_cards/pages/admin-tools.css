@@ -69,4 +69,11 @@ img.preview { width: 64px; height: 64px; object-fit: contain; }
 .admin-character { display: flex; gap: 16px; align-items: flex-start; }
 .admin-character .card-face { flex: none; }
 .admin-character h3 { margin: 0; }
-.slot-name { min-width: 90px; }
+/* A group is as wide as its slots, so that groups sit side by side while there is room. */
+.admin-character { --card-compact-w: 116px; --card-compact-h: 100px; }
+@media (max-width: 640px) { .admin-character { flex-direction: column; } }
+.slot-groups { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-top: 10px; }
+.slot-group { width: min(100%, calc(var(--slots) * var(--card-compact-w) + (var(--slots) - 1) * 8px)); }
+.slot-group .group-head { white-space: nowrap; }
+.slot-group .cell { position: relative; }
+.slot-group .cell button { position: absolute; top: 4px; right: 4px; padding: 0 6px; line-height: 20px; background: var(--panel); }

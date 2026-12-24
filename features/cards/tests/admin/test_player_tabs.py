@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, Route, expect, sync_playwright
 
 import tg_feature_cards
 from tg_contracts import Viewer
@@ -171,10 +171,15 @@ def test_characters_are_switched_and_unequipped(url: str, page: Page):
     page.goto(f"{url}/characters")
     first = page.locator(".admin-character").first
     expect(first).to_contain_text("Gunslinger")
-    longbows = first.get_by_title("Unequip Longbow")
-    expect(longbows).to_have_count(2)
+    weapons = first.get_by_role("group", name="Weapons")
+    expect(weapons).to_contain_text("2 / 3")
+    expect(weapons.locator(".empty-slot")).to_have_count(1)
+    longbows = weapons.get_by_title("Unequip Longbow")
     longbows.first.click()
     expect(longbows).to_have_count(1)
+    expect(weapons).to_contain_text("1 / 3")
+    expect(weapons.locator(".empty-slot")).to_have_count(2)
+    expect(page.locator(".admin-character").nth(1)).to_contain_text("Nothing equipped. Slots: ")
     page.get_by_role("button", name="Make active").click()
     expect(first).to_contain_text("Sharpshooter")
     expect(first).to_contain_text("Active")
@@ -186,3 +191,27 @@ def test_duels_are_listed_and_deleted(url: str, page: Page):
     expect(page.locator(".data-table tbody tr")).to_contain_text("Won")
     page.get_by_role("button", name="Delete", exact=True).click()
     expect(page.get_by_text("No duels.")).to_be_visible()
+
+
+def test_a_large_card_covers_all_the_slots_it_takes(url: str, page: Page):
+    def enlarge(route: Route) -> None:
+        """The demo collection has no card that takes two slots."""
+        response = route.fetch()
+        data = response.json()
+        next(c for c in data["cards"] if c["id"] == "longbow")["size"] = 2
+        next(c for c in data["characters"] if c["id"] == "gunslinger")["loadout"] = {
+            "weapons": ["longbow"]
+        }
+        route.fulfill(response=response, json=data)
+
+    page.route(f"**/api/admin/players/{ALICE.id}", enlarge)
+    page.goto(f"{url}/characters")
+    weapons = page.get_by_role("group", name="Weapons")
+    expect(weapons).to_contain_text("2 / 3")
+    expect(weapons.locator(".cell")).to_have_count(2)
+    card = weapons.locator(".cell").first.bounding_box()
+    free = weapons.locator(".empty-slot").bounding_box()
+    assert card is not None
+    assert free is not None
+    assert card["width"] > 2 * free["width"], "two slots and the gap between them"
+    assert card["y"] == free["y"], "side by side"
