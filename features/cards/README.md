@@ -576,7 +576,7 @@ The first line also has the version of the replay's data (`DATA_VERSION` in [`du
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: choice among the characters the viewer may play, the active character's loadout editor, the collection (character cards included), and their duels (stats and the latest `duels.page_history` duels). See the guide for what viewers see.
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/collection` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
 
 Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
@@ -584,13 +584,24 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `missing` (the enabled collections' cards the player doesn't own, as groups of `kind`, `kind_name`, `rarity` and `count`: which cards they are is never sent), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
-The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
+Every edit of a loadout stays on the page until *Save*, so a duel never uses a half-finished one.
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face), `card.css` also the look of the loadout's slots, shared with the admin area; `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), and in `pages/`:
+
+| File | Contents |
+|------|----------|
+| `index.html`, `app.js`, `cards.css` | The page and its tabs |
+| `tabs/loadout.js` | Loadout tab: the slots, and the picker for the selected row |
+| `tabs/collection.js`, `tabs/duels.js` | The other tabs |
+| `tabs/filters.js` | Search, filters and sorting, shared by the picker and the collection |
+| `tabs/details.js` | One card in full, in a dialog |
+| `loadout.js` | Edits as pure functions: the rules the page checks before the server does, and why a card doesn't fit (`placement`) |
+| `drag.js` | Drag and drop on Pointer Events, for mouse and touch |
+| `card.js`, `card.css` | The [card face](#card-face) and the look of the slots, shared with the admin area |
 
 ## Card face
 
@@ -598,8 +609,8 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 
 | Variant | Rows, top to bottom | Used by |
 |---------|---------------------|---------|
-| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection; overlay pack opening with `reveal.card_variant = "detailed"` |
-| **compact** | Image, name; in the overlay also one short line by kind | Player page loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
+| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | The details of a card on the player page; overlay pack opening with `reveal.card_variant = "detailed"` |
+| **compact** | Image, name; in the overlay also one short line by kind | Player page collection, picker, loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
 On the player page the details have **pages** with tabs directly below the info bar, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for; the tabs also show if that is just one, so all cards look alike. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
 
@@ -619,7 +630,7 @@ The overlay's compact card has one line under the name, in the theme's accent co
 | `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
 | `character` | Health (*100 HP*) |
 
-The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
 ## Admin panel
 

@@ -510,8 +510,11 @@ def test_player_page_dev_login_and_cards_page(live: LiveSystem, page: Page):
 
     page.goto(f"{live.player_url}/f/cards/")
     # A new player only has the default character, so there is no character choice yet.
-    expect(page.get_by_role("heading", name="Gunslinger's loadout")).to_be_visible()
-    expect(page.get_by_role("heading", name="Character")).to_have_count(0)
+    expect(page).to_have_url(re.compile(r"/f/cards/loadout/demo%2Fgunslinger$"))
+    expect(page.get_by_role("heading", name="Gunslinger")).to_be_visible()
+    expect(page.get_by_role("navigation", name="Characters")).to_have_count(0)
+    page.reload()  # the server answers the address with the same page
+    expect(page.get_by_role("heading", name="Gunslinger")).to_be_visible()
 
 
 def log_in(live: LiveSystem, page: Page) -> None:
@@ -850,7 +853,7 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
         page.reload()
         player_url = link.get_attribute("href") or before
     page.goto(f"{player_url}f/cards/")
-    expect(page.get_by_role("heading", name="Rookie's loadout")).to_be_visible()
+    expect(page.get_by_role("heading", name="Rookie")).to_be_visible()
 
 
 def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):

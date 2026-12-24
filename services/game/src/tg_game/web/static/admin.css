@@ -1,15 +1,13 @@
 /* The admin area: the menu on the left, the page on the right. */
 
-.page.wide { max-width: 1500px; }
-
 .admin { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 24px; align-items: start; }
 .admin-menu { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 20px; }
 .admin-menu h2 { margin: 14px 0 2px; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.admin-menu a, .tab-links a {
+.admin-menu a {
   color: var(--text); text-decoration: none; padding: 7px 10px; border-radius: 2px;
 }
-.admin-menu a:hover, .tab-links a:hover { background: var(--panel); }
-.admin-menu a[aria-current], .tab-links a[aria-current] { background: var(--accent); color: var(--accent-text); }
+.admin-menu a:hover { background: var(--panel); }
+.admin-menu a[aria-current] { background: var(--accent); color: var(--accent-text); }
 @media (max-width: 900px) {
   .admin { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .admin-menu { position: static; flex-flow: row wrap; align-items: center; }
@@ -20,10 +18,6 @@
 .admin-content input[type="search"] { min-width: min(260px, 100%); }
 
 /* Building blocks for the features' tabs and pages. */
-.tab-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.tab-links a { border: 1px solid var(--border); padding: 5px 12px; }
-.tab-links a[aria-current] { border-color: transparent; }
-
 .admin-content table { width: 100%; border-collapse: collapse; }
 .admin-content th, .admin-content td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .admin-content th { color: var(--muted); font-weight: 600; }

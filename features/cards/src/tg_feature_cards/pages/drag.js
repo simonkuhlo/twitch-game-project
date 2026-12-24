@@ -27,6 +27,13 @@ function targetAt(x, y) {
   return el ? JSON.parse(el.dataset.drop) : null;
 }
 
+// The end of a drag is no click on what happens to be under the pointer.
+function ignoreNextClick() {
+  const ignore = (e) => { e.stopPropagation(); e.preventDefault(); };
+  window.addEventListener("click", ignore, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", ignore, { capture: true }), 0);
+}
+
 export function useDrag(onDrop) {
   const [drag, setDrag] = useState(null);
   const dropRef = useRef(onDrop);
@@ -69,6 +76,7 @@ export function useDrag(onDrop) {
     };
     const up = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
+      if (active) ignoreNextClick();
       const target = active ? targetAt(ev.clientX, ev.clientY) : null;
       finish();
       if (target) dropRef.current(source, target);

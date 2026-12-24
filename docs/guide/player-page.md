@@ -10,16 +10,15 @@ By default only this computer can open it. It can also be opened to your home ne
 
 1. **Log in** with Twitch (see below). The page only learns who they are: their Twitch id, login name and display name. It gets no permissions on their account and keeps no Twitch token.
 2. The **start page** lists the pages of the enabled features, e.g. *Your cards*.
-3. A feature's page, e.g. the cards page:
-   - **Character**: the characters the viewer can play, with their stats and slots: the default character, and every character whose card they own. *Play as …* makes one the active character. Shown once they have more than one.
-   - **Loadout**: the active character's slot groups, each shown as its slots (a card of size 2 covers two). Cards are equipped by **drag and drop**:
-     - from the collection onto a slot: an empty slot adds the card at the end of the group; a card adds it before that card, or replaces it if the group is full (the replaced card goes back to the collection);
-     - onto another card of the same group: moves it to that position (the order matters in combat);
-     - onto a slot of another group: moves it there, or swaps the two cards if that group is full;
-     - back onto the collection: takes it out.
-
-     While dragging, groups that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels. The buttons still work too: *Remove* takes a card out, the collection's *Equip to…* adds one at the end of a group. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
-   - **Collection**: every card the viewer owns, rarest first, each as a detailed card (name and slot size, image, kind and rarity, details such as weapon stats) with its copies and how many are still free below it. Loadout slots show the cards small (image and name). Character cards are in it too; they can't be equipped, the active one is marked *Active*.
+3. A feature's page, e.g. the cards page. It has three tabs, each with its own address, so reload, Back and bookmarks work:
+   - **Loadout**: the slots of one character, and next to them the cards for the selected row.
+     - **Characters**: the default character, and every character whose card the viewer owns (shown once there is more than one). Choosing one opens its loadout; *Play as …* makes it the active character, the one that fights.
+     - **Rows**: each slot group is a row showing its slots; a card of size 2 covers two. Click a row to see the cards for it, with search, filters and sorting. The slots stay in place while the cards scroll. On a phone, the cards open over the page; *Done* or Back closes them.
+     - **Equip** (or a click on the card) puts a card at the end of the row. Cards that can't go there right now are listed below with the reason, e.g. *Needs 2 slots, 1 free* or *Your only copy is in Traits*. *Move here* takes such a copy out of its other row, *Replace…* and *Swap with…* let it take the place of a card in the row.
+     - Below an equipped card: **‹** and **›** change the order (a character attacks with the first weapon that is ready), **i** shows the card's details, **×** takes it out.
+     - **Drag and drop** does the same: from the cards onto any row, between slots, and back onto the cards to take a card out. An empty slot adds the card at the end of the row; a card moves aside, or is replaced or swapped if the row is full. Rows that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels.
+     - *Save* stores the loadout, *Undo* discards the changes; leaving with unsaved changes asks first. Until then, duels use the saved loadout. The server checks the rules again when saving.
+   - **Collection**: every card the viewer owns, rarest first, with the number of copies, and how many of all cards they have found. Search (name, type, description), filters by kind, rarity, weapon type and size, and sorting; they are part of the address. Cards still to find are shown as **?** with only their kind and rarity. Click a card for its details and which characters have it equipped.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.

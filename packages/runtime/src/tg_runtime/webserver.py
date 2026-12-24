@@ -22,6 +22,7 @@ uvicorn calling ``sys.exit()``.
 
 :func:`mount_kit` serves the shared frontend kit (Preact + htm, ``api()``, ``useSocket``,
 small components, the schema form) at ``/static/common/``; see ``kit/kit.js``.
+:class:`PageFiles` serves pages whose script gives every view an address of its own.
 """
 
 import asyncio
@@ -37,7 +38,10 @@ import uvicorn
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import Scope
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
 WILDCARD_HOSTS = ("0.0.0.0", "::", "")
@@ -105,6 +109,30 @@ def mount_kit(app: FastAPI) -> None:
     """Serve the shared frontend kit at ``/static/common/``. Call it before mounting the
     app's own ``/static`` folder, which would otherwise answer first."""
     app.mount(KIT_URL, StaticFiles(directory=KIT_DIR), name="kit")
+
+
+class PageFiles(StaticFiles):
+    """A folder with an ``index.html`` that shows a whole tree of addresses by itself.
+
+    An address that names no file answers with ``index.html`` if a page is asked for (the
+    browser's address bar, a link), so that it can read the address and show what it means.
+    Anything else, e.g. a missing script, stays a ``404``, and so does everything below
+    ``api/`` and ``assets/``, which belong to the feature's routes. Since the page is shown at
+    any depth, it must name its scripts and styles by absolute URL.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        super().__init__(directory=directory, html=True)
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as error:
+            wants_page = "text/html" in Headers(scope=scope).get("accept", "")
+            reserved = Path(path).parts[:1] in (("api",), ("assets",))
+            if error.status_code != 404 or not wants_page or reserved:
+                raise
+            return await super().get_response("index.html", scope)
 
 
 def origin_allowed(websocket: WebSocket) -> bool:
