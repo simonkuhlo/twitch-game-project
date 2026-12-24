@@ -1,11 +1,15 @@
 """Duels on stream: challenges in chat, the fight, its replay in the overlay and stats.
 
-1. ``!duel @bob`` challenges Bob; ``!duel`` alone is an open challenge anyone can accept.
-2. ``!accept`` (or ``!decline``) answers it. On accept the fight is simulated right away,
-   its result stored and burn traits used up (one transaction).
+1. ``!duel @bob`` challenges Bob; ``!duel`` alone, or the channel point reward, waits for
+   anyone. If a fitting challenge waits already, the two are matched and fight at once.
+2. ``!accept`` (or ``!decline``) answers a challenge. The fight is simulated right away, its
+   result stored and burn traits used up (one transaction).
 3. The replay goes into a queue: replays play one after another in the overlay, and the
    result is posted in chat when its replay ends, so chat doesn't spoil the fight.
 4. ``!duelstats`` and ``!leaderboard`` read the stored results.
+
+A redemption is fulfilled when its viewer gets a duel, and refunded in every other case: refused,
+declined, replaced, nobody came in time, or the system stops.
 """
 
 import asyncio
@@ -17,11 +21,17 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Protocol, Self
+from typing import Literal, Protocol, Self
 
 from pydantic import BaseModel, Field, JsonValue, model_validator
 
-from tg_contracts import ActionTriggered, SendChatMessage, Viewer
+from tg_contracts import (
+    ActionTriggered,
+    CompleteRedemption,
+    SendChatMessage,
+    ServiceStateChanged,
+    Viewer,
+)
 from tg_feature_cards import store
 from tg_feature_cards.chat import fit_chat_message
 from tg_feature_cards.domain import Catalog, Loadout, StrictModel
@@ -49,7 +59,7 @@ class DuelTexts(StrictModel):
     cooldown: str = "{viewer}, you can challenge again in {seconds} seconds."
     nothing_to_accept: str = "{viewer}, there is no challenge for you right now."
     declined: str = "{target} declined {challenger}'s challenge."
-    busy: str = "{viewer}, the arena is full. Accept again in a moment."
+    busy: str = "{viewer}, the arena is full. Try again in a moment."
     starting: str = "⚔️ {a} vs {b}: the duel begins!"
     """Posted when the replay starts in the overlay."""
     won: str = "🏆 {winner} defeats {loser}!{burned}"
@@ -88,9 +98,10 @@ class DuelTexts(StrictModel):
 
 class DuelSettings(StrictModel):
     challenge_timeout: int = Field(default=60, ge=5)
-    """Seconds a challenge waits for an answer."""
+    """Seconds a challenge waits for an answer or a match."""
     cooldown: int = Field(default=60, ge=0)
-    """Seconds a viewer waits between two challenges."""
+    """Seconds a viewer waits between two challenges. Being matched with a waiting challenge
+    counts as an answer: it is always possible."""
     max_waiting: int = Field(default=3, ge=0)
     """Replays that may wait while one plays. Accepting more is refused ("arena full")."""
     leaderboard_size: int = Field(default=5, ge=1, le=20)
@@ -164,6 +175,7 @@ def setup_duels[S: BaseModel](
     queue: asyncio.Queue[Replay] = asyncio.Queue()
     playing = False
     worker: asyncio.Task[None] | None = None
+    refunds: dict[str, asyncio.Task[None]] = {}  # redemption of a waiting challenge → its timer
     rng = rng or random.Random()
 
     async def say(text: str, event: ActionTriggered | None = None) -> None:
@@ -205,23 +217,57 @@ def setup_duels[S: BaseModel](
         _, character_id, loadout = db_view
         return combatant(name, catalog.character(character_id), loadout, catalog.card_by_id)
 
+    async def complete(
+        redemption_id: str | None, outcome: Literal["fulfilled", "canceled"]
+    ) -> None:
+        if redemption_id is not None:
+            await ctx.publish(CompleteRedemption(redemption_id=redemption_id, outcome=outcome))
+
+    async def refund_unanswered(challenge: Challenge, redemption_id: str) -> None:
+        await asyncio.sleep(duels.challenge_timeout)
+        del refunds[redemption_id]
+        challenges.remove(challenge)  # timers aren't exact: it may have a moment left
+        await complete(redemption_id, "canceled")
+
+    def stop_refund(challenge: Challenge) -> None:
+        """The challenge no longer waits. Call it before anything is awaited."""
+        if challenge.redemption_id is not None:
+            timer = refunds.pop(challenge.redemption_id, None)
+            if timer is not None:
+                timer.cancel()
+
+    async def drop(challenge: Challenge | None) -> None:
+        """Refund a challenge that was taken out without a duel."""
+        if challenge is not None:
+            stop_refund(challenge)
+            await complete(challenge.redemption_id, "canceled")
+
+    async def on_service_state(event: ServiceStateChanged) -> None:
+        # The gateway stops before the game does, and only once this returns. Afterwards nobody
+        # could refund the waiting redemptions any more.
+        if event.service == "twitch" and event.state == "stopping":
+            for challenge in challenges.pending(clock()):
+                if challenge.redemption_id is not None and challenges.remove(challenge):
+                    await drop(challenge)
+
     async def duel(event: ActionTriggered) -> None:
+        if not await find_duel(event):
+            await complete(event.redemption_id, "canceled")
+
+    async def find_duel(event: ActionTriggered) -> bool:
+        """Fight someone who waits already, or wait. ``False``: refused."""
         viewer = event.viewer
         me = Duelist(id=viewer.id, name=viewer.display_name)
-        wait = challenges.cooldown_left(viewer.id, clock())
-        if wait > 0:
-            await say(texts.cooldown.format(viewer=me.name, seconds=int(wait) + 1), event)
-            return
         login = target_login(event.user_input)
         target: Duelist | None = None
         if login is not None:
             if login == viewer.login:
                 await say(texts.self_challenge.format(viewer=me.name), event)
-                return
+                return False
             found = await storage.run(partial(store.player_by_login, login=login))
             if found is None:
                 await say(texts.unknown_player.format(viewer=me.name, target=login), event)
-                return
+                return False
             target = Duelist(id=found[0], name=found[1])
         mine = await storage.run(
             lambda db: (
@@ -231,8 +277,42 @@ def setup_duels[S: BaseModel](
         )
         if not fighter_of(mine, me.name).weapons:
             await say(texts.no_weapon.format(viewer=me.name, player=me.name), event)
-            return
-        challenges.challenge(me, target, clock())
+            return False
+
+        # As in accept(): others can take a challenge while the cards are loaded.
+        unarmed: list[Challenge] = []  # they unequipped their weapons since; keep waiting
+        while opponents := [
+            challenge
+            for challenge in challenges.matching(me.id, target.id if target else None, clock())
+            if challenge not in unarmed
+        ]:
+            if waiting() > duels.max_waiting:
+                await say(texts.busy.format(viewer=me.name), event)
+                return False
+            opponent = opponents[0]
+            fighters = await load_fighters(opponent, viewer)
+            if not fighters[0].weapons:
+                unarmed.append(opponent)
+            elif challenges.remove(opponent):
+                stop_refund(opponent)
+                await drop(challenges.withdraw(me.id, clock()))
+                await fight_and_settle(opponent, viewer, fighters)
+                await complete(event.redemption_id, "fulfilled")
+                return True
+
+        # Nothing is awaited from here until the challenge is in, so two viewers who start
+        # waiting at the same time can't miss each other.
+        wait = challenges.cooldown_left(viewer.id, clock())
+        if wait > 0:
+            await say(texts.cooldown.format(viewer=me.name, seconds=int(wait) + 1), event)
+            return False
+        replaced = challenges.withdraw(me.id, clock())
+        challenge = challenges.challenge(me, target, clock(), redemption_id=event.redemption_id)
+        if event.redemption_id is not None:
+            refunds[event.redemption_id] = ctx.spawn(
+                refund_unanswered(challenge, event.redemption_id), name="duel_refund"
+            )
+        await drop(replaced)
         if target is None:
             text = texts.open_challenge.format(challenger=me.name, timeout=duels.challenge_timeout)
         else:
@@ -246,6 +326,7 @@ def setup_duels[S: BaseModel](
             extra=log_fields(target=target.id if target else None),
         )
         await say(text, event)
+        return True
 
     async def accept(event: ActionTriggered) -> None:
         # Loading the cards takes a moment in which others can answer the same challenge.
@@ -265,7 +346,7 @@ def setup_duels[S: BaseModel](
                     )
                     return
             if challenges.remove(challenge):
-                await fight(challenge, event.viewer, fighters)
+                await fight_and_settle(challenge, event.viewer, fighters)
                 return
         await say(texts.nothing_to_accept.format(viewer=event.viewer.display_name), event)
 
@@ -283,6 +364,18 @@ def setup_duels[S: BaseModel](
 
         a_view, b_view = await storage.run(both_views)
         return fighter_of(a_view, a_name), fighter_of(b_view, b_name)
+
+    async def fight_and_settle(
+        challenge: Challenge, viewer: Viewer, fighters: tuple[Combatant, Combatant]
+    ) -> None:
+        """Fight a challenge that was just taken out, and complete its redemption."""
+        stop_refund(challenge)
+        try:
+            await fight(challenge, viewer, fighters)
+        except Exception:
+            await complete(challenge.redemption_id, "canceled")
+            raise
+        await complete(challenge.redemption_id, "fulfilled")
 
     async def fight(
         challenge: Challenge, viewer: Viewer, fighters: tuple[Combatant, Combatant]
@@ -341,6 +434,7 @@ def setup_duels[S: BaseModel](
         if challenge is None:
             await say(texts.nothing_to_accept.format(viewer=event.viewer.display_name), event)
             return
+        await drop(challenge)
         await say(
             texts.declined.format(
                 challenger=challenge.challenger.name, target=event.viewer.display_name
@@ -382,6 +476,7 @@ def setup_duels[S: BaseModel](
         )
         await say(texts.leaderboard.format(entries=entries), event)
 
+    ctx.subscribe(ServiceStateChanged, on_service_state)
     ctx.action("duel", duel)
     ctx.action("accept_duel", accept)
     ctx.action("decline_duel", decline)

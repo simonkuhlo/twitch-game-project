@@ -40,7 +40,7 @@ If someone gave you an exported collection, use **Import a collection** instead 
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
 - **Inventory**: the cards a player owns, a count per card. (A *collection* is always a set of cards, whoever owns them.)
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
-- **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
+- **Duel**: one viewer challenges another in chat, or two who wait for a duel are matched; their active characters fight, and the overlay replays it.
 - **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
 
 ## Collections
@@ -285,9 +285,26 @@ Default trigger: chat command **`!loadout`**. Dev console: `show_loadout Alice`.
 
 ### `cards.duel`
 
-`!duel @name` challenges a viewer; `!duel` alone is an **open challenge** anyone can accept. See [Duels](#duels). Refused (with a chat reply) if the viewer is still in their `cooldown`, names themselves or someone who has never played, or has no weapon equipped. A new challenge replaces the viewer's pending one.
+`!duel @name` challenges a viewer; `!duel` alone, or the channel point reward, is an **open challenge**: the viewer waits for anyone. If somebody who fits waits already, the two are matched and fight at once, see [Duels](#duels). Refused (with a chat reply) if the viewer names themselves or someone who has never played, has no weapon equipped, is still in their `cooldown` and nobody fits, or if somebody fits but the arena is full (`max_waiting`). A new challenge replaces the viewer's pending one.
 
-Default trigger: chat command **`!duel`**. Dev console: `duel Alice @bob`, `duel Alice`.
+Redemptions are **fulfilled when the viewer gets a duel**, by a match or because someone accepts. In every other case the points are refunded: refused, declined, replaced by a new challenge, nobody came within `challenge_timeout`, or the system (or its Twitch service) is stopped. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
+
+Default triggers: chat command **`!duel`** and the channel point reward **Wait for a duel** (100 points). To change the reward's title or cost, or to remove it, edit the action's triggers in the manager's settings or `config/features/cards.toml`. The list there replaces the default one, so keep the command in it:
+
+```toml
+[[actions.duel.triggers]]
+kind = "chat_command"
+command = "duel"
+
+[[actions.duel.triggers]]
+kind = "channel_points"
+title = "Wait for a duel"
+cost = 250
+```
+
+The reward is on your channel whenever the action is available, also before you have any cards; redeeming it is refunded then. A reward with `requires_input = true` works like `!duel @name`: the viewer types who they challenge.
+
+Dev console: `duel Alice @bob`, `duel Alice`.
 
 ### `cards.accept_duel`
 
@@ -344,7 +361,8 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 
 ## Duels
 
-1. **Challenge.** `!duel @bob` challenges Bob, `!duel` challenges anyone. The challenger needs a weapon equipped. A challenge waits `challenge_timeout` seconds; it then expires without a message. Between two challenges, a viewer waits `cooldown` seconds.
+1. **Challenge.** `!duel @bob` challenges Bob; `!duel` alone or the reward *Wait for a duel* challenges anyone. The challenger needs a weapon equipped. A challenge waits `challenge_timeout` seconds; it then expires without a message. Between two challenges, a viewer waits `cooldown` seconds.
+   - **Match.** If a fitting challenge waits already, the duel starts without `!accept`, whatever the `cooldown`. For a viewer who wants anyone, that is the oldest challenge addressed to them, or else the oldest open one. For a viewer who names somebody, it is that player's challenge, if it is open or addressed to the viewer. Someone who waits but has unequipped their weapons is passed over.
 2. **Answer.** Bob types `!accept` or `!decline`; an open challenge is accepted by whoever types `!accept` first with a weapon equipped. Pending challenges live in memory: a restart forgets them.
 3. **Fight.** On accept, both players' **active characters** (see [Concepts](#concepts)) with their current loadouts fight (the challenger is side 0). The fight is [simulated](#combat) right away; its result is stored and used-up burn traits are removed from the inventory (and from loadouts holding more copies than are left), in one transaction.
 4. **Replay.** The [`cards.duel`](#cardsduel) cue replays the fight in the overlay. Replays play **one after another**: at most `max_waiting` wait while one plays; accepting more is refused ("the arena is full"). Chat gets `starting` when a replay begins and the result (`won` or `draw`) when it ends, so chat doesn't spoil the fight. `!duelstats` already counts a duel whose replay is still waiting.
@@ -812,8 +830,8 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `challenge_timeout` | `60` | Seconds a challenge waits for `!accept` (at least 5) |
-| `cooldown` | `60` | Seconds a viewer waits between two challenges |
+| `challenge_timeout` | `60` | Seconds a challenge waits for `!accept` or a match (at least 5). A reward's points are refunded then |
+| `cooldown` | `60` | Seconds a viewer waits between two challenges. Being matched is always possible |
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |

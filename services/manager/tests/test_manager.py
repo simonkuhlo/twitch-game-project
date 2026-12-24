@@ -506,7 +506,7 @@ async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, co
     request_ = FeatureSettingsRequested(feature="cards")
     reported = await ask(manager, request_, FeatureSettingsReported)
     assert reported.triggers["open_pack"] == ()
-    assert reported.triggers["duel"] == (ChatCommandTrigger(command="duel"),)
+    assert reported.triggers["accept_duel"] == (ChatCommandTrigger(command="accept"),)
     assert reported.locked_triggers == ()
 
     reward = ChannelPointTrigger(title="Open it", cost=5, args={"pack": "gone/pack"})
