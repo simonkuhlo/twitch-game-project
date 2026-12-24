@@ -27,20 +27,43 @@ table.matrix tbody th { text-align: left; }
 table.matrix td.strong { color: #6fdc8c; }
 table.matrix td.weak { color: var(--error); }
 
-.catalog { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; align-items: start; }
-@media (max-width: 900px) { .catalog { grid-template-columns: 1fr; } }
-.catalog .list { max-height: 75vh; overflow: auto; }
-.catalog .list button { width: 100%; text-align: left; display: flex; gap: 8px; align-items: center; }
-.catalog .list button.picked { background: var(--accent); }
-.catalog .list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.catalog .list .changed { color: var(--gold); }
-.catalog .fields, .admin-tool .fields { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
-.catalog .fields .hint { grid-column: 2; margin-top: -6px; font-size: 12px; color: var(--muted); }
+/* The Card catalog page (catalog.js, catalog/). */
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.admin-content .fields { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.fields .hint { grid-column: 2; margin-top: -6px; font-size: 12px; color: var(--muted); }
+.fields > label { align-self: start; padding-top: 6px; }
+.fields .row { margin: 0; }
+.fields select, .fields input, .sentence select { max-width: 100%; min-width: 0; }
+.fields textarea { font: inherit; }
 img.preview { width: 64px; height: 64px; object-fit: contain; }
-.catalog .fields > label { align-self: start; padding-top: 6px; }
-.catalog .fields > textarea { min-height: 0; }
-.catalog .fields span > textarea { min-height: 260px; }
-.catalog .list button.picked .muted { color: inherit; opacity: .8; }
+@media (max-width: 640px) {
+  .admin-content .fields { grid-template-columns: minmax(0, 1fr); }
+  .fields .hint { grid-column: 1; }
+}
+.with-preview { display: flex; gap: 24px; align-items: flex-start; }
+.card-preview { flex: none; display: flex; flex-direction: column; align-items: center; gap: 14px; position: sticky; top: 20px; }
+@media (max-width: 900px) {
+  .with-preview { flex-direction: column-reverse; align-items: stretch; }
+  .card-preview { position: static; flex-direction: row; justify-content: center; }
+}
+.admin-content table.compact { width: auto; }
+table.compact input[type="color"], .fields input[type="color"] { width: 56px; height: 32px; padding: 3px; }
+.check { display: inline-flex; gap: 5px; align-items: center; }
+.checks { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.pick-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; max-height: 340px; overflow: auto; }
+#pack-reward fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+
+/* The rule builder (catalog/rules.js). */
+.rule { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.sentence { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.sentence input.count { width: 76px; }
+.sentence input.stack { width: 190px; }
+.weapon-filter { display: inline-flex; flex-wrap: wrap; gap: 4px 20px; padding: 4px 10px; border: 1px dashed var(--border); border-radius: var(--radius); }
+.with-remove { display: flex; gap: 8px; align-items: flex-start; }
+.with-remove > .sentence { flex: 1; min-width: 0; }
+.effect { margin: 8px 0 0 18px; }
+.rule details { margin: 6px 0 0 18px; }
+.rule details .sentence, .rule details .check { margin-top: 6px; }
 
 .collections { flex-wrap: wrap; }
 .new-collection { margin-top: 10px; }
@@ -48,9 +71,25 @@ img.preview { width: 64px; height: 64px; object-fit: contain; }
 .import-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .import-preview ul { padding-left: 20px; }
 
-.rewards fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.pack-reward { margin-top: 12px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
-.pack-reward h3 { margin: 0; }
-.pack-reward details { margin-top: 8px; }
-.pack-reward details .fields { margin-top: 8px; }
-.pack-reward input[type="color"] { width: 56px; height: 32px; padding: 3px; }
+/* The tabs of a player (player/). */
+.facts { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 0; }
+.fact dt { color: var(--muted); font-size: 14px; }
+.fact dd { margin: 0; font-size: 20px; font-weight: 700; }
+.fact dd .small { font-weight: 400; }
+.gap { width: 14px; }
+.owned-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-compact-w), 1fr)); gap: 14px; margin: 14px 0; }
+.owned-card { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.owned-card.none .card-face { opacity: .45; }
+.copies { display: flex; gap: 4px; }
+.copies input { width: 52px; padding: 2px 4px; text-align: center; }
+.admin-character { display: flex; gap: 16px; align-items: flex-start; }
+.admin-character .card-face { flex: none; }
+.admin-character h3 { margin: 0; }
+/* A group is as wide as its slots, so that groups sit side by side while there is room. */
+.admin-character { --card-compact-w: 116px; --card-compact-h: 100px; }
+@media (max-width: 640px) { .admin-character { flex-direction: column; } }
+.slot-groups { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-top: 10px; }
+.slot-group { width: min(100%, calc(var(--slots) * var(--card-compact-w) + (var(--slots) - 1) * 8px)); }
+.slot-group .group-head { white-space: nowrap; }
+.slot-group .cell { position: relative; }
+.slot-group .cell button { position: absolute; top: 4px; right: 4px; padding: 0 6px; line-height: 20px; background: var(--panel); }

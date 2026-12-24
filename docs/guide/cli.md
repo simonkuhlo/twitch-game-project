@@ -84,7 +84,7 @@ Actions only run if the active scenario offers them; see [scenarios](configurati
 
 ```
 > scene Lobby
-Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout, ...
+Scenario 'lobby': cards.open_pack, cards.show_inventory, cards.show_loadout, ...
 > open_pack Alice
 ```
 
@@ -99,7 +99,7 @@ More examples:
 Chat messages that actions send (e.g. the `!inventory` reply) are printed as `[chat] ...`, whether or not Twitch is connected. Characters the terminal can't show (emoji on some Windows code pages, or when the output is piped) are printed as escapes like `\u2694`:
 
 ```
-> show_collection Alice
+> show_inventory Alice
 [chat] Alice, manage your cards here: http://localhost:8092/f/cards/
 ```
 

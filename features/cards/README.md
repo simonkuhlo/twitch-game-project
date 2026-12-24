@@ -16,9 +16,9 @@ The game ships without cards. Until an enabled [collection](#collections) has at
 
 1. Start the system and open the player page's admin area → **Card catalog** ([who is an admin](../../docs/guide/player-page.md#admin-area)).
 2. **New collection**: give it a name and an id. It is created with the rarities and types of `new_collection` and enabled.
-3. Add at least one character, then weapons, traits and packs, and *Save*.
+3. On its tab **Cards**, create at least one character, then weapons and traits; on **Packs**, the packs.
 4. Restart the system in the manager.
-5. Give each pack a channel point reward on the tab **Rewards** of the same page, *Save rewards*, and restart again. More: [`cards.open_pack`](#cardsopen_pack).
+5. Give each pack a channel point reward: open the pack, tick *Redeemable* under **Reward**, *Save reward*, and restart again. More: [`cards.open_pack`](#cardsopen_pack).
 
 If someone gave you an exported collection, use **Import a collection** instead of steps 2 and 3, see [Sharing collections](#sharing-collections).
 
@@ -28,7 +28,7 @@ If someone gave you an exported collection, use **Import a collection** instead 
 - **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable. Weapons and characters can have a [passive](#passives): an effect that comes with the card.
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. It draws only cards of its own collection. Every pack gets its own channel point reward.
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
-- **Inventory**: per player, a count per card.
+- **Inventory**: the cards a player owns, a count per card. (A *collection* is always a set of cards, whoever owns them.)
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
 - **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
 - **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
@@ -203,10 +203,10 @@ On the [Card catalog page](#card-catalog-editor), **Export** downloads a collect
 
 **The file** contains `collection.toml`, the images its cards and packs use, and `export.toml` (`format`, the version of the file format, and `id`, the collection's id). Rewards, commands, settings, player data, comments and other files in the folder are not in it. Before the download, the page points out missing credits, missing images, and images an import would refuse (those are left out).
 
-**Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: set them on the page's tab [**Rewards**](#card-catalog-editor).
+**Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: set them on [each pack's page](#card-catalog-editor).
 
 - **You already have a collection with this id:** either *update* it, after seeing which cards are new, changed and removed and how many copies players own, or install the file under another id. Updating replaces the whole collection, your own changes included. Players keep their copies; those of cards that still exist stay usable.
-- **Updates that don't fit are refused**, e.g. if a reward opens a pack the new version doesn't have. Switch the reward off on the tab **Rewards** first.
+- **Updates that don't fit are refused**, e.g. if a reward opens a pack the new version doesn't have. Switch the reward off on the pack's page first.
 - **Files from others are not trusted.** Refused are: names leading out of the folder, links, anything but PNG, JPG and WebP images (SVG can contain scripts), images whose content is something else, packs with more than `max_pack_cards` cards, and everything over the [limits](#settings).
 
 **Nothing is deleted.** *Remove collection*, and updating one, move the old folder to `data/cards/removed/<id>-<date>/`. To get it back, move it to `data/cards/collections/<id>/`. Delete what you don't need any more yourself.
@@ -237,7 +237,7 @@ The viewer opens a pack:
 4. The [`pack_opened`](#cardspack_opened) cue shows them in the overlay.
 5. A channel point redemption is marked fulfilled. If something fails before the cards are stored (e.g. the database isn't writable), the handler fails and the game host refunds the redemption; no cue is shown.
 
-There are no default triggers, since no packs ship. The simple way to give a pack a channel point reward is the tab **Rewards** of the [Card catalog page](#card-catalog-editor). Everything else, like a chat command that opens a pack, goes into the manager's settings or `config/features/cards.toml`, where the tab saves its rewards too:
+There are no default triggers, since no packs ship. The simple way to give a pack a channel point reward is the pack's page in the [Card catalog](#card-catalog-editor). Everything else, like a chat command that opens a pack, goes into the manager's settings or `config/features/cards.toml`, where that page saves its rewards too:
 
 ```toml
 [[actions.open_pack.triggers]]
@@ -251,7 +251,7 @@ Every trigger of this action must have an `args.pack`. A pack that an enabled co
 
 Dev console: `open_pack Alice pack=western/starter`, or `open_pack Alice` for the first trigger's pack.
 
-### `cards.show_collection`
+### `cards.show_inventory`
 
 The bot replies in chat, as a reply to the viewer's message, with a link to the player page where the viewer manages their character and inventory:
 
@@ -261,7 +261,7 @@ Alice, manage your cards here: http://localhost:8092/f/cards/
 
 The URL comes from the running player page (`config/web.toml`), or from `settings.player_page_url` when set as an override. The text comes from `settings.texts.player_page` (`{viewer}`, `{url}`); when no URL is available, `settings.texts.player_page_unavailable` is used.
 
-Default trigger: chat command **`!inventory`**. Dev console: `show_collection Alice` (the reply is printed as `[chat] ...`).
+Default trigger: chat command **`!inventory`**. Dev console: `show_inventory Alice` (the reply is printed as `[chat] ...`).
 
 ### `cards.show_loadout`
 
@@ -576,7 +576,7 @@ The first line also has the version of the replay's data (`DATA_VERSION` in [`du
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`: choice among the characters the viewer may play, the active character's loadout editor, the collection (character cards included), and their duels (stats and the latest `duels.page_history` duels). See the guide for what viewers see.
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/inventory` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
 
 Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
@@ -584,13 +584,24 @@ API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `missing` (the enabled collections' cards the player doesn't own, as groups of `kind`, `kind_name`, `rarity` and `count`: which cards they are is never sent), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
-The loadout editor works with drag and drop (and buttons as a fallback); what each drop does is described in the [guide](../../docs/guide/player-page.md#what-viewers-see). Every edit stays on the page until *Save*.
+Every edit of a loadout stays on the page until *Save*, so a duel never uses a half-finished one.
 
-Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), `pages/` (the page: `index.html`, `app.js`, `cards.css`; `card.js` and `card.css` the [card face](#card-face); `loadout.js` holds the edits as pure functions, the rules the page checks before the server does; `drag.js` the drag and drop on Pointer Events, for mouse and touch).
+Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), and in `pages/`:
+
+| File | Contents |
+|------|----------|
+| `index.html`, `app.js`, `cards.css` | The page and its tabs |
+| `tabs/loadout.js` | Loadout tab: the slots, and the picker for the selected row |
+| `tabs/inventory.js`, `tabs/duels.js` | The other tabs |
+| `tabs/filters.js` | Search, filters and sorting, shared by the picker and the inventory |
+| `tabs/details.js` | One card in full, in a dialog |
+| `loadout.js` | Edits as pure functions: the rules the page checks before the server does, and why a card doesn't fit (`placement`) |
+| `drag.js` | Drag and drop on Pointer Events, for mouse and touch |
+| `card.js`, `card.css` | The [card face](#card-face) and the look of the slots, shared with the admin area |
 
 ## Card face
 
@@ -598,8 +609,8 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 
 | Variant | Rows, top to bottom | Used by |
 |---------|---------------------|---------|
-| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | Player page collection; overlay pack opening with `reveal.card_variant = "detailed"` |
-| **compact** | Image, name; in the overlay also one short line by kind | Player page loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
+| **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | The details of a card on the player page; overlay pack opening with `reveal.card_variant = "detailed"` |
+| **compact** | Image, name; in the overlay also one short line by kind | Player page inventory, picker, loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
 On the player page the details have **pages** with tabs directly below the info bar, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for; the tabs also show if that is just one, so all cards look alike. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
 
@@ -619,17 +630,24 @@ The overlay's compact card has one line under the name, in the theme's accent co
 | `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
 | `character` | Health (*100 HP*) |
 
-The card only draws the card: counts (*×2*, *1 of 2 free*), buttons, the *Equip to…* menu and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
+The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
 ## Admin panel
 
-In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature shows a panel titled `admin_title` for the selected player: duel stats, active character (only characters they own can be chosen; a stored choice they no longer own is pointed out), *Give a pack*, the whole catalog with owned counts (character cards included: setting a count gives or takes a character), every character's loadout and the latest `duels.admin_history` duels, all editable. The admin search finds every player in `players` by login or display name. What admins see and can do is described in the guide.
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds four tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
 
-API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Ids in paths are the prefixed ones (`.../cards/western/colt`). Every route answers `404` for a player the feature doesn't know; changes answer with the new panel data and are logged with the admin's login.
+- **Overview**: active character, cards owned, duel results.
+- **Inventory**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
+- **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout, drawn as slots like on the cards page: used and total per slot group, each card as wide as its size.
+- **Duels**: the latest `duels.admin_history` duels, to delete.
+
+The player list finds every player in `players` by login or display name and gets three columns: cards owned (every copy), duels won and lost. What admins see and can do is described in the guide.
+
+API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header). Ids in paths are the prefixed ones (`.../cards/western/colt`). Every route answers `404` for a player the feature doesn't know; changes answer with the new player data and are logged with the admin's login.
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, then cards owned but no longer in the catalog with `known: false`), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
 | `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
 | `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |
@@ -651,8 +669,11 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 |-------|------|-----------------|
 | `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `author`, `license`, `version`, `enabled`, `cards` and `packs` (counts), `restart_needed`, `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
-| `GET /collections/<id>` | | `collection` (as in the file), `version`, `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `json_schema` (of everything but the cards), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `images` (paths of those there), `image_types`, `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
-| `PUT /collections/<id>` | `{"collection": {...}, "version": "<from GET>"}` | Writes the whole file: `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` inside the collection, e.g. `["cards", 3, "damage"]`, and `message`). Refused too if the enabled collections no longer fit the settings, e.g. a reward opens a deleted pack |
+| `GET /collections/<id>` | | `collection` (as in the file), `versions` (of its parts, for saving them: `cards` and `packs` by id, `rarities`, `details`), `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `default_images` (kind → URL for cards without one), `images` (paths of those there), `image_types`, `rule_options` (the `triggers`, `stats` and `targets` rules can name; `own_attacks` and `blockable`: triggers with special rules), `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
+| `PUT /collections/<id>/cards/<card>`, `PUT /collections/<id>/packs/<pack>` | `{"item": {...}, "version": "<from GET>"}`, `version` `null` to create it | Saves one card or pack; its `id` can't be changed afterwards. All saves of a part answer `outcome` (`saved`, `invalid`, `stale`: somebody else changed this part), `message` and `problems` (each `path` inside the part, e.g. `["stats", "accuracy"]`, or empty if it concerns something else too, and `message`). The whole collection is checked each time, also against the settings, e.g. whether a reward opens a deleted pack |
+| `DELETE /collections/<id>/cards/<card>?version=<v>`, `.../packs/<pack>?version=<v>` | | Deletes one, answers the same |
+| `PUT /collections/<id>/rarities` | `{"item": {"rarities", "weapon_types", "action_types"}, "version"}` | Saves the three lists |
+| `PUT /collections/<id>/details` | `{"item": {"name", "author", "license", "description", "version"}, "version"}` | Saves name and credits |
 | `GET /collections/<id>/rewards` | | `packs` (of the saved collection: `id` with prefix, `name`, `reward` (`title`, `cost`, `prompt`, `cooldown_seconds`, `background_color`) or `null`, `suggested` reward, `others`: what else opens it), `version` (of the config file), `locked` (set in a `.local.toml` file or environment variable), `restart_needed`, `title_limit` and `prompt_limit` (characters Twitch allows). `409` while the collection or the saved settings are invalid, `503` while no manager runs |
 | `PUT /collections/<id>/rewards` | `{"rewards": {"<pack id>": {...} or null}, "version": "<from GET>"}` | Sets or removes the rewards of the given packs through the manager; all other triggers stay. Answers `outcome` (`saved`, `invalid`, `stale`), `message`, `problems` (each `path` is the pack id and the field). `404` for an unknown pack, `409` / `503` as above |
 | `PUT /collections/<id>/enabled` | `{"enabled": true}` | Changes `collections` through the manager. `409` if the settings can't be saved, `503` while no manager runs |
@@ -663,7 +684,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin/` (routes of the panel, Balancing and Simulators), `collections/` (`api.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/admin.js` (the panel), `pages/balance.js` and `pages/catalog.js` with `pages/rewards.js`, `pages/sharing.js` and `pages/fields.js` (the tool pages), `pages/admin-tools.css`.
+Code: `admin/` (routes of the player tabs, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/balance.js` and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
 
 ### Balancing
 
@@ -673,7 +694,7 @@ Sides alternate between duels, so the engine's side order can't skew the result,
 
 ### Simulators
 
-The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data:
+The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data. Each simulator is a tab with an address of its own (`.../simulators/pack`, `.../simulators/duel`); what was entered stays when switching:
 
 - **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
 - **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no burn traits are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
@@ -683,17 +704,20 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 ### Card catalog editor
 
-The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). Pick one at the top (or **New collection**, or **Import a collection**). **Enable** / **Disable**, **Export** and **Remove collection** concern the whole collection (see [Sharing collections](#sharing-collections)); disabling and removing first say what is affected: copies players own, rewards, default character, starter cards. Below:
+The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). It lists them with their number of cards and packs and their state; below are **New collection** and **Import a collection**. Each collection, card and pack has a page of its own, so reload, Back and bookmarks work. A collection has four tabs:
 
-- **Cards**: search and filter by kind, rarity colours, *New card*, *Duplicate* and *Delete*, an image chosen from the collection's or uploaded, dropdowns for rarity, weapon and action type, a damage-per-second estimate for weapons, and inputs for a character's stats. Weapons and characters have *Add a passive* / *Remove* with inputs for its name and text. A trait's or passive's `rules` and a character's `slots` are edited as JSON.
-- **Packs, rarities and credits**: images of the packs, a form for everything else in the collection, and buttons to put the rarities in order.
-- **Rewards**: every saved pack with a switch *Redeemable*. Switched on, the pack gets a channel point reward with a title, cost and description (suggested by `new_reward`), and under *More* a cooldown and a color. The tab's name says how many packs viewers can't open. Chat commands and further rewards that open a pack are named, but edited in the manager.
+- **Cards**: a list to search, filter by kind and rarity, and sort. *New* creates a card, a name opens one, with *Duplicate* and *Delete*. Next to the form, the card is shown as players see it, updated as you type. Weapons get a damage-per-second estimate, characters a table of their slot groups (name, number, accepted kinds; the order is the order auto-equip fills them). A card's image is chosen from the collection's or uploaded.
+- **Packs**: the list shows what opens each pack. A pack's page has the numbers of cards and the rarities with their weights and the resulting chances, which cards it contains, and its **reward**.
+- **Rarities & types**: rarities with name, color and order, and the weapon and action types, each with the number of cards using it.
+- **Details**: name and credits, and what concerns the whole collection: **Enable** / **Disable**, **Export** and **Remove collection** (see [Sharing collections](#sharing-collections)). Disabling and removing first say what is affected: copies players own, rewards, default character, starter cards.
 
-Rewards belong to your channel, not to the collection, so the tab has **its own *Save rewards***: it writes the `open_pack` triggers to `config/features/cards.toml` through the manager, and like everything here they are used after a system restart. Two rewards can't have the same title. A pack that still has a reward can't be deleted: switch it off and save the rewards first (no restart needed in between).
+**The rule builder** edits what a trait, or the passive of a weapon or character, does: *When* (trigger) *with* (weapons) → (effect). A rule can have several effects, a card several rules. It writes the [rules](#traits) described above and offers only what works together, e.g. blocking only before a hit lands. Under *More* are a limit per fight, named stacks, and for a weapon's passive whether it concerns the fighter's other weapons too. Changing the trigger drops what no longer fits it.
 
-*Save* checks the collection and writes its `collection.toml`; problems come back next to the card or field. Comments in the file are lost. Uploaded images are stored in the folder at once; one no card uses does no harm and isn't exported. You can also put images into the folder yourself, which the page shows. Changes are used **after a system restart** (the page says so while the file differs from what runs). Changing a card's `id` or deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
+**Saving**: every page has its own *Save* and asks before unsaved changes are lost. The server checks the whole collection each time and says what is wrong; nothing is written then. If somebody else changed the same card meanwhile, you are told instead of overwriting it; different cards don't get in each other's way. If several parts of a `collection.toml` edited by hand are broken, fix them in the file: the page can only save a part once the rest is valid. Comments in the file are lost. Uploaded images are stored in the folder at once; one no card uses does no harm and isn't exported. You can also put images into the folder yourself. Changes are used **after a system restart** (the page says so while the file differs from what runs).
 
-Creating, enabling, disabling, removing and the rewards need the manager (`tgame run` or `tgame dev`), because they change the config file; editing a collection doesn't.
+**Ids** of cards, packs, rarities and slot groups are made from the name (a card's or pack's can be typed instead) and are fixed once saved, since players' copies, loadouts and rewards refer to them. Deleting a card that players own keeps their copies in the database, but they are ignored (see [Data](#data)); the page warns first.
+
+**A pack's reward** is a channel point reward with a title, cost, description, cooldown and color, suggested by `new_reward`. It belongs to your channel, not to the collection, so it has **its own *Save reward***: it writes the `open_pack` triggers to `config/features/cards.toml` through the manager. Two rewards can't have the same title. Chat commands and further rewards that open the pack are named, but edited in the manager. A pack that still has a reward can't be deleted: switch *Redeemable* off and save the reward first (no restart needed in between).
 
 ## Settings
 
@@ -708,14 +732,15 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `collection_limits` | table | see below | How big imported collections and uploaded images may be |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ "western/colt" = 1 }` (the quotes are needed because of the `/`) |
-| `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_collection` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
+| `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_inventory` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
-| `admin_title` | text | `"Cards"` | Heading of this feature's panel in the [admin area](#admin-panel) |
+| `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-panel) where several features have tabs for a player |
+| `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-panel) in the admin area |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
@@ -740,6 +765,18 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
 | `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
+`[settings.admin_labels]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `overview_tab` | `"Overview"` | Tab with the player's numbers |
+| `inventory_tab` | `"Inventory"` | Tab with their cards |
+| `characters_tab` | `"Characters"` | Tab with their characters and loadouts |
+| `duels_tab` | `"Duels"` | Tab with their duels |
+| `owned_column` | `"Cards"` | Column of the player list: cards owned |
+| `wins_column` | `"Won"` | Column of the player list: duels won |
+| `losses_column` | `"Lost"` | Column of the player list: duels lost |
+
 `[settings.balancing]`:
 
 | Key | Default | Meaning |
@@ -762,7 +799,7 @@ Creating, enabling, disabling, removing and the rewards need the manager (`tgame
 | `max_waiting` | `3` | Replays that may wait while one plays; accepting more is refused |
 | `leaderboard_size` | `5` | Players listed by `!leaderboard` (1–20) |
 | `page_history` | `10` | Latest duels a viewer sees on their [cards page](#player-page) (0–100; 0: only the stats) |
-| `admin_history` | `50` | Latest duels of a player the [admin panel](#admin-panel) lists (1–1000) |
+| `admin_history` | `50` | Latest duels of a player the [admin area](#admin-panel) lists (1–1000) |
 | `replay` | see below | Replay speed, timing and texts |
 | `texts` | see below | Chat texts of duels |
 
@@ -918,7 +955,8 @@ src/tg_feature_cards/
   saving.py       changing the feature's own settings through the manager
   collections/    library.py: collections on disk, and the game's catalog of the enabled ones;
                   sharing.py: a collection as one file; rewards.py: triggers seen per pack;
-                  api.py, sharing_api.py, rewards_api.py: the Card catalog page's API
+                  api.py, editing.py (saving one card, pack, ...), sharing_api.py, rewards_api.py:
+                  the Card catalog page's API
                   (admin.py: what they share)
   duels/          stream.py: challenges, the fight, the replay queue, stats; replay.py: a fight's
                   timeline → the data of the `cards.duel` cue; history.py: fought duels for the pages
@@ -964,7 +1002,7 @@ triggers = [
   { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "western/starter" } },
 ]
 
-[actions.show_collection]
+[actions.show_inventory]
 triggers = [{ kind = "chat_command", command = "deck" }]
 ```
 

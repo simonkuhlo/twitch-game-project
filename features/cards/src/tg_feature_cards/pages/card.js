@@ -1,4 +1,4 @@
-// The card face: one card, in one of two variants. Used by the collection, the loadout and
+// The card face: one card, in one of two variants. Used by the inventory, the loadout and
 // the drag ghost. It only draws the card; counts, buttons and drag handlers belong to the
 // page around it (app.js).
 //

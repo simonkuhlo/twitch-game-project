@@ -1,6 +1,6 @@
 # Player page
 
-A web page where viewers log in with their Twitch account and use what the game's features offer them. With the [cards feature](../../features/cards/README.md): pick a character, equip cards into its slots, and browse their collection.
+A web page where viewers log in with their Twitch account and use what the game's features offer them. With the [cards feature](../../features/cards/README.md): pick a character, equip cards into its slots, and browse their inventory.
 
 The game host serves it while the system runs: **http://localhost:8092/**. Settings are in [`config/web.toml`](configuration.md#webtoml).
 
@@ -10,16 +10,15 @@ By default only this computer can open it. It can also be opened to your home ne
 
 1. **Log in** with Twitch (see below). The page only learns who they are: their Twitch id, login name and display name. It gets no permissions on their account and keeps no Twitch token.
 2. The **start page** lists the pages of the enabled features, e.g. *Your cards*.
-3. A feature's page, e.g. the cards page:
-   - **Character**: the characters the viewer can play, with their stats and slots: the default character, and every character whose card they own. *Play as …* makes one the active character. Shown once they have more than one.
-   - **Loadout**: the active character's slot groups, each shown as its slots (a card of size 2 covers two). Cards are equipped by **drag and drop**:
-     - from the collection onto a slot: an empty slot adds the card at the end of the group; a card adds it before that card, or replaces it if the group is full (the replaced card goes back to the collection);
-     - onto another card of the same group: moves it to that position (the order matters in combat);
-     - onto a slot of another group: moves it there, or swaps the two cards if that group is full;
-     - back onto the collection: takes it out.
-
-     While dragging, groups that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels. The buttons still work too: *Remove* takes a card out, the collection's *Equip to…* adds one at the end of a group. *Save* stores the loadout; *Undo* discards changes. The page only offers moves the rules allow, and the server checks them again when saving.
-   - **Collection**: every card the viewer owns, rarest first, each as a detailed card (name and slot size, image, kind and rarity, details such as weapon stats) with its copies and how many are still free below it. Loadout slots show the cards small (image and name). Character cards are in it too; they can't be equipped, the active one is marked *Active*.
+3. A feature's page, e.g. the cards page. It has three tabs, each with its own address, so reload, Back and bookmarks work:
+   - **Loadout**: the slots of one character, and next to them the cards for the selected row.
+     - **Characters**: the default character, and every character whose card the viewer owns (shown once there is more than one). Choosing one opens its loadout; *Play as …* makes it the active character, the one that fights.
+     - **Rows**: each slot group is a row showing its slots; a card of size 2 covers two. Click a row to see the cards for it, with search, filters and sorting. The slots stay in place while the cards scroll. On a phone, the cards open over the page; *Done* or Back closes them.
+     - **Equip** (or a click on the card) puts a card at the end of the row. Cards that can't go there right now are listed below with the reason, e.g. *Needs 2 slots, 1 free* or *Your only copy is in Traits*. *Move here* takes such a copy out of its other row, *Replace…* and *Swap with…* let it take the place of a card in the row.
+     - Below an equipped card: **‹** and **›** change the order (a character attacks with the first weapon that is ready), **i** shows the card's details, **×** takes it out.
+     - **Drag and drop** does the same: from the cards onto any row, between slots, and back onto the cards to take a card out. An empty slot adds the card at the end of the row; a card moves aside, or is replaced or swapped if the row is full. Rows that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels.
+     - *Save* stores the loadout, *Undo* discards the changes; leaving with unsaved changes asks first. Until then, duels use the saved loadout. The server checks the rules again when saving.
+   - **Inventory**: every card the viewer owns, rarest first, with the number of copies, and how many of all cards they have found. Search (name, type, description), filters by kind, rarity, weapon type and size, and sorting; they are part of the address. Cards still to find are shown as **?** with only their kind and rarity. Click a card for its details and which characters have it equipped.
    - **Duels**: wins, losses, draws and win rate, and their latest duels (result, opponent, characters, length, time).
 
 A viewer's data is the same everywhere: cards pulled on stream appear on the page (after a reload), and `!loadout` in chat shows the loadout saved here.
@@ -34,22 +33,24 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 - **Logins in `admins`** in [`config/web.toml`](configuration.md#webtoml), e.g. `admins = ["my_mod"]` for moderators.
 - **Dev logins** only when listed by their id, e.g. `admins = ["dev-Tester"]`. A dev login can pick any name, so the name alone never makes it an admin.
 
-**Using it:** type part of a login or display name on the left (empty lists everyone); pick a player. Every feature with admin tools shows a panel for them. The address keeps the player (`/admin?player=<id>`), so a reload or a bookmark opens them again. With the [cards feature](../../features/cards/README.md#admin-panel):
+**Finding your way:** the menu on the left leads to the *Players*, to pages of the features and to their *Tools*. Every page has an address of its own, so reload, Back and bookmarks work. Leaving a page with unsaved changes asks first. (Older links, `/admin?player=<id>` and `/admin?tool=...`, still lead to the right page.)
 
-- **Duel stats** (won, lost, drawn) and the **active character**: only characters the player owns (or the default one) can be chosen. If they chose a character whose card they no longer have, the panel says so; they play the default one until they get the card again.
-- **Give a pack**: opens a pack for the player, silently (no overlay, no chat), and shows what was pulled.
-- **Collection**: every card of the catalog with how many copies the player owns; type a number and *Set* (0 takes the card away). *Owned only* hides the rest. Taking copies away also unequips them. Character cards are listed too: giving one lets the player play that character.
-- **Loadouts** of every character; *×* removes an equipped card.
+**Players** lists everyone the game knows. Search by login or display name, and click a column's heading to sort (again to turn the order around). With the cards feature, the list shows how many cards each player owns and the duels they won and lost. Click a name to open the player.
+
+**One player** has a page with tabs. With the [cards feature](../../features/cards/README.md#admin-panel):
+
+- **Overview**: the active character, how many cards they own, their duel results.
+- **Inventory**: the cards the player owns, with search, filters by kind and rarity, and sorting; *All cards* instead of *Owned* shows the rest of the catalog too. **−** and **+** take or give one copy; or type a number and press Enter (0 takes the card away). *Give card* gives one copy of any card, *Open pack for them* opens a pack, silently (no overlay, no chat), and shows what was pulled. Taking copies away also unequips them. Character cards are included: giving one lets the player play that character. **Take all cards** removes every card and loadout and resets the character. Duels stay.
+- **Characters**: the characters the player can play, each with its loadout as slots: every group shows how many are used and how many there are (*2 / 3*), a card is as wide as the slots it takes, and free slots are marked *empty*. *Make active* switches to a character, *×* removes an equipped card. If they chose a character whose card they no longer have, the page says so; they play the default one until they get the card again.
 - **Duels**, the latest 50 (`duels.admin_history`): *Delete* forgets one duel, *Delete all duels* all of the player's. Their opponents' stats change too; cards burned in those duels stay used up.
-- **Take all cards**: removes every card and loadout and resets the character. Duels stay.
 
 Changes apply at once and are logged with the admin's login (manager log, `data/logs/tgame.jsonl`).
 
-**Tool pages:** features can add pages that aren't about one player; they show as tabs next to *Players* (`/admin?tool=<feature>/<key>`). The cards feature has three:
+**Pages and tools:** features can add pages that aren't about one player (`/admin/f/<feature>/<key>`). The cards feature has a page and two tools:
 
-- **Card catalog**: create, import, export, enable and remove collections, and edit their cards (search, duplicate, delete, weapon stats, passives, rarity, images to upload), packs, rarities and credits. The game ships without cards, so this is where a new installation starts. *Save* writes the collection's folder in `data/cards/collections/`; the game uses it after a **system restart** in the manager. Creating, enabling and removing a collection needs `tgame run` or `tgame dev` (the manager). See the [cards README](../../features/cards/README.md#card-catalog-editor).
+- **Card catalog**: create, import, export, enable and remove collections, and edit their cards, packs (with the channel point reward that opens each), rarities and credits, each on a page of its own. A card is shown as players see it while you edit it, and what traits and passives do is put together from dropdowns. The game ships without cards, so this is where a new installation starts. *Save* writes to the collection's folder in `data/cards/collections/`; the game uses it after a **system restart** in the manager. Creating, enabling and removing a collection needs `tgame run` or `tgame dev` (the manager). See the [cards README](../../features/cards/README.md#card-catalog-editor).
 - **Balancing**: build loadouts (or copy a player's), simulate many duels between every pair, read the win rates. See the [cards README](../../features/cards/README.md#balancing).
-- **Simulators**: play a pack opening (rolled from a pack, or with picked cards) or one real duel replay on the overlay, to try out overlay styling. A test duel can have several fighters per side, set up by hand, at random or from players' loadouts. For duels, a form changes the replay settings (speed, times, texts) for this one replay, or saves them; what the replay looks like is designed in the [combat lab](../../features/cards/README.md#combat-lab). Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
+- **Simulators**: play a pack opening (tab *Pack opening*: rolled from a pack, or with picked cards) or one real duel replay (tab *Duel replay*) on the overlay, to try out overlay styling. A test duel can have several fighters per side, set up by hand, at random or from players' loadouts. For duels, a form changes the replay settings (speed, times, texts) for this one replay, or saves them; what the replay looks like is designed in the [combat lab](../../features/cards/README.md#combat-lab). Changes no player data and posts nothing in chat. See the [cards README](../../features/cards/README.md#simulators).
 
 ## Logging in
 

@@ -230,16 +230,17 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - The **router** is served under `/f/<key>/api/`, here `GET /f/duel/api/wins`. A route that takes a `CurrentViewer` parameter gets the logged-in `Viewer` (the same `id` as `ActionTriggered.viewer.id` from Twitch); without a login the request is answered with `401` before the route runs.
 - **Changes** (`POST`, `PUT`, `DELETE`) only reach a route with the `X-Tgame` header; the shared `api()` helper sends it. Check every rule on the server again: the page is only a convenience.
 - **`pages`** is a folder in the feature package with an `index.html`, served under `/f/<key>/` and listed on the start page with `title`. The feature's `assets/` folder is served under `/f/<key>/assets/` too (images for cards etc.); files in the project's override folder (`assets/<key>/...`) replace them, like in the overlay.
-- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables.
+- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables; `<Page wide>` uses more of a large screen.
+- **Addresses:** a page can have addresses below its own, e.g. a tab per topic at `/f/<key>/<tab>`. Every address there that names no file shows the same `index.html`, which reads it: call `useRouter("/f/<key>")` once, then use plain links, `pathBelow(useLocation().path, "/f/<key>")`, `useQueryState` for search and filters, and `useLeaveGuard` for unsaved changes ([frontend kit](architecture.md#frontend-kit)). Style the links between tabs with `.tab-links`. A Twitch login returns to the address it started from. Name scripts and styles by absolute URL (`/f/<key>/app.js`), since the page is shown at any depth; `api` and `assets` can't be used as names. Example: `features/cards/src/tg_feature_cards/pages/app.js`.
 - A form for a settings-like model (admin tools, for example) needn't be written by hand: the kit's [schema form](architecture.md#the-schema-form) builds one from a JSON schema (`import { SchemaForm } from "/static/common/form/form.js";`).
-- Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`.
+- Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`. To try the pages in a browser, serve them with `PageFiles` from `tg_runtime`, like the game host does; see `features/cards/tests/test_card_pages.py`.
 
 ### Admin area
 
-The player page has an [admin area](../guide/player-page.md#admin-area) at `/admin`: an admin searches for a player and sees one panel per feature. Contribute yours in `setup`, after `ctx.web(...)`:
+The player page has an [admin area](../guide/player-page.md#admin-area) at `/admin`: a list of all players, a page with tabs for each player, and pages and tools that aren't about one player. Contribute yours in `setup`, after `ctx.web(...)`:
 
 ```python
-from tg_runtime import CurrentAdmin
+from tg_runtime import CurrentAdmin, PlayerRow
 
 
 def admin_router(storage: FeatureStorage) -> APIRouter:
@@ -254,23 +255,27 @@ def admin_router(storage: FeatureStorage) -> APIRouter:
     return router
 
 
-async def find_players(query: str, limit: int) -> list[Viewer]:
-    return await storage.run(partial(players_matching, query=query, limit=limit))
+async def find_players(query: str) -> list[PlayerRow]:
+    found = await storage.run(partial(players_matching, query=query))
+    return [PlayerRow(player, {"wins": wins}) for player, wins in found]
 
 
 ctx.admin(
     title="Duels",
     router=admin_router(storage),
-    panel="admin.js",
+    tabs={ctx.settings.wins_title: "player/wins.js"},
     find_players=find_players,
+    columns={"wins": ctx.settings.wins_title},
     tools={ctx.settings.tuning_title: "tuning.js"},
 )
 ```
 
 - The **router** is served under `/f/<key>/api/admin/`, here `DELETE /f/duel/api/admin/players/<id>/wins`. The server lets only admins through, for every route of it, whether the route asks for `CurrentAdmin` or not. Take `CurrentAdmin` when you want to know who made the change (log it).
-- **`find_players(query, limit)`** returns up to `limit` of your players whose login or display name contains `query` (any case; empty: anyone). The search merges all features' answers by id, exact logins first. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
-- **`panel`** is a module in your `pages` folder exporting `PlayerPanel({ player })` (`player` is a `Viewer`: `id`, `login`, `display_name`). It is shown under `title` for the selected player. Import helpers from `/static/player.js` like a page does; `ActionButton` disables itself while its request runs and can ask for confirmation. `/static/admin.css` styles tables, `.row`, `button.danger` and `.notice` inside the panel.
-- **`tools`** maps titles to modules in the same folder that export `AdminPage()`: pages of the admin area that aren't about one player (the cards feature's *Balancing* and *Card catalog*). They show as tabs next to *Players*. This is where a feature's admin pages go; the manager UI has no feature pages (decision #80). A tool page runs inside the shared admin page, so it loads its own styles with `loadStyles("/f/<key>/x.css")` from `/static/player.js`. Take titles from settings, like every text.
+- **`tabs`** maps titles to modules in your `pages` folder that export `PlayerTab({ player, base })` (`player` is a `Viewer`: `id`, `login`, `display_name`). Give each topic a tab of its own instead of one long page. If several features have tabs, `title` is put in front of theirs.
+- **`find_players(query)`** returns all of your players whose login or display name contains `query` (any case; empty: everyone), each as a `PlayerRow` with values for your **`columns`** (key → title). The player list merges the features' answers by id, sorts them, and only then cuts the list, so sorting covers everybody. Use one type per column; numbers are sorted as numbers. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
+- **`pages`** and **`tools`** map titles to modules that export `AdminPage({ base })`: pages that aren't about one player. A page has an entry of its own in the menu (the cards feature's *Card catalog*), tools are listed together under *Tools* (*Balancing*, *Simulators*). This is where a feature's admin pages go; the manager UI has no feature pages (decision #80).
+- **Addresses:** the module's file name without its ending is part of the address: `/admin/players/<id>/<feature>/<name>` for a tab, `/admin/f/<feature>/<name>` for a page or tool. `base` is that address. Everything below it is yours: use plain links (`<a href=${`${base}/deep`}>`) and read where you are with `pathBelow(useLocation().path, base)`; the page isn't loaded again. Keep search and filters in the address with `useQueryState`, and ask before unsaved changes are lost with `useLeaveGuard`.
+- **Building blocks** from `/static/player.js`: `SearchBox`, `Choice` and `DataTable` for lists, `ActionButton` (disabled while its request runs, can ask for confirmation), the rest of the [frontend kit](architecture.md#frontend-kit). `/static/admin.css` styles tables, `.tab-links`, `.row`, `button.danger` and `.notice`. Modules run inside the shared admin page, so load your own styles with `loadStyles("/f/<key>/x.css")`. Take titles from settings, like every text.
 - Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/admin/`.
 
 ### Editing the feature's own settings and triggers
@@ -301,7 +306,7 @@ result = await ctx.save_triggers("roll", triggers, version=reported.version)
 - `triggers` is empty while the saved config is invalid: look at `error` before you change anything.
 - An action in `locked_triggers` is set in a local file or environment variable and can't be saved.
 
-**Keep the admin panel complete.** Whatever a feature stores about a player must be visible and editable in its admin panel. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and panel, its tests and the admin section of its README in the same change.
+**Keep the admin area complete.** Whatever a feature stores about a player must be visible and editable in its admin tabs. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and panel, its tests and the admin section of its README in the same change.
 
 ### Dev commands
 

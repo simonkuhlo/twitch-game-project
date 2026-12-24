@@ -7,7 +7,7 @@ import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx2
 import pytest
@@ -321,9 +321,56 @@ async def test_redirect_login(tmp_path: Path, twitch: FakeTwitch, pages: Path, b
         assert ("Secure" in session) is (base == PUBLIC)
 
 
-@pytest.mark.parametrize("target", ["https://evil.example/", "//evil.example", "/api/session"])
-async def test_a_login_only_leads_to_known_pages(tmp_path: Path, twitch: FakeTwitch, target: str):
+async def test_a_login_returns_to_the_admin_page_it_started_from(
+    tmp_path: Path, twitch: FakeTwitch
+):
+    page = "/admin/players/dev-A%20b.c/cards/duels"
     async for client in client_for(tmp_path, twitch, login="redirect"):
+        answer = await start_redirect(client, twitch, f"/login/twitch?{urlencode({'next': page})}")
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == page
+
+
+async def test_a_login_returns_to_the_feature_page_it_started_from(
+    tmp_path: Path, twitch: FakeTwitch, pages: Path
+):
+    page = "/f/demo/loadout/hunt%2Fgunslinger"
+    async for client in client_for(tmp_path, twitch, pages, login="redirect"):
+        answer = await start_redirect(client, twitch, f"/login/twitch?{urlencode({'next': page})}")
+        response = await client.get("/login/callback", params=answer)
+        assert response.headers["location"] == page
+
+
+async def test_feature_pages_have_addresses_below_their_own(client: httpx2.AsyncClient):
+    script = await client.get("/f/demo/missing.js", headers={"accept": "*/*"})
+    assert script.status_code == 404
+    client.headers["accept"] = "text/html,*/*;q=0.8"  # what a browser asks for a page
+    for path in ("/f/demo/", "/f/demo/loadout", "/f/demo/loadout/hunt%2Fv1.5"):
+        response = await client.get(path)
+        assert (response.status_code, response.text) == (200, "<p>demo page</p>"), path
+    for path in ("/f/demo/api/missing", "/f/demo/assets/missing", "/f/no/x"):
+        assert (await client.get(path)).status_code == 404, path
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://evil.example/",
+        "//evil.example",
+        "/f/demo//evil.example",
+        "/f/demo/../../api/session",
+        "/f/demonstration/x",
+        "/f/other/x",
+        "/api/session",
+        "/admin//evil.example",
+        "/admin/a?b=//evil.example",
+        "/admin/a%0d%0aX: y",
+    ],
+)
+async def test_a_login_only_leads_to_known_pages(
+    tmp_path: Path, twitch: FakeTwitch, pages: Path, target: str
+):
+    async for client in client_for(tmp_path, twitch, pages, login="redirect"):
         answer = await start_redirect(client, twitch, f"/login/twitch?next={target}")
         response = await client.get("/login/callback", params=answer)
         assert response.headers["location"] == "/"
@@ -421,7 +468,7 @@ async def test_admin_area_from_the_internet(tmp_path: Path, twitch: FakeTwitch, 
             await client.get("/login/callback", params=answer)
             session = (await client.get("/api/session", headers=headers)).json()
             assert (session["viewer"]["login"], session["admin"]) == ("alice", admin)
-            response = await client.get("/api/admin/panels", headers=headers)
+            response = await client.get("/api/admin/menu", headers=headers)
             assert response.status_code == (200 if admin else 403)
 
 

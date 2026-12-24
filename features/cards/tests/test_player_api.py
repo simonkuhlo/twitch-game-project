@@ -86,6 +86,23 @@ async def test_player_data_lists_owned_cards_rarest_first(
     assert revolver["character"] is None
 
 
+async def test_missing_cards_tell_only_their_kind_and_rarity(
+    client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
+):
+    await give(storage, settings, "gunslinger", "longbow", "longbow")
+    response = await client.get("/api/player")
+    missing = response.json()["missing"]
+    assert all(set(m) == {"kind", "kind_name", "rarity", "count"} for m in missing)
+    assert sum(m["count"] for m in missing) == len(settings.cards) - 2
+    order = list(settings.rarities)
+    ranks = [order.index(m["rarity"]) for m in missing]
+    assert ranks == sorted(ranks, reverse=True), "rarest first"
+    for card in settings.cards:
+        if card.id not in ("gunslinger", "longbow"):
+            assert card.id not in response.text
+            assert card.name not in response.text
+
+
 async def test_choosing_a_character_needs_its_card(
     client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):

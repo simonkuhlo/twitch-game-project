@@ -11,11 +11,11 @@
 //   owned   card id -> copies owned
 //
 // A drag starts at a source and ends on a target:
-//   source  { cardId }                        a card from the collection
+//   source  { cardId }                        a card from the inventory
 //           { cardId, group, index }          an equipped card
 //   target  { group, index }                  an equipped card's cell
 //           { group, index: null }            an empty cell of the group
-//           { collection: true }              the collection: unequips
+//           { inventory: true }               the inventory: unequips
 // Other keys in a target are ignored.
 
 export const copy = (loadout) => JSON.parse(JSON.stringify(loadout || {}));
@@ -54,15 +54,15 @@ export function allowed(rules, loadout) {
 // The loadout after dropping `source` on `target`, or null if that drop is not allowed or
 // changes nothing.
 //
-// - On the collection: an equipped card is unequipped.
+// - On the inventory: an equipped card is unequipped.
 // - On an empty cell: the card goes to the end of the group (cards always sit side by side).
 // - On a card of the same group: the dragged card moves to that card's position.
 // - On a card of another group: the dragged card goes in before it if the group has room;
-//   otherwise the two swap places (a card from the collection replaces it, and the replaced
-//   card goes back to the collection).
+//   otherwise the two swap places (a card from the inventory replaces it, and the replaced
+//   card goes back to the inventory).
 export function applyDrop(rules, loadout, source, target) {
   const fromSlot = source.group != null;
-  if (target.collection) {
+  if (target.inventory) {
     if (!fromSlot) return null;
     const next = copy(loadout);
     next[source.group].splice(source.index, 1);
@@ -116,3 +116,39 @@ export function cellsOf(rules, loadout, group) {
   for (let i = 0; i < empty; i++) cells.push({ cardId: null, index: null, span: 1 });
   return cells;
 }
+
+// Where a card shown for one group stands: how it can get there, or why it can't.
+//
+//   { source, free, reason, replace }
+//   source   what equipping it moves: { cardId }, or an equipped copy { cardId, group, index }
+//            if none is free
+//   free     whether a copy is unequipped
+//   reason   null if it simply fits, else why not
+//   replace  the positions in the group whose card it could take the place of (or swap with)
+export function placement(rules, loadout, cardId, group) {
+  const free = freeCopies(rules, loadout, cardId) > 0;
+  const elsewhere = rules.groups.filter((g) => g.id !== group.id && loadout[g.id]?.includes(cardId));
+  const source = free || elsewhere.length === 0 ? { cardId }
+    : { cardId, group: elsewhere[0].id, index: loadout[elsewhere[0].id].indexOf(cardId) };
+  const movable = free || elsewhere.length > 0;
+  const size = sizeOf(rules, cardId);
+  const left = Math.max(0, group.amount - usedIn(rules, loadout, group));
+  const slots = (n) => (n === 1 ? "1 slot" : `${n} slots`);
+  const copies = rules.owned[cardId] === 1 ? "Your only copy is" : `All ${rules.owned[cardId]} copies are`;
+
+  let reason = null;
+  if (size > group.amount) reason = `Needs ${slots(size)}, ${group.name} has ${group.amount}`;
+  else if (!movable) reason = `${copies} already here`;
+  else if (!free) {
+    const users = rules.groups.filter((g) => loadout[g.id]?.includes(cardId));
+    reason = `${copies} in ${users.map((g) => g.name).join(" and ")}`;
+  }
+  else if (size > left) reason = `Needs ${slots(size)}, ${left} free`;
+
+  const replace = !movable || size <= left ? []
+    : (loadout[group.id] || []).flatMap((id, index) =>
+        id !== cardId && applyDrop(rules, loadout, source, { group: group.id, index }) ? [index] : []);
+  return { source, free, reason, replace };
+}
+
+export const accepts = (group, card) => card.equipable && (group.kinds.length === 0 || group.kinds.includes(card.kind));

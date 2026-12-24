@@ -80,7 +80,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
         name="all",
         actions=[
             "cards.open_pack",
-            "cards.show_collection",
+            "cards.show_inventory",
             "cards.show_loadout",
             "cards.duel",
             "cards.accept_duel",

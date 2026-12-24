@@ -2,7 +2,7 @@
 
 Routes:
 - ``/``                          the page shell: login and the features' pages (``static/``)
-- ``/admin``                     the admin area: find a player, edit what features keep of them
+- ``/admin``, ``/admin/*``       the admin area; the page shows what its address names
 - ``/static/common/*``           the shared frontend kit (htm + Preact, ``api()``, components)
 - ``/static/*``                  the page's own scripts and styles
 - ``/login/twitch?next=``        starts the redirect login; ``next`` is the page to return to
@@ -12,14 +12,15 @@ Routes:
 - ``POST /api/login/device``     start a device code login; ``POST .../{id}`` polls it
 - ``POST /api/login/dev``        log in without Twitch (``dev_login`` only)
 - ``POST /api/logout``
-- ``/api/admin/panels``          the features' admin panels (admins only)
-- ``/api/admin/players?q=``      find players in every feature (admins only)
-- ``/api/admin/tools``           the features' admin tool pages (admins only)
+- ``/api/admin/menu``            the features' admin pages, tools and player tabs (admins only)
+- ``/api/admin/players?q=&sort=``  players of every feature with their columns (admins only)
+- ``/api/admin/players/{id}``    one player (admins only)
 - ``/f/<feature>/api/admin/*``   the feature's admin router (``ctx.admin(router=...)``), admins only
 - ``/f/<feature>/api/*``         the feature's API router (``ctx.web(router=...)``)
 - ``/f/<feature>/assets/*``      the feature's assets (images; the overlay's files), overrides from
                                  ``assets_override_dir`` first
-- ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``)
+- ``/f/<feature>/*``             the feature's pages (``ctx.web(pages=...)``); addresses that
+                                 name no file show its ``index.html``
 
 Protections: the shared ones of every web server (``tg_runtime.webserver.harden``: the
 ``X-Tgame`` header on changes, trusted Host names including ``public_url``'s), plus an
@@ -32,9 +33,10 @@ unless ``admin_from_internet`` is on. Admin routes check the viewer against
 import asyncio
 import contextlib
 import logging
+import re
 import secrets
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
@@ -60,9 +62,12 @@ from tg_game.web.twitch_login import (
 from tg_runtime import (
     NO_STORE,
     AdminContribution,
+    AdminModule,
     AssetResolver,
     CurrentAdmin,
     EmbeddedServer,
+    PageFiles,
+    PlayerRow,
     WebContribution,
     harden,
     is_admin,
@@ -81,6 +86,8 @@ SESSION_COOKIE = "tgame_session"
 LOGIN_COOKIE = "tgame_login"
 """The redirect login under way: ``<state>.<PKCE verifier>.<page to return to>``."""
 MAX_PENDING_LOGINS = 200
+BELOW_PAGE = re.compile(r"(/(?!\.{1,2}(/|$))[\w.~%-]+)+")
+"""What may follow a page's address if a login returns there: segments as the pages encode them."""
 
 
 class PageLink(BaseModel):
@@ -114,19 +121,38 @@ type OnLogin = Callable[[Viewer, bool], Awaitable[None]]
 """Called after a login with the viewer and whether it was at the internet address."""
 
 
-class AdminToolLink(BaseModel):
+class AdminEntry(BaseModel):
+    """One :class:`~tg_runtime.AdminModule`, as the admin page needs it."""
+
     feature: str
+    feature_title: str
     key: str
     title: str
     module: str
-    """URL of the ES module exporting ``AdminPage``."""
 
 
-class AdminPanel(BaseModel):
-    feature: str
+class AdminMenu(BaseModel):
+    pages: list[AdminEntry]
+    tools: list[AdminEntry]
+    tabs: list[AdminEntry]
+    """Shown for each player."""
+
+
+class PlayerColumn(BaseModel):
+    key: str
+    """``<feature>/<column>``: the key in :attr:`PlayerListEntry.values` and for sorting."""
     title: str
-    panel: str
-    """URL of the ES module exporting ``PlayerPanel``."""
+
+
+class PlayerListEntry(Viewer):
+    values: dict[str, str | int | float]
+
+
+class PlayerList(BaseModel):
+    columns: list[PlayerColumn]
+    players: list[PlayerListEntry]
+    total: int
+    """How many players match, shown or not."""
 
 
 class DeviceStarted(BaseModel):
@@ -178,7 +204,15 @@ def create_app(
     ]
 
     # Where a login may lead; anything else would make the login an open redirect.
-    destinations = {"/", "/admin", *(p.url for p in pages)}
+    destinations = ("/admin", *(p.url.rstrip("/") for p in pages))
+
+    def may_return_to(page: str) -> bool:
+        if page in {"/", "/admin", *(p.url for p in pages)}:
+            return True
+        return any(
+            page.startswith(start) and BELOW_PAGE.fullmatch(page, len(start)) is not None
+            for start in destinations
+        )
 
     def at_public_address(request: Request) -> bool:
         return request.headers.get("host", "").lower() == settings.internet_host
@@ -233,6 +267,7 @@ def create_app(
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
         return FileResponse(STATIC_DIR / "index.html", headers=NO_STORE)
 
+    @app.get("/admin/{path:path}", include_in_schema=False)
     @app.get("/admin", include_in_schema=False)
     async def admin_page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
         return FileResponse(STATIC_DIR / "admin.html", headers=NO_STORE)
@@ -248,7 +283,7 @@ def create_app(
     @app.get("/login/twitch", include_in_schema=False)
     async def redirect_login(request: Request, next: str = "/") -> RedirectResponse:  # pyright: ignore[reportUnusedFunction]
         login = need_twitch("redirect")
-        page = next if next in destinations else "/"
+        page = next if may_return_to(next) else "/"
         origin = login_origin(request)
         if request.headers.get("host", "").lower() != urlsplit(origin).netloc:
             return RedirectResponse(f"{origin}/login/twitch?{urlencode({'next': page})}")
@@ -277,7 +312,7 @@ def create_app(
         login = need_twitch("redirect")
         cookie = request.cookies.get(LOGIN_COOKIE, "").split(".", 2)
         expected, verifier, page = cookie if len(cookie) == 3 else ("", "", "/")
-        if page not in destinations:
+        if not may_return_to(page):
             page = "/"
 
         def back(problem: str | None = None) -> RedirectResponse:
@@ -402,35 +437,62 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE)
         return {"ok": True}
 
-    panels = [
-        AdminPanel(feature=c.feature, title=c.title, panel=c.panel)
-        for c in admin_contributions
-        if c.panel is not None
-    ]
-    finders = [c.find_players for c in admin_contributions if c.find_players is not None]
-    tools = [
-        AdminToolLink(feature=c.feature, key=t.key, title=t.title, module=t.module)
-        for c in admin_contributions
-        for t in c.tools
-    ]
+    def entries(pick: Callable[[AdminContribution], Sequence[AdminModule]]) -> list[AdminEntry]:
+        return [
+            AdminEntry(
+                feature=c.feature, feature_title=c.title, key=m.key, title=m.title, module=m.module
+            )
+            for c in admin_contributions
+            for m in pick(c)
+        ]
 
-    @app.get("/api/admin/tools")
-    async def admin_tools(_: CurrentAdmin) -> list[AdminToolLink]:  # pyright: ignore[reportUnusedFunction]
-        return tools
+    menu = AdminMenu(
+        pages=entries(lambda c: c.pages),
+        tools=entries(lambda c: c.tools),
+        tabs=entries(lambda c: c.tabs),
+    )
+    columns = [
+        PlayerColumn(key=f"{c.feature}/{key}", title=title)
+        for c in admin_contributions
+        for key, title in c.columns.items()
+    ]
+    sort_keys = {"name", "login", *(column.key for column in columns)}
 
-    @app.get("/api/admin/panels")
-    async def admin_panels(_: CurrentAdmin) -> list[AdminPanel]:  # pyright: ignore[reportUnusedFunction]
-        return panels
+    async def all_players(query: str) -> list[PlayerListEntry]:
+        finders = [(c.feature, c.find_players) for c in admin_contributions if c.find_players]
+        found = await asyncio.gather(*(find(query) for _, find in finders))
+        return merge_players(
+            {feature: rows for (feature, _), rows in zip(finders, found, strict=True)}
+        )
+
+    @app.get("/api/admin/menu")
+    async def admin_menu(_: CurrentAdmin) -> AdminMenu:  # pyright: ignore[reportUnusedFunction]
+        return menu
 
     @app.get("/api/admin/players")
-    async def find_players(  # pyright: ignore[reportUnusedFunction]
+    async def list_players(  # pyright: ignore[reportUnusedFunction]
         _: CurrentAdmin,
         q: Annotated[str, Query(max_length=50)] = "",
-        limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    ) -> list[Viewer]:
+        sort: Annotated[str, Query(max_length=100)] = "",
+        limit: Annotated[int, Query(ge=1, le=1000)] = 50,
+    ) -> PlayerList:
+        """``sort``: ``name``, ``login`` or a column's key, with a leading ``-`` for descending
+        order. Without it, the best matches come first."""
+        key = sort.removeprefix("-")
+        if key and key not in sort_keys:
+            raise HTTPException(422, f"Can't sort by {key!r}.")
         query = q.strip()
-        found = await asyncio.gather(*(find(query, limit) for find in finders))
-        return rank_players([v for vs in found for v in vs], query)[:limit]
+        found = rank_players(await all_players(query), query)
+        if key:
+            found = sort_players(found, key, descending=sort.startswith("-"))
+        return PlayerList(columns=columns, players=found[:limit], total=len(found))
+
+    @app.get("/api/admin/players/{player_id}")
+    async def one_player(player_id: str, _: CurrentAdmin) -> Viewer:  # pyright: ignore[reportUnusedFunction]
+        for player in await all_players(""):
+            if player.id == player_id:
+                return Viewer(id=player.id, login=player.login, display_name=player.display_name)
+        raise HTTPException(404, "No feature knows this player.")
 
     # Before the features' own routers, so their path parameters can't swallow /admin/...
     for contribution in admin_contributions:
@@ -458,25 +520,58 @@ def create_app(
             app.include_router(contribution.router, prefix=f"{prefix}/api")
         # Routes match in order: the API and the assets before the pages' catch-all mount.
         if contribution.pages_dir is not None:
-            app.mount(prefix, StaticFiles(directory=contribution.pages_dir, html=True))
+            app.mount(prefix, PageFiles(contribution.pages_dir))
 
     mount_kit(app)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 
-def rank_players(players: Sequence[Viewer], query: str) -> list[Viewer]:
-    """One entry per id (the first wins), exact login matches first, then logins starting with
-    ``query``, then the rest, each by display name."""
-    unique = list({v.id: v for v in reversed(players)}.values())
+def merge_players(found: Mapping[str, Sequence[PlayerRow]]) -> list[PlayerListEntry]:
+    """One entry per player with the values of every feature. ``found``: feature → its rows. If
+    they disagree about a name, the first feature wins."""
+    merged: dict[str, PlayerListEntry] = {}
+    for feature, rows in found.items():
+        for row in rows:
+            entry = merged.setdefault(
+                row.player.id, PlayerListEntry(**row.player.model_dump(), values={})
+            )
+            entry.values.update({f"{feature}/{key}": value for key, value in row.values.items()})
+    return list(merged.values())
+
+
+def rank_players(players: Sequence[PlayerListEntry], query: str) -> list[PlayerListEntry]:
+    """Exact login matches first, then logins starting with ``query``, then the rest, each by
+    display name."""
     q = query.lower()
 
-    def rank(viewer: Viewer) -> tuple[int, str]:
-        login = viewer.login.lower()
+    def rank(player: PlayerListEntry) -> tuple[int, str]:
+        login = player.login.lower()
         closeness = 0 if login == q else 1 if login.startswith(q) else 2
-        return closeness, viewer.display_name.lower()
+        return closeness, player.display_name.lower()
 
-    return sorted(unique, key=rank)
+    return sorted(players, key=rank)
+
+
+def sort_players(
+    players: Sequence[PlayerListEntry], key: str, *, descending: bool
+) -> list[PlayerListEntry]:
+    """By ``name``, ``login`` or a column. Equal ones keep their order; players without a value
+    in the column come last either way."""
+
+    def value(player: PlayerListEntry) -> str | int | float | None:
+        if key == "name":
+            return player.display_name
+        return player.login if key == "login" else player.values.get(key)
+
+    def rank(player: PlayerListEntry) -> tuple[bool, str | int | float]:
+        found = value(player)
+        # Numbers and texts can't be compared; a column should have only one of them.
+        return (True, found.lower()) if isinstance(found, str) else (False, found or 0)
+
+    known = [player for player in players if value(player) is not None]
+    unknown = [player for player in players if value(player) is None]
+    return [*sorted(known, key=rank, reverse=descending), *unknown]
 
 
 class PlayerWeb:
