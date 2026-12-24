@@ -1,4 +1,4 @@
-"""The cards page in a real browser: its tabs, equipping cards, and the collection."""
+"""The cards page in a real browser: its tabs, equipping cards, and the inventory."""
 
 import asyncio
 import os
@@ -148,9 +148,9 @@ def test_every_tab_has_an_address(serve: Serve, page: Page):
     url = serve()
     page.goto(f"{url}/")
     expect(page).to_have_url(f"{url}/loadout/gunslinger")
-    page.get_by_role("link", name="Collection").click()
+    page.get_by_role("link", name="Inventory").click()
     page.get_by_label("Rarity").select_option("rare")
-    expect(page).to_have_url(f"{url}/collection?rarity=rare")
+    expect(page).to_have_url(f"{url}/inventory?rarity=rare")
     page.reload()
     expect(page.get_by_label("Rarity")).to_have_value("rare")
     page.get_by_role("link", name="Duels").click()
@@ -290,10 +290,10 @@ def test_on_a_phone_the_picker_opens_over_the_page(serve: Serve, page: Page):
     assert width <= 375, "nothing sticks out"
 
 
-def test_the_collection_is_searched_and_shows_what_is_missing(
+def test_the_inventory_is_searched_and_shows_what_is_missing(
     serve: Serve, page: Page, game: CardsGame
 ):
-    page.goto(f"{serve('longbow', 'longbow', 'heirloom_rifle', 'quick_hand')}/collection")
+    page.goto(f"{serve('longbow', 'longbow', 'heirloom_rifle', 'quick_hand')}/inventory")
     owned = page.locator("button.tile")
     silhouettes = page.locator(".silhouette")
     expect(page.get_by_text(f"3 of {len(game.cards)} cards found")).to_be_visible()
@@ -317,7 +317,7 @@ def test_the_collection_is_searched_and_shows_what_is_missing(
 
 
 def test_the_details_have_a_page_for_everything_the_card_has(serve: Serve, page: Page):
-    page.goto(f"{serve()}/collection")
+    page.goto(f"{serve()}/inventory")
     dialog = page.get_by_role("dialog")
     details, tabs = dialog.locator(".card-details"), dialog.locator(".card-tabs button")
 

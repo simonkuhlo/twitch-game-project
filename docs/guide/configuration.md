@@ -108,7 +108,7 @@ actions = ["cards.*"]
 
 [scenarios.boss]
 scenes = ["Gameplay"]
-actions = ["boss.*", "cards.show_collection"]
+actions = ["boss.*", "cards.show_inventory"]
 ```
 
 | Key | Type | Default | Meaning |
@@ -207,7 +207,7 @@ assets_override_dir = "assets"
 
 ## `web.toml`
 
-The [player page](player-page.md), where viewers log in with Twitch and use what features offer them (the cards feature: characters, loadouts, collection).
+The [player page](player-page.md), where viewers log in with Twitch and use what features offer them (the cards feature: characters, loadouts, inventory).
 
 ```toml
 host = "127.0.0.1"
@@ -319,7 +319,7 @@ Triggers take effect while the action is available in the active scenario and th
 Example with both kinds:
 
 ```toml
-[actions.show_collection]
+[actions.show_inventory]
 triggers = [
   { kind = "channel_points", title = "Show my cards", cost = 10, cooldown_seconds = 30 },
   { kind = "chat_command", command = "inventory" },

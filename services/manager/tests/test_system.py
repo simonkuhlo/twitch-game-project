@@ -30,7 +30,7 @@ def test_builds_from_config_with_discovered_features(tmp_path: Path):
     assert [f.key for f in system.features] == ["cards"]
     assert system.actions == [
         "cards.open_pack",
-        "cards.show_collection",
+        "cards.show_inventory",
         "cards.show_loadout",
         "cards.duel",
         "cards.accept_duel",
@@ -69,7 +69,7 @@ def test_shipped_config_is_valid():
 
     assert build_system(repo_config, environ={}).actions == [
         "cards.open_pack",
-        "cards.show_collection",
+        "cards.show_inventory",
         "cards.show_loadout",
         "cards.duel",
         "cards.accept_duel",

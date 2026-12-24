@@ -1,7 +1,7 @@
 // The cards feature's player page, a tab per topic, each with an address of its own:
 //
 //   /f/cards/loadout/<character>   tabs/loadout.js     equip cards (?row=... the row being filled)
-//   /f/cards/collection            tabs/collection.js  the cards the viewer owns
+//   /f/cards/inventory             tabs/inventory.js   the cards the viewer owns
 //   /f/cards/duels                 tabs/duels.js       their duels
 //
 // Uses the shared helpers of the player page (served by the game host at /static/) and this
@@ -10,13 +10,13 @@
 
 import { html, render, useState, useEffect, useRef, api, navigate, pathBelow, useLocation, useRouter, Page } from "/static/player.js";
 import { Loadout } from "./tabs/loadout.js";
-import { Collection } from "./tabs/collection.js";
+import { Inventory } from "./tabs/inventory.js";
 import { Duels } from "./tabs/duels.js";
 
 const BASE = "/f/cards";
 const TABS = [
   { key: "loadout", title: "Loadout", content: Loadout },
-  { key: "collection", title: "Collection", content: Collection },
+  { key: "inventory", title: "Inventory", content: Inventory },
   { key: "duels", title: "Duels", content: Duels },
 ];
 

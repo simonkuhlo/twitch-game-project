@@ -359,16 +359,16 @@ def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
     view = ed.view(section)
     value = values(view)
     trigger = {"kind": "channel_points", "title": "Cards", "cost": 5}
-    value["actions"]["show_collection"]["triggers"] = [
+    value["actions"]["show_inventory"]["triggers"] = [
         ChannelPointTrigger.model_validate(trigger).model_dump(mode="json")
     ]
 
     changed = ed.save(section, value, version=view.version, check=no_check)
 
-    assert changed == [("actions", "show_collection", "triggers")]
+    assert changed == [("actions", "show_inventory", "triggers")]
     written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
-    assert written.unwrap()["actions"]["show_collection"]["triggers"] == [trigger]
-    [saved] = values(ed.view(section))["actions"]["show_collection"]["triggers"]
+    assert written.unwrap()["actions"]["show_inventory"]["triggers"] == [trigger]
+    [saved] = values(ed.view(section))["actions"]["show_inventory"]["triggers"]
     assert saved["cost"] == 5
 
 

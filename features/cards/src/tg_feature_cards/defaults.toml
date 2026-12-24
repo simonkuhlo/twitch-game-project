@@ -82,7 +82,7 @@ prompt = ""
 [actions.open_pack]
 triggers = []
 
-[actions.show_collection]
+[actions.show_inventory]
 triggers = [{ kind = "chat_command", command = "inventory" }]
 
 [actions.show_loadout]

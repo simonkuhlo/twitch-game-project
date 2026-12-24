@@ -26,7 +26,7 @@ function Characters({ data, change }) {
         until they get the card again.</p>`}
     ${shown.map((character) => html`
       <${Character} key=${character.id} character=${character} active=${character.id === active} cards=${cards} change=${change} />`)}
-    <p class="muted">Give a character's card on the Collection tab to let them play it. They equip cards on their own page.</p>`;
+    <p class="muted">Give a character's card on the Inventory tab to let them play it. They equip cards on their own page.</p>`;
 }
 
 function Character({ character, active, cards, change }) {

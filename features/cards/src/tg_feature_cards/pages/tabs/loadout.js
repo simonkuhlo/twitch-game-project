@@ -18,7 +18,7 @@ import { CardFilters, FILTERS, NO_FILTERS, filterCards } from "./filters.js";
 
 const API = "/f/cards/api";
 const NARROW = window.matchMedia("(max-width: 900px)"); // the same width as in cards.css
-const COLLECTION = { collection: true };
+const INVENTORY = { inventory: true };
 
 const problemsOf = (e) => (Array.isArray(e.detail) ? e.detail.map((d) => d.msg || d) : [e.message]);
 
@@ -216,7 +216,7 @@ function Row({ group, selected, onSelect, rules, draft, cards, rarities, drag, d
                 ${card && html`<button type="button" class="ghost" title=${`Details of ${name}`} aria-label=${`Details of ${name}`}
                   onClick=${() => showDetails(card)}>i</button>`}
                 <button type="button" class="ghost remove" title=${`Remove ${name}`} aria-label=${`Remove ${name}`}
-                  onClick=${() => drop(source, COLLECTION)}>×</button>
+                  onClick=${() => drop(source, INVENTORY)}>×</button>
                 ${count > 1 && html`<button type="button" class="ghost" title=${`Move ${name} back`} aria-label=${`Move ${name} back`}
                   disabled=${cell.index === count - 1} onClick=${() => move(1)}>›</button>`}
               </div>
@@ -267,8 +267,8 @@ function Picker({ group, data, values, set, rules, draft, cards, rarities, drag,
   };
 
   return html`
-    <section class=${`card picker ${removing ? "can-drop" : ""} ${removing ? dropClass(COLLECTION) : ""}`}
-      aria-label=${`Cards for ${group.name}`} data-drop=${JSON.stringify(COLLECTION)}>
+    <section class=${`card picker ${removing ? "can-drop" : ""} ${removing ? dropClass(INVENTORY) : ""}`}
+      aria-label=${`Cards for ${group.name}`} data-drop=${JSON.stringify(INVENTORY)}>
       <div class="row">
         <h2 class="grow">Cards for ${group.name}</h2>
         <span class="muted">${removing ? "Drop here to take the card out"

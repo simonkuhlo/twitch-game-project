@@ -1,4 +1,4 @@
-// Searching, filtering and sorting cards, shared by the collection and the loadout's picker.
+// Searching, filtering and sorting cards, shared by the inventory and the loadout's picker.
 // The values live in the address (useQueryState with FILTERS).
 
 import { html, Choice, SearchBox } from "/static/player.js";

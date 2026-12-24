@@ -28,7 +28,7 @@ If someone gave you an exported collection, use **Import a collection** instead 
 - **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable. Weapons and characters can have a [passive](#passives): an effect that comes with the card.
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. It draws only cards of its own collection. Every pack gets its own channel point reward.
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
-- **Inventory**: per player, a count per card.
+- **Inventory**: the cards a player owns, a count per card. (A *collection* is always a set of cards, whoever owns them.)
 - **Loadout**: per player and character, which owned cards are equipped in which slot group, in order. Each equipped card uses one owned copy.
 - **Duel**: one viewer challenges another in chat; their active characters fight, and the overlay replays it.
 - **Fight**: two (or more) sides of characters with their loadouts, simulated instantly into a **timeline** of events (see [Combat](#combat)).
@@ -251,7 +251,7 @@ Every trigger of this action must have an `args.pack`. A pack that an enabled co
 
 Dev console: `open_pack Alice pack=western/starter`, or `open_pack Alice` for the first trigger's pack.
 
-### `cards.show_collection`
+### `cards.show_inventory`
 
 The bot replies in chat, as a reply to the viewer's message, with a link to the player page where the viewer manages their character and inventory:
 
@@ -261,7 +261,7 @@ Alice, manage your cards here: http://localhost:8092/f/cards/
 
 The URL comes from the running player page (`config/web.toml`), or from `settings.player_page_url` when set as an override. The text comes from `settings.texts.player_page` (`{viewer}`, `{url}`); when no URL is available, `settings.texts.player_page_unavailable` is used.
 
-Default trigger: chat command **`!inventory`**. Dev console: `show_collection Alice` (the reply is printed as `[chat] ...`).
+Default trigger: chat command **`!inventory`**. Dev console: `show_inventory Alice` (the reply is printed as `[chat] ...`).
 
 ### `cards.show_loadout`
 
@@ -576,7 +576,7 @@ The first line also has the version of the replay's data (`DATA_VERSION` in [`du
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/collection` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
+The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/inventory` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
 
 Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
@@ -596,8 +596,8 @@ Code: `player_api.py` (routes), `domain/characters.py` (`loadout_problems`), and
 |------|----------|
 | `index.html`, `app.js`, `cards.css` | The page and its tabs |
 | `tabs/loadout.js` | Loadout tab: the slots, and the picker for the selected row |
-| `tabs/collection.js`, `tabs/duels.js` | The other tabs |
-| `tabs/filters.js` | Search, filters and sorting, shared by the picker and the collection |
+| `tabs/inventory.js`, `tabs/duels.js` | The other tabs |
+| `tabs/filters.js` | Search, filters and sorting, shared by the picker and the inventory |
 | `tabs/details.js` | One card in full, in a dialog |
 | `loadout.js` | Edits as pure functions: the rules the page checks before the server does, and why a card doesn't fit (`placement`) |
 | `drag.js` | Drag and drop on Pointer Events, for mouse and touch |
@@ -610,7 +610,7 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 | Variant | Rows, top to bottom | Used by |
 |---------|---------------------|---------|
 | **detailed** | Header (name, taking the free space; slot `size` on the right, none for characters), image, info bar (kind and rarity), details | The details of a card on the player page; overlay pack opening with `reveal.card_variant = "detailed"` |
-| **compact** | Image, name; in the overlay also one short line by kind | Player page collection, picker, loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
+| **compact** | Image, name; in the overlay also one short line by kind | Player page inventory, picker, loadout slots and the card being dragged (a fixed size by default; the page stretches it over every slot a card of size 2+ covers); overlay pack opening (the default, easier to read on stream than the detailed card) |
 
 On the player page the details have **pages** with tabs directly below the info bar, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for; the tabs also show if that is just one, so all cards look alike. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
 
@@ -637,7 +637,7 @@ The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag an
 In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds four tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
 
 - **Overview**: active character, cards owned, duel results.
-- **Collection**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
+- **Inventory**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
 - **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout, drawn as slots like on the cards page: used and total per slot group, each card as wide as its size.
 - **Duels**: the latest `duels.admin_history` duels, to delete.
 
@@ -732,7 +732,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `collection_limits` | table | see below | How big imported collections and uploaded images may be |
 | `auto_equip` | boolean | `true` | Put new equipable cards into free matching slots (see [above](#loadouts-and-auto-equip)) |
 | `starter_cards` | table: card id → count | `{}` | Cards new players get once, the first time the system sees them (added to the inventory, and auto-equipped like a pack when `auto_equip` is on). Character cards may be listed too: the player can then play that character. Example: `{ "western/colt" = 1 }` (the quotes are needed because of the `/`) |
-| `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_collection` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
+| `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_inventory` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
 | `reveal` | table | see below | How the overlay shows an opened pack |
@@ -770,7 +770,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `overview_tab` | `"Overview"` | Tab with the player's numbers |
-| `collection_tab` | `"Collection"` | Tab with their cards |
+| `inventory_tab` | `"Inventory"` | Tab with their cards |
 | `characters_tab` | `"Characters"` | Tab with their characters and loadouts |
 | `duels_tab` | `"Duels"` | Tab with their duels |
 | `owned_column` | `"Cards"` | Column of the player list: cards owned |
@@ -1002,7 +1002,7 @@ triggers = [
   { kind = "channel_points", title = "Open Starter Pack", cost = 200, args = { pack = "western/starter" } },
 ]
 
-[actions.show_collection]
+[actions.show_inventory]
 triggers = [{ kind = "chat_command", command = "deck" }]
 ```
 

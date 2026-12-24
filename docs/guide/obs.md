@@ -76,5 +76,5 @@ Set `enabled = false` in `config/obs.toml`, or just don't start OBS. Then simula
 
 ```
 > scene Just Chatting
-Scenario 'lobby': cards.open_pack, cards.show_collection, cards.show_loadout
+Scenario 'lobby': cards.open_pack, cards.show_inventory, cards.show_loadout
 ```
