@@ -1,6 +1,7 @@
 """Collections: the file format, merging, the folder, and starting with any or none of them."""
 
 import io
+import re
 import sqlite3
 import stat
 import zipfile
@@ -13,6 +14,7 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from pydantic import JsonValue, ValidationError
 
+import tg_feature_cards
 from tg_contracts import (
     ActionTriggered,
     CompleteRedemption,
@@ -39,6 +41,7 @@ from tg_feature_cards.collections.sharing import (
 )
 from tg_feature_cards.domain import Collection
 from tg_feature_cards.domain.collections import merge
+from tg_feature_cards.domain.traits import STATS, TARGETS, TRIGGERS
 from tg_runtime import (
     ConfigError,
     ConfigStore,
@@ -433,45 +436,145 @@ async def client(
     await storage.close()
 
 
-async def test_editing_a_collection(client: httpx2.AsyncClient, library: CollectionLibrary):
-    data = (await client.get(f"{URL}/a")).json()
+async def edit(client: httpx2.AsyncClient) -> dict[str, Any]:
+    return (await client.get(f"{URL}/a")).json()
+
+
+async def put(
+    client: httpx2.AsyncClient, part: str, item: Mapping[str, Any], version: str | None
+) -> dict[str, Any]:
+    body = {"item": item, "version": version}
+    answer = await client.put(f"{URL}/a/{part}", json=body)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+async def test_a_collection_to_edit(client: httpx2.AsyncClient):
+    data = await edit(client)
     assert data["owned"] == {"luck": 2}
     assert data["enabled"] is True
     assert data["restart_needed"] is False
     assert data["assets"] == "/f/cards/assets/collections/a/"
-    assert "cards" not in data["json_schema"]["properties"]
-    assert "packs" in data["json_schema"]["properties"]
-
-    edited = data["collection"]
-    edited["author"] = "Ann"
-    edited["cards"][1]["name"] = "Good Luck"
-    body = {"collection": edited, "version": data["version"]}
-    assert (await client.put(f"{URL}/a", json=body)).json()["outcome"] == "saved"
-    assert library.load("a").author == "Ann"
-    again = (await client.get(f"{URL}/a")).json()
-    assert again["collection"] == edited
-    assert again["restart_needed"] is True
-
-    assert (await client.put(f"{URL}/a", json=body)).json()["outcome"] == "stale"
+    assert set(data["versions"]["cards"]) == {"hero", "luck"}
+    assert set(data["default_images"]) == set(data["kind_names"])
+    assert "hit" in data["rule_options"]["triggers"]
 
 
-async def test_a_refused_edit_says_where_the_problem_is(
+async def test_saving_each_part(client: httpx2.AsyncClient, library: CollectionLibrary):
+    data = await edit(client)
+    versions = data["versions"]
+    card = LUCK | {"name": "Good Luck"}
+    assert await put(client, "cards/luck", card, versions["cards"]["luck"]) == {
+        "outcome": "saved",
+        "message": "",
+        "problems": [],
+    }
+    pack = PACK | {"name": "All of it"}
+    assert (await put(client, "packs/all", pack, versions["packs"]["all"]))["outcome"] == "saved"
+    details = {"name": "New name", "author": "Ann"}
+    assert (await put(client, "details", details, versions["details"]))["outcome"] == "saved"
+    lists = {
+        "rarities": {
+            "rare": {"name": "Rare", "color": "#222222"},
+            **data["collection"]["rarities"],
+        },
+        "weapon_types": ["bow"],
+        "action_types": [],
+    }
+    assert (await put(client, "rarities", lists, versions["rarities"]))["outcome"] == "saved"
+
+    saved = library.load("a")
+    assert [c.name for c in saved.cards] == ["Hero", "Good Luck"]
+    assert saved.packs[0].name == "All of it"
+    assert (saved.name, saved.author, saved.weapon_types) == ("New name", "Ann", ("bow",))
+    assert list(saved.rarities) == ["rare", "common"]
+    assert (await edit(client))["restart_needed"] is True
+
+
+async def test_creating_and_deleting(client: httpx2.AsyncClient, library: CollectionLibrary):
+    new = LUCK | {"id": "charm", "name": "Charm"}
+    assert (await put(client, "cards/charm", new, None))["outcome"] == "saved"
+    again = await put(client, "cards/charm", new, None)
+    assert again["problems"] == [
+        {"path": ["id"], "message": "There already is a card with this id"}
+    ]
+    version = (await edit(client))["versions"]["cards"]["charm"]
+    renamed = await put(client, "cards/charm", new | {"id": "amulet"}, version)
+    assert renamed["problems"] == [{"path": ["id"], "message": "The id of a card can't be changed"}]
+
+    url = f"{URL}/a/cards/charm"
+    assert (await client.delete(url, params={"version": "old"})).json()["outcome"] == "stale"
+    assert (await client.delete(url, params={"version": version})).json()["outcome"] == "saved"
+    assert [c.id for c in library.load("a").cards] == ["hero", "luck"]
+
+
+async def test_two_admins_only_conflict_on_the_same_part(
+    client: httpx2.AsyncClient, library: CollectionLibrary
+):
+    # Written by hand: saving rewrites the whole file (1 becomes 1.0), which must not count.
+    file = library.file("a")
+    text = file.read_text("utf-8")
+    assert "max_health = 100.0" in text
+    file.write_text("# mine\n" + text.replace("max_health = 100.0", "max_health = 100"), "utf-8")
+    versions = (await edit(client))["versions"]
+
+    luck = await put(client, "cards/luck", LUCK | {"name": "First"}, versions["cards"]["luck"])
+    hero = await put(client, "cards/hero", HERO | {"name": "Second"}, versions["cards"]["hero"])
+    late = await put(client, "cards/luck", LUCK | {"name": "Third"}, versions["cards"]["luck"])
+    details = await put(client, "details", {"name": "New"}, versions["details"])
+    assert [a["outcome"] for a in (luck, hero, late, details)] == [
+        "saved",
+        "saved",
+        "stale",
+        "saved",
+    ]
+    assert late["message"] == "Not saved: the card was changed or deleted meanwhile."
+    assert (await put(client, "details", {"name": "Old"}, versions["details"]))["message"] == (
+        "Not saved: the details were changed or deleted meanwhile."
+    )
+    assert [c.name for c in library.load("a").cards] == ["Second", "First"]
+
+
+async def test_a_refused_change_names_what_it_breaks(
     client: httpx2.AsyncClient, library: CollectionLibrary
 ):
     before = library.version("a")
-    data = (await client.get(f"{URL}/a")).json()
+    data = await edit(client)
+    versions = data["versions"]
 
-    async def put(**change: Any) -> Any:
-        body = {"collection": data["collection"] | change, "version": data["version"]}
-        return (await client.put(f"{URL}/a", json=body)).json()
+    bad = await put(client, "cards/luck", LUCK | {"weight": 0}, versions["cards"]["luck"])
+    assert bad["outcome"] == "invalid"
+    assert bad["problems"][0]["path"] == ["weight"]
+    rule = {"on": "hit", "effects": [{"type": "modify", "stat": "damage"}]}
+    bad = await put(client, "cards/luck", LUCK | {"rules": [rule]}, versions["cards"]["luck"])
+    assert bad["problems"][0]["path"][:4] == ["rules", 0, "effects", 0]
 
-    bad_card = await put(cards=[HERO, LUCK | {"weight": 0}])
-    assert bad_card["outcome"] == "invalid"
-    assert bad_card["problems"][0]["path"][:2] == ["cards", 1]
-    assert "gives rarity" in (await put(cards=[], packs=[PACK]))["problems"][0]["message"]
+    lists: dict[str, Any] = {"rarities": {}, "weapon_types": [], "action_types": []}
+    [problem] = (await put(client, "rarities", lists, versions["rarities"]))["problems"]
+    assert problem["path"] == []
+    assert "card 'hero' has unknown rarity 'common'" in problem["message"]
+    assert "card 'luck' has unknown rarity 'common'" in problem["message"]
+    assert "pack 'all' has unknown rarity 'common'" in problem["message"]
+
     # Valid by itself, but a command opens the pack.
-    assert "the command !o opens the pack 'a/all'" in (await put(packs=[]))["message"]
+    gone = await client.delete(f"{URL}/a/packs/all", params={"version": versions["packs"]["all"]})
+    assert "the command !o opens the pack 'a/all'" in gone.json()["message"]
     assert library.version("a") == before
+    assert (await client.put(f"{URL}/a/nonsense/x", json={})).status_code == 422
+    body: dict[str, Any] = {"item": {}, "version": None}
+    assert (await client.put(f"{URL}/b/cards/x", json=body)).status_code == 404
+
+
+async def test_an_entry_without_an_id_is_never_dropped(
+    client: httpx2.AsyncClient, library: CollectionLibrary
+):
+    file = library.file("a")
+    file.write_text(file.read_text("utf-8").replace('id = "hero"\n', ""), "utf-8")
+    broken = file.read_bytes()
+    version = (await edit(client))["versions"]["cards"]["luck"]
+    [problem] = (await put(client, "cards/luck", LUCK, version))["problems"]
+    assert problem == {"path": [], "message": "card.1.id: Field required"}
+    assert file.read_bytes() == broken
 
 
 async def test_creating_a_collection_enables_it(
@@ -510,10 +613,17 @@ async def test_a_broken_collection_is_listed_and_can_be_repaired(
     file.write_text(file.read_text("utf-8").replace('"#111111"', '"red"'), encoding="utf-8")
     [listed] = (await client.get(URL)).json()["collections"]
     assert "rarities.common.color" in listed["error"]
-    data = (await client.get(f"{URL}/a")).json()
-    data["collection"]["rarities"]["common"]["color"] = "#222222"
-    body = {"collection": data["collection"], "version": data["version"]}
-    assert (await client.put(f"{URL}/a", json=body)).json()["outcome"] == "saved"
+    data = await edit(client)
+    version = data["versions"]["cards"]["luck"]
+    [problem] = (await put(client, "cards/luck", LUCK, version))["problems"]
+    assert problem["path"] == ["rarities", "common", "color"], "another part is broken"
+    lists: dict[str, Any] = {
+        "rarities": {"common": {"name": "Common", "color": "#222222"}},
+        "weapon_types": [],
+        "action_types": [],
+    }
+    saved = await put(client, "rarities", lists, data["versions"]["rarities"])
+    assert saved["outcome"] == "saved"
 
 
 # --- Enable, disable, remove -------------------------------------------------------------------
@@ -850,3 +960,10 @@ def test_import_limits_are_configurable(limits: dict[str, float], problem: str):
 def test_numbers_must_be_finite():
     with pytest.raises(ValidationError, match="finite"):
         collection(cards=[HERO, LUCK | {"weight": float("inf")}])
+
+
+def test_the_rule_builder_has_a_text_for_everything_a_rule_can_name():
+    page = (Path(tg_feature_cards.__file__).parent / "pages/catalog/rules.js").read_text("utf-8")
+    for table, keys in (("TRIGGERS", TRIGGERS), ("STATS", STATS), ("TARGETS", TARGETS)):
+        [texts] = re.findall(rf"const {table} = \{{(.*?)\}};", page, re.S)
+        assert re.findall(r"(\w+): \"", texts) == list(keys)
