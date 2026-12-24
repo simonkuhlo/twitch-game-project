@@ -3,6 +3,7 @@
 tgame check   validate the configuration and list features and actions
 tgame [run]   start the manager (web UI), which runs the system, until Ctrl+C
 tgame dev     like run, plus a console for triggering actions by hand
+tgame sandbox start a second, harmless instance (see tg_manager.sandbox)
 tgame config  export and import settings files (see tg_manager.config_cli)
 """
 
@@ -13,6 +14,7 @@ import io
 import logging
 import re
 import sys
+import tempfile
 import threading
 import webbrowser
 from pathlib import Path
@@ -22,6 +24,7 @@ from tg_contracts import ActionTriggered, Command, SceneChanged, SendChatMessage
 from tg_manager import logs
 from tg_manager.config_cli import config_parser, run_config
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
+from tg_manager.sandbox import prepare_sandbox
 from tg_manager.system import System, build_system
 from tg_manager.version import tgame_version
 from tg_manager.web import WebServer
@@ -45,7 +48,10 @@ Commands:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="tgame", description="Twitch game system")
     parser.add_argument(
-        "command", nargs="?", default="run", choices=["check", "run", "dev", "config"]
+        "command",
+        nargs="?",
+        default="run",
+        choices=["check", "run", "dev", "sandbox", "config"],
     )
     parser.add_argument("--config", type=Path, default=Path("config"), help="config directory")
     parser.add_argument("-v", "--verbose", action="store_true", help="debug logging")
@@ -65,6 +71,15 @@ def main() -> None:
         )
         config_args = config_parser(config_option).parse_args(rest, namespace=args)
         sys.exit(run_config(config_args))
+    if args.command == "sandbox":
+        options = argparse.ArgumentParser(prog="tgame sandbox")
+        options.add_argument(
+            "--real-data",
+            action="store_true",
+            help="start with your settings and a copy of the features' data, not the demo data",
+        )
+        real_data: bool = options.parse_args(rest).real_data
+        sys.exit(run_sandbox(args.config, real_data=real_data, verbose=args.verbose))
     if rest:
         parser.error(f"unrecognized arguments: {' '.join(rest)}")
     logs.setup_console(verbose=args.verbose)
@@ -80,13 +95,71 @@ def main() -> None:
         sys.exit(2)
     logs.apply_settings(settings.log, verbose=args.verbose)
 
-    manager = Manager(args.config, settings)
+    sys.exit(_run(Manager(args.config, settings), dev_console=args.command == "dev"))
+
+
+def _run(manager: Manager, *, dev_console: bool = False) -> int:
+    """Serve until Ctrl+C. Returns the exit code."""
+    settings = manager.settings
     try:
         with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(serve(manager, dev_console=args.command == "dev"))
+            asyncio.run(serve(manager, dev_console=dev_console))
     except OSError as error:  # e.g. the UI port is taken
         print(f"Can't start the manager UI on {settings.host}:{settings.port}: {error}")
-        sys.exit(1)
+        return 1
+    return 0
+
+
+def run_sandbox(config_dir: Path, *, real_data: bool, verbose: bool = False) -> int:
+    logs.setup_console(verbose=verbose)
+    with tempfile.TemporaryDirectory(prefix="tgame-sandbox-", ignore_cleanup_errors=True) as temp:
+        try:
+            sandbox = asyncio.run(prepare_sandbox(Path(temp), config_dir, real_data=real_data))
+        except ConfigError as error:
+            print(error, file=sys.stderr)
+            return 2
+        except KeyboardInterrupt:
+            return 0
+        logs.apply_settings(sandbox.settings.log, verbose=verbose)
+        return _run(sandbox.manager())
+
+
+async def _sandbox_pages_ready(manager: Manager) -> None:
+    """Wait until the services have their ports, or failed to get them."""
+    system = manager.system
+    if system is None or system.game.web is None:
+        return
+    player, overlay = system.game.web, system.overlay
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(SANDBOX_START_TIMEOUT_S):
+            # The services bind them after they report that they are running; there is no event.
+            while not ((player.bound_port and overlay.bound_port) or _failed(system)):  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+
+
+SANDBOX_START_TIMEOUT_S = 20
+
+
+def _failed(system: System) -> list[str]:
+    supervisor = system.supervisor
+    return [name for name in supervisor.names if supervisor.state(name) == "failed"]
+
+
+def _print_sandbox(manager: Manager, web: WebServer) -> None:
+    pages = {ui.name: ui.url for ui in manager.snapshot().web_uis}
+    port = web.bound_port or manager.settings.port
+    pages["Manager"] = local_url(manager.settings.host, port)
+    print("\nSandbox: a second instance with its own data, without Twitch and OBS.")
+    for name, url in pages.items():
+        print(f"  {name + ':':<13} {url}")
+    if (player := pages.get("Player page")) is not None:
+        admin = manager.settings.sandbox.admin
+        print(f'  {"Admin area:":<13} {player}admin  (click "Continue as {admin}")')
+    if manager.system is None:
+        print("  The configuration is invalid, so nothing was started (see above).")
+    elif failed := _failed(manager.system):
+        print(f"  Didn't start: {', '.join(failed)} (see above; is a port taken?)")
+    print("Ctrl+C stops it and deletes its data.\n", flush=True)
 
 
 def _print_summary(system: System) -> None:
@@ -132,6 +205,9 @@ async def _run_until_quit(manager: Manager, web: WebServer, *, dev_console: bool
         await manager.start_system()
     else:
         manager.build()  # so the UI lists the services and shows config errors
+    if manager.sandbox:
+        await _sandbox_pages_ready(manager)
+        _print_sandbox(manager, web)
     if dev_console:
         return await _dev_console(manager)
     if wants_browser(manager):

@@ -344,6 +344,29 @@ result = await ctx.save_triggers("roll", triggers, version=reported.version)
 
 **Keep the admin area complete.** Whatever a feature stores about a player must be visible and editable in its admin tabs. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and tabs, its tests and the admin section of its README in the same change.
 
+### Demo data
+
+[`tgame sandbox`](../guide/cli.md#tgame-sandbox) starts a second instance to try things out. Give your feature something to show there:
+
+```python
+feature = FeatureDefinition(
+    ...,
+    demo=FeatureDemo(config=DEMO / "config.toml", files=DEMO / "files", fill=fill),
+)
+
+
+async def fill(ctx: FeatureContext[DuelSettings]) -> None:
+    storage = ctx.open_storage(MIGRATIONS)
+    await storage.run(add_demo_players)
+```
+
+- **`config`** takes the place of `config/features/<key>.toml`. The streamer's own file isn't used, because it may need data that isn't there.
+- **`files`** (optional) is a folder that is copied to the feature's [files folder](#files).
+- **`fill`** (optional) runs once before the sandbox starts, with both in place, and usually adds players. No other part of the system is running. Give players the id `dev-<name>`: then a dev login with that name shows their data.
+- The real game never uses any of this. Without `demo`, the feature starts empty, with its defaults. With `--real-data` its database and files folder are copied instead, so keep data only there.
+
+Example: `features/cards/src/tg_feature_cards/demo/`.
+
 ### Dev commands
 
 A feature can ship its own command line tools as scripts in its `pyproject.toml`; `uv sync` installs them, and `uv run <name>` runs them. They load the feature's config themselves with `feature.load(ConfigStore(Path("config")))` and need nothing else running:

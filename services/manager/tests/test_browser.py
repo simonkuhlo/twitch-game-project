@@ -26,6 +26,7 @@ from playwright.sync_api import Dialog, Locator, Page, expect
 from tg_manager import internet
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.web import WebServer
+from tg_runtime import discover_features
 
 pytestmark = pytest.mark.browser
 
@@ -38,6 +39,13 @@ class LiveSystem:
     player_url: str
     overlay_url: str
     config: Path
+
+
+def demo_files() -> Path:
+    demo = discover_features()["cards"].demo
+    assert demo is not None
+    assert demo.files is not None
+    return demo.files
 
 
 def write_config(root: Path) -> Path:
@@ -63,9 +71,8 @@ def write_config(root: Path) -> Path:
     (config / "features" / "cards.toml").write_text(
         '[settings]\ncollections = ["demo"]\n', encoding="utf-8"
     )
-    # The cards feature ships no cards; play with its tests' collection.
-    demo = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
-    shutil.copytree(demo, root / "data" / "cards" / "collections" / "demo")
+    # The cards feature ships no cards; play with the collection of its demo.
+    shutil.copytree(demo_files(), root / "data" / "cards")
     return config
 
 
@@ -876,7 +883,7 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
 @pytest.mark.parametrize("live", ["no cards, same port"], indirect=True)
 def test_the_cards_setup_from_nothing_to_an_opened_pack(live: LiveSystem, page: Page):
     """From the manager and without a login, with a collection to import."""
-    demo = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
+    demo = demo_files() / "collections" / "demo"
     file = live.config.parent / "shared.zip"
     with zipfile.ZipFile(file, "w") as archive:
         archive.writestr("export.toml", 'format = 1\nid = "shared"\n')

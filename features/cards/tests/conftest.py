@@ -1,4 +1,4 @@
-"""The tests' own cards: the collection in ``demo/``, since none ship with the game."""
+"""The tests play with the demo collection of the sandbox, since no cards ship with the game."""
 
 import shutil
 from pathlib import Path
@@ -6,12 +6,13 @@ from pathlib import Path
 import pytest
 
 from tg_feature_cards import CardsGame, feature
-from tg_feature_cards.domain import Collection
+from tg_feature_cards.demo import FILES
+from tg_feature_cards.domain import COLLECTIONS_FOLDER, Collection
 from tg_feature_cards.settings import CardsRules
 from tg_runtime import ConfigStore
 from tg_runtime.settings import read_toml
 
-DEMO = Path(__file__).parent / "demo"
+DEMO = FILES / COLLECTIONS_FOLDER / "demo"
 
 
 @pytest.fixture

@@ -6,10 +6,7 @@ import pytest
 
 from tg_contracts import ActionTriggered, Command, PlayCue, Viewer
 from tg_manager import build_system
-from tg_runtime import ConfigError
-
-DEMO_CARDS = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
-"""The cards feature ships no cards; the end-to-end test plays with its tests' collection."""
+from tg_runtime import ConfigError, discover_features
 
 
 def write_config(path: Path, enabled: str) -> Path:
@@ -99,7 +96,11 @@ def test_a_trigger_the_game_could_not_start_with_is_a_config_error(tmp_path: Pat
 
 async def test_whole_system_runs_an_action_end_to_end(tmp_path: Path):
     config = write_config(tmp_path / "config", '"cards"')
-    shutil.copytree(DEMO_CARDS, tmp_path / "data" / "cards" / "collections" / "demo")
+    # The cards feature ships no cards; play with the collection of its demo.
+    demo = discover_features()["cards"].demo
+    assert demo is not None
+    assert demo.files is not None
+    shutil.copytree(demo.files, tmp_path / "data" / "cards")
     environ = {
         "TGAME_APP__STORAGE__DATA_DIR": (tmp_path / "data").as_posix(),
         "TGAME_FEATURES__CARDS__SETTINGS__COLLECTIONS": '["demo"]',

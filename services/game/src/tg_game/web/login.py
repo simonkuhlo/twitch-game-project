@@ -21,9 +21,9 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from tg_contracts import Viewer
-from tg_game.web.access import SESSION_COOKIE, Access
+from tg_game.web.access import Access
 from tg_game.web.admins import DEV_ID_PREFIX
-from tg_game.web.operator import OPERATOR_COOKIE, OperatorLinks
+from tg_game.web.operator import OperatorLinks
 from tg_game.web.pages import PageLink, may_return_to
 from tg_game.web.sessions import SessionStore
 from tg_game.web.settings import WebSettings
@@ -37,8 +37,6 @@ from tg_runtime import NO_STORE
 
 logger = logging.getLogger(__name__)
 
-LOGIN_COOKIE = "tgame_login"
-"""The redirect login under way: ``<state>.<PKCE verifier>.<page to return to>``."""
 MAX_PENDING_LOGINS = 200
 
 type OnLogin = Callable[[Viewer, bool], Awaitable[None]]
@@ -94,7 +92,7 @@ class _Logins:
         token = await self.sessions.create(viewer)
         at_public_address = self.access.at_public_address(request)
         response.set_cookie(
-            SESSION_COOKIE,
+            self.settings.session_cookie,
             token,
             max_age=self.settings.session_days * 86400,
             httponly=True,
@@ -150,7 +148,7 @@ def _add_redirect_routes(router: APIRouter, logins: _Logins, pages: Sequence[Pag
         # Lax, not Strict: the browser comes back from twitch.tv. Binds the login to this
         # browser, so nobody can slip their own Twitch account into someone else's page.
         response.set_cookie(
-            LOGIN_COOKIE,
+            settings.login_cookie,
             f"{state}.{verifier}.{page}",
             max_age=600,
             httponly=True,
@@ -166,7 +164,7 @@ def _add_redirect_routes(router: APIRouter, logins: _Logins, pages: Sequence[Pag
         state: Annotated[str, Query(max_length=200)] = "",
     ) -> RedirectResponse:
         login = logins.need_twitch("redirect")
-        cookie = request.cookies.get(LOGIN_COOKIE, "").split(".", 2)
+        cookie = request.cookies.get(settings.login_cookie, "").split(".", 2)
         expected, verifier, page = cookie if len(cookie) == 3 else ("", "", "/")
         if not may_return_to(page, pages):
             page = "/"
@@ -175,7 +173,7 @@ def _add_redirect_routes(router: APIRouter, logins: _Logins, pages: Sequence[Pag
             # The page turns the problem into a text (static/player.js). 303: always a GET.
             target = page if problem is None else f"{page}?{urlencode({'login': problem})}"
             response = RedirectResponse(target, status_code=303, headers=NO_STORE)
-            response.delete_cookie(LOGIN_COOKIE)
+            response.delete_cookie(settings.login_cookie)
             return response
 
         if not expected or not secrets.compare_digest(expected.encode(), state.encode()):
@@ -216,7 +214,7 @@ def _add_operator_route(router: APIRouter, logins: _Logins, links: OperatorLinks
         seconds = settings.operator_hours * 3600
         response = RedirectResponse(page, status_code=303, headers=NO_STORE)
         response.set_cookie(
-            OPERATOR_COOKIE,
+            settings.operator_cookie,
             await sessions.create_operator(seconds=seconds),
             max_age=seconds,
             httponly=True,

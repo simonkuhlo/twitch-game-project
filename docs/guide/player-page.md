@@ -89,7 +89,7 @@ Twitch only sends browsers back to `http://localhost` or HTTPS addresses, so thi
 
 ### Dev login (testing)
 
-With `dev_login = true` (put it into `config/web.local.toml`), the login box also offers a name field: any name logs in without Twitch. The viewer gets the id `dev-<name>`, the same one the [dev console](cli.md) uses, so `open_pack Alice` in the console and logging in as `Alice` here show the same cards.
+With `dev_login = true` (put it into `config/web.local.toml`), the login box also offers a name field: any name logs in without Twitch. The viewer gets the id `dev-<name>`, the same one the [dev console](cli.md) uses, so `open_pack Alice` in the console and logging in as `Alice` here show the same cards. Admins listed as `dev-<name>` get a button of their own, *Continue as &lt;name&gt;*. To try the pages without changing your game, use [`tgame sandbox`](cli.md#tgame-sandbox).
 
 ### Sessions
 

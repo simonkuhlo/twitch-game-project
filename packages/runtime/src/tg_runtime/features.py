@@ -84,6 +84,20 @@ class FeatureConfig(_Strict):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FeatureDemo[S: BaseModel]:
+    """Demo data for a sandbox (``tgame sandbox``). Never used by the real game."""
+
+    config: Path
+    """The feature's config file in the sandbox, like ``config/features/<key>.toml``."""
+    files: Path | None = None
+    """A folder that becomes :attr:`LoadedFeature.files_dir`."""
+    fill: Callable[[FeatureContext[S]], Awaitable[None]] | None = None
+    """Adds e.g. players to the feature's storage. Called once before the sandbox starts, with
+    :attr:`config` and :attr:`files` in place; the context has a data folder but no running
+    system around it. Viewers with the id ``dev-<name>`` can be tried with a dev login."""
+
+
+@dataclass(frozen=True, kw_only=True)
 class FeatureDefinition[S: BaseModel]:
     """What a feature package exports. Pure description, no side effects."""
 
@@ -102,6 +116,8 @@ class FeatureDefinition[S: BaseModel]:
     """Folders in :attr:`LoadedFeature.files_dir` whose files are served like assets, e.g.
     ``("pictures",)``: the asset path ``pictures/a.png`` is ``<files_dir>/pictures/a.png``.
     Everybody who can open the pages can read these files."""
+    demo: FeatureDemo[S] | None = None
+    """What ``tgame sandbox`` starts with. Without it, the feature starts empty there."""
 
     @property
     def defaults_path(self) -> Path:

@@ -1,0 +1,16 @@
+# config/features/cards.toml of a sandbox (`tgame sandbox`).
+[settings]
+collections = ["demo"]
+starter_cards = { "demo/pocket_pistol" = 1, "demo/quick_hand" = 1 }
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Starter Pack"
+cost = 300
+args = { pack = "demo/starter" }
+
+[[actions.open_pack.triggers]]
+kind = "channel_points"
+title = "Open Armory Pack"
+cost = 500
+args = { pack = "demo/armory" }

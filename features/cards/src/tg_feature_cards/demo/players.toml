@@ -1,0 +1,30 @@
+# Who plays in a sandbox (`tgame sandbox`), and how much they did. See DemoPlan in __init__.py.
+seed = 296
+duels = 40
+hours_between_duels = 5
+
+[[players]]
+name = "Alice"
+character = "demo/sharpshooter"
+packs = { "demo/starter" = 8, "demo/armory" = 5, "demo/tricks" = 6 }
+
+[[players]]
+name = "Bob"
+character = "demo/survivor"
+packs = { "demo/starter" = 5, "demo/armory" = 3, "demo/tricks" = 4 }
+
+[[players]]
+name = "Carol"
+character = "demo/duelist"
+packs = { "demo/starter" = 12, "demo/tricks" = 3 }
+
+[[players]]
+name = "Dave"
+packs = { "demo/armory" = 4 }
+
+[[players]]
+name = "Erin_with_a_very_longname"
+packs = { "demo/starter" = 3, "demo/tricks" = 2 }
+
+[[players]]
+name = "Newcomer"
