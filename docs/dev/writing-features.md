@@ -133,6 +133,8 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.feature` | The `LoadedFeature`: `settings`, `config`, `triggers(name)` and `files_dir` (see [Files](#files)) |
 | `ctx.page_url()` | URL of this feature's player page (`/f/<key>/`), built from `config/web.toml` (`public_url`, else `host` and `port`; never `0.0.0.0`); `None` when the player page is not served. Use it for links instead of a hardcoded URL |
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
+| `ctx.admin(*, title, router=None, tabs=None, find_players=None, columns=None, pages=None, tools=None)` | Contribute to the [admin area](#admin-area). Call once, in `setup`, after `ctx.web(...)` |
+| `await ctx.read_settings()`, `ctx.save_settings(...)`, `ctx.save_triggers(...)` | Read and change the feature's own config file through the manager, see [below](#editing-the-features-own-settings-and-triggers) |
 | `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
 
 Handlers are `async` functions. Return quickly: the game host waits for a handler before routing the next action, so long waits (e.g. until an overlay cue has finished) belong in a task started with `ctx.spawn`. The cards feature's duel replay queue is an example (`features/cards/src/tg_feature_cards/duels/stream.py`). If an action handler raises, the error is logged, a channel point redemption is refunded, and the system continues.
@@ -294,7 +296,7 @@ result = await ctx.save_settings(changed, version=reported.version)
 - Without a manager (some tests and tools) all of these raise `NoReplyError` after two seconds; answer `503`.
 - Paths in `problems` and `locked` are relative to `settings`, e.g. `("cards", 3, "weapon", "damage")` (the `weapon` part is the union's tag).
 
-The triggers of the feature's own actions work the same way, one action at a time (the cards feature's *Rewards* tab):
+The triggers of the feature's own actions work the same way, one action at a time (the cards feature's pack editor saves a pack's reward this way):
 
 ```python
 reported = await ctx.read_settings()  # triggers: action name -> its triggers; locked_triggers
@@ -306,7 +308,7 @@ result = await ctx.save_triggers("roll", triggers, version=reported.version)
 - `triggers` is empty while the saved config is invalid: look at `error` before you change anything.
 - An action in `locked_triggers` is set in a local file or environment variable and can't be saved.
 
-**Keep the admin area complete.** Whatever a feature stores about a player must be visible and editable in its admin tabs. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and panel, its tests and the admin section of its README in the same change.
+**Keep the admin area complete.** Whatever a feature stores about a player must be visible and editable in its admin tabs. When you add player data or a new way to change it (a new table, column, counter, item kind…), extend the feature's admin router and tabs, its tests and the admin section of its README in the same change.
 
 ### Dev commands
 

@@ -25,7 +25,7 @@ def setup_console(*, verbose: bool) -> None:
         _console.addFilter(ContextFilter())
         root.addHandler(_console)
     _console.setLevel(logging.DEBUG if verbose else logging.INFO)
-    for noisy in ("websockets", "httpcore", "httpx", "httpx2", "uvicorn.error"):
+    for noisy in ("websockets", "httpcore2", "httpx2", "uvicorn.error"):
         logging.getLogger(noisy).setLevel(logging.INFO)
 
 

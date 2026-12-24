@@ -12,7 +12,7 @@ This folder documents **what the system does today**. Plans and status are on Gi
 | [Configuration](guide/configuration.md) | Every config file and setting, layering, environment variables, error messages |
 | [Overlay](guide/overlay.md) | How cues are shown, writing and overriding templates, the shared theme, assets |
 | [Player page](guide/player-page.md) | The page where viewers log in with Twitch and manage their cards; login methods, security |
-| [Player page on the internet](guide/internet.md) | Opening the player page to viewers everywhere with a Cloudflare Tunnel and your own domain |
+| [Player page on the internet](guide/internet.md) | Opening the player page to viewers everywhere with a Cloudflare Tunnel on your own domain, or Tailscale Funnel without one |
 | [OBS](guide/obs.md) | Connecting to OBS, mapping scenes to scenarios, troubleshooting |
 | [Twitch](guide/twitch.md) | Twitch app setup, login, how rewards are managed, testing with the Twitch CLI |
 
@@ -44,7 +44,7 @@ Each feature documents itself in its own folder:
 | OBS | Connects over obs-websocket v5 and maps scene changes to scenarios, with automatic reconnect and connection state shown in the manager. |
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
 | Manager | Guided setup on the first start (OBS connection and scenes, the overlay as an OBS source, Twitch login, a test), and an optional one that puts the player page on the internet and checks it. Web UI to start/stop services, watch the live event log, edit settings (with export and import of settings files, per page or all pages) and open the other web UIs. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
-| Player page & admin | Viewer login (Twitch device code or one-click redirect, plus a dev login), sessions, an optional public HTTPS address through a tunnel, and feature-contributed pages and API routes. An admin area (`/admin`, for the broadcaster and configured admins) with player search and feature-contributed panels and tool pages. |
+| Player page & admin | Viewer login (Twitch device code or one-click redirect, plus a dev login), sessions, an optional public HTTPS address through a tunnel, and feature-contributed pages and API routes. An admin area (`/admin`, for the broadcaster and configured admins) with a searchable player list, and feature-contributed player tabs, pages and tools. |
 | Cards | Collectible card game (weapons, traits, burn traits, characters as cards) from packs with rarity rolls, starter cards and per-pack channel-point rewards. Cards and packs come from collections, self-contained folders in `data/` with their images and credits; none ship with the game. Players keep an inventory, choose a character and build loadouts (auto-equip, drag-and-drop editor). Weapons and characters can have passives. `!duel` runs a deterministic combat simulation and replays it on the overlay; results, stats and a leaderboard are tracked. Admin tools cover player cards/loadouts/duels, an editor for collections (cards, packs, rarities, credits, images) and the packs' channel point rewards, exporting and importing them as files, a balancing simulator and overlay simulators (pack opening and duel replay previews). |
 
 ## Keeping these docs current
