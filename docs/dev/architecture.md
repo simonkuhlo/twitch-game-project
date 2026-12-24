@@ -208,7 +208,7 @@ While running:
 
 | Module | Contents |
 |--------|----------|
-| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/` (through an `AssetResolver`, so `assets_override_dir` wins like in the overlay; no caching), its pages under `/f/<key>/`. `PlayerWeb`: starts and stops the server |
+| `server.py` | `create_app()`: routes for the shell page (`static/`), the session (`GET /api/session`), the logins, logout, and every feature's contribution: its router under `/f/<key>/api/`, its assets under `/f/<key>/assets/` (through an `AssetResolver`, so `assets_override_dir` wins like in the overlay; no caching), its pages under `/f/<key>/` (`PageFiles`). A login only returns to `/`, `/admin`, a feature's page or an address below those. `PlayerWeb`: starts and stops the server |
 | `sessions.py` | `SessionStore`: `data/web.sqlite3` (a `FeatureStorage`), table `sessions` (SHA-256 of the cookie token, viewer id/login/name, expiry) |
 | `twitch_login.py` | `TwitchLogin`: device code flow (`start_device`, `poll_device`), authorization code flow with PKCE (`authorize_url`, `token_from_code`), and `viewer_from_token`: `GET /oauth2/validate` (the token must belong to our `client_id`), `GET /helix/users` for the display name, then `POST /oauth2/revoke`. No scopes are requested. Network errors, 5xx and 429 raise `LoginUnavailableError` (a `LoginFailedError` that asking again can cure); a missing display name falls back to the login |
 | `static/` | `player.js` (re-exports the [frontend kit](#frontend-kit) and adds `<Page>`, `useSession()` and the login components), `player.css`, `index.html` (start page), `admin.html`/`admin.js` (admin area) |
@@ -300,6 +300,7 @@ The manager UI, the player page and the overlay are FastAPI apps on uvicorn insi
 | `accept_same_origin(websocket)` | Accepts a WebSocket only if its `Origin` matches `Host` (or there is no `Origin`: not a browser); closes others with `1008`. Browsers don't apply CORS to WebSockets, so this is the only guard |
 | `EmbeddedServer(app, host=, port=, graceful_timeout=)` | `async with` serves the app; it binds the port itself, so a taken port is an `OSError` (a failed service) instead of uvicorn calling `sys.exit()`, and it leaves Ctrl+C to the CLI. `port` is the bound port (useful with `0`); `wait()` blocks until it stops |
 | `mount_kit(app)` | Serves the [frontend kit](#frontend-kit) at `/static/common/`. Mount it before the app's own `/static` |
+| `PageFiles(directory)` | Serves a folder of pages whose `index.html` shows a whole tree of addresses: a request for a page (`Accept: text/html`) that names no file gets `index.html`; missing scripts, and everything below `api/` and `assets/`, stay a `404` |
 | `local_url(host, port)` | The URL that opens a server on this computer: loopback and wildcard addresses (`0.0.0.0`) become `localhost`. The only place that turns a bind address into a link; used for log lines, `tgame check`, the manager's links and, without `public_url`, the links viewers get (`PlayerWeb.page_url`) |
 | `NO_STORE`, `LOOPBACK_HOSTS`, `WILDCARD_HOSTS`, `CSRF_HEADER`, `is_loopback()`, `is_wildcard()` | The constants behind it |
 
@@ -320,7 +321,7 @@ import { html, render, useState, api, useSocket, ActionButton } from "/static/co
 | `api.js` | `api(method, path, body)` with the `X-Tgame` header; the body is sent as JSON, a `File` or `Blob` as it is; throws `ApiError` (`.status`, `.detail` as the server sent it, `.errors` from the manager's error shape, `.body`) |
 | `socket.js` | `useSocket(path, onMessage)`: a WebSocket to the page's own server as a hook, reconnecting with a growing pause (0.5 s up to 8 s); returns whether it is connected |
 | `components.js` | `ActionButton` (runs an async action, disabled meanwhile, optional `confirm`), `StatusPill`, `Banner`, `loadStyles(href)`. They render class names only; each UI's stylesheet styles them |
-| `router.js` | Pages with addresses without loading the page again: `useRouter(prefix)` (links below the prefix), `useLocation()`, `pathBelow(path, base)`, `navigate(url)`, `useQueryState(defaults)` (search and filters in the address), `useLeaveGuard(dirty, question)`. Used by the admin area; the manager's app shell has its own |
+| `router.js` | Pages with addresses without loading the page again: `useRouter(prefix)` (links below the prefix), `useLocation()`, `pathBelow(path, base)`, `navigate(url)`, `useQueryState(defaults)` (search and filters in the address), `useLeaveGuard(dirty, question)`. Used by the admin area and the cards page; the manager's app shell has its own |
 | `lists.js` | `SearchBox`, `Choice` (a dropdown), `DataTable` with sortable columns, `nextSort`. They only show and report; the page filters and sorts, itself or on the server |
 | `form/` | The [schema form](#the-schema-form) |
 | `theme.css` | The shared look: `--tg-*` design tokens (colours, radius, shadow, font). `player.css` imports it, the overlay page links it; see [Overlay → Theme](../guide/overlay.md#theme) |
