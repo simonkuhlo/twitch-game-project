@@ -33,6 +33,7 @@ from tg_feature_cards.collections.library import CollectionLibrary, load_enabled
 from tg_feature_cards.collections.rewards import NewReward, suggested
 from tg_feature_cards.domain import Collection
 from tg_runtime import (
+    Admin,
     ConfigStore,
     EmbeddedServer,
     FeatureStorage,
@@ -166,7 +167,7 @@ def make_app(
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         request.state.viewer = Viewer(id="9", login="boss", display_name="Boss")
-        request.state.admin = True
+        request.state.admin = Admin(login=request.state.viewer.login, viewer=request.state.viewer)
         return await call_next(request)
 
     router = collections_router(
@@ -177,6 +178,7 @@ def make_app(
         storage,
         manager,
         set_up=True,
+        ready=True,
     )
     app.include_router(router, prefix="/f/cards/api/admin")
     return app

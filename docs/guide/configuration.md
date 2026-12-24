@@ -226,6 +226,8 @@ assets_override_dir = "assets"
 | `login` | `"device_code"` or `"redirect"` | `"device_code"` | How viewers log in with Twitch; see [Player page → Logging in](player-page.md#logging-in). Both need `client_id` in [`twitch.toml`](#twitchtoml) |
 | `dev_login` | `true`/`false` | `false` | Log in by typing any name, without Twitch, for testing. Viewers get the id `dev-<name>`, like in the [dev console](cli.md). Never enable it while others can reach the page; refused together with an HTTPS `public_url` |
 | `session_days` | number ≥ 1 | `30` | How long a login lasts |
+| `operator_link_seconds` | number, 5 to 3600 | `60` | How long a link from the manager to the admin area can be used (once); see [Opened from the manager](player-page.md#opened-from-the-manager) |
+| `operator_hours` | number ≥ 1 | `12` | How long the browser on this computer stays signed in to the admin area after such a link |
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). The same folder as [`overlay.toml`](#overlaytoml). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
 | `admin_from_internet` | `true`/`false` | `false` | Offer the admin area at an HTTPS `public_url` too. When off, admins use it on this computer or in your network only |

@@ -11,6 +11,7 @@
 // - useRouter, useLocation, navigate, pathBelow, useQueryState, useLeaveGuard: pages with
 //   addresses (router.js).
 // - SearchBox, Choice, DataTable, nextSort: lists to search, filter and sort (lists.js).
+// - Guided setups (Wizard, Status, useProblem, Copy) are in wizard.js, imported on its own.
 // - The schema form lives next to it in form/ (import it from /static/common/form/form.js).
 
 export {

@@ -134,6 +134,7 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.page_url()` | URL of this feature's player page (`/f/<key>/`), built from `config/web.toml` (`public_url`, else `host` and `port`; never `0.0.0.0`); `None` when the player page is not served. Use it for links instead of a hardcoded URL |
 | `ctx.web(*, title, router=None, pages=None)` | Contribute to the [player page](../guide/player-page.md): an API router and/or a folder of pages; see below. Call once, in `setup` |
 | `ctx.admin(*, title, router=None, tabs=None, find_players=None, columns=None, pages=None, tools=None)` | Contribute to the [admin area](#admin-area). Call once, in `setup`, after `ctx.web(...)` |
+| `ctx.guided_setup(*, title, module, ready)`, `await ctx.report_setup(ready=...)` | Contribute a [guided setup](#guided-setup) and tell when its state changes. Call `guided_setup` once, in `setup`, after `ctx.web(...)` |
 | `await ctx.read_settings()`, `ctx.save_settings(...)`, `ctx.save_triggers(...)` | Read and change the feature's own config file through the manager, see [below](#editing-the-features-own-settings-and-triggers) |
 | `ctx.spawn(coroutine, *, name)` | Run work in the background that outlives the handler, e.g. a loop working through a queue. Cancelled when the game host stops; an exception is logged. Call from a handler, not in `setup` |
 
@@ -272,13 +273,46 @@ ctx.admin(
 )
 ```
 
-- The **router** is served under `/f/<key>/api/admin/`, here `DELETE /f/duel/api/admin/players/<id>/wins`. The server lets only admins through, for every route of it, whether the route asks for `CurrentAdmin` or not. Take `CurrentAdmin` when you want to know who made the change (log it).
+- The **router** is served under `/f/<key>/api/admin/`, here `DELETE /f/duel/api/admin/players/<id>/wins`. The server lets only admins through, for every route of it, whether the route asks for `CurrentAdmin` or not. Take `CurrentAdmin` when you want to know who made the change: an `Admin` with a `login` for the log. It is not a `Viewer`: the streamer can come from the manager [without a login](../guide/player-page.md#opened-from-the-manager), then `viewer` is `None`. Never treat an admin as a player.
 - **`tabs`** maps titles to modules in your `pages` folder that export `PlayerTab({ player, base })` (`player` is a `Viewer`: `id`, `login`, `display_name`). Give each topic a tab of its own instead of one long page. If several features have tabs, `title` is put in front of theirs.
 - **`find_players(query)`** returns all of your players whose login or display name contains `query` (any case; empty: everyone), each as a `PlayerRow` with values for your **`columns`** (key → title). The player list merges the features' answers by id, sorts them, and only then cuts the list, so sorting covers everybody. Use one type per column; numbers are sorted as numbers. Escape `%` and `_` if you use SQL `LIKE` (see `store.find_players` in the cards feature).
 - **`pages`** and **`tools`** map titles to modules that export `AdminPage({ base })`: pages that aren't about one player. A page has an entry of its own in the menu (the cards feature's *Card catalog*), tools are listed together under *Tools* (*Balancing*, *Simulators*). This is where a feature's admin pages go; the manager UI has no feature pages (decision #80).
 - **Addresses:** the module's file name without its ending is part of the address: `/admin/players/<id>/<feature>/<name>` for a tab, `/admin/f/<feature>/<name>` for a page or tool. `base` is that address. Everything below it is yours: use plain links (`<a href=${`${base}/deep`}>`) and read where you are with `pathBelow(useLocation().path, base)`; the page isn't loaded again. Keep search and filters in the address with `useQueryState`, and ask before unsaved changes are lost with `useLeaveGuard`.
 - **Building blocks** from `/static/player.js`: `SearchBox`, `Choice` and `DataTable` for lists, `ActionButton` (disabled while its request runs, can ask for confirmation), the rest of the [frontend kit](architecture.md#frontend-kit). `/static/admin.css` styles tables, `.tab-links`, `.row`, `button.danger` and `.notice`. Modules run inside the shared admin page, so load your own styles with `loadStyles("/f/<key>/x.css")`. Take titles from settings, like every text.
-- Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = True`; see `features/cards/tests/admin/`.
+- Test the router like the player router, with a middleware that sets `request.state.viewer` and `request.state.admin = Admin(login=...)`; see `features/cards/tests/admin/`.
+
+### Guided setup
+
+If your feature needs something from the streamer before viewers can use it, contribute a guided setup. The manager lists the setups of all features with their state, in its own [guided setup](../guide/manager.md#guided-setup) and on the dashboard, and opens yours with one click. It knows no feature by name; your feature only has to call, in `setup`, after `ctx.web(...)`:
+
+```python
+ctx.guided_setup(
+    title=ctx.settings.setup_title,  # e.g. "Set up the duels"
+    module="setup.js",
+    ready=len(ctx.settings.arenas) > 0,
+)
+```
+
+- **`ready`** says whether the feature can be used *now*. Read it from the running system, don't remember that somebody clicked through the setup: then it is still right after the configuration changed. If it can change without a restart, call `await ctx.report_setup(ready=...)` when it does.
+- **`module`** is a file in your `pages` folder that exports `SetupPage({ base })`. It is shown in the [admin area](#admin-area) at `/admin/setup/<key>`, so it uses your admin router and everything the admin area's pages can use. The admin area's menu shows it while the feature isn't ready.
+- **Steps:** the wizard of the manager's setup is part of the kit. Compute `done` from data here too:
+
+```js
+import { html, restartSystem, ActionButton } from "/static/player.js";
+import { Status, Wizard } from "/static/common/wizard.js";
+
+const STEPS = [
+  { key: "arena", title: "Choose an arena", component: ArenaStep, done: ({ arenas }) => arenas.length > 0 },
+  { key: "test", title: "Try it", component: TestStep, done: ({ played }) => played },
+];
+
+export const SetupPage = () => html`<${Wizard} steps=${STEPS} props=${useMyData()} />`;
+```
+
+- **Restarting:** settings a step saves (see [below](#editing-the-features-own-settings-and-triggers)) apply after a restart. `await restartSystem()` asks the manager for one and returns when the page can go on; it throws if the game doesn't come back. Ask before (`confirm` of `ActionButton`) if somebody could be playing. Without the manager there is no restart, and it says so.
+- Features without anything to set up don't call `guided_setup` and aren't listed.
+
+`features/cards/src/tg_feature_cards/pages/setup.js` is a complete example, `services/manager/tests/test_feature_setups.py` a minimal feature.
 
 ### Editing the feature's own settings and triggers
 

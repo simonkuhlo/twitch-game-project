@@ -51,6 +51,15 @@ def validate(feature: LoadedFeature[CardsSettings]) -> None:
         )
 
 
+def _is_ready(assembled: Assembled) -> bool:
+    """There are cards to play with and a pack to win them."""
+    return assembled.game is not None and len(assembled.game.packs) > 0
+
+
+def _guided_setup(ctx: FeatureContext[CardsSettings], assembled: Assembled) -> None:
+    ctx.guided_setup(title=ctx.settings.setup_title, module="setup.js", ready=_is_ready(assembled))
+
+
 def _collections(
     ctx: FeatureContext[CardsSettings],
     library: CollectionLibrary,
@@ -65,6 +74,7 @@ def _collections(
         storage,
         ctx,
         set_up=assembled.game is not None,
+        ready=_is_ready(assembled),
     )
 
 
@@ -85,6 +95,7 @@ def _set_up_without_cards(
         router=_collections(ctx, library, assembled, ctx.open_storage(store.MIGRATIONS)),
         pages={ctx.settings.catalog_title: "catalog.js"},
     )
+    _guided_setup(ctx, assembled)
 
     async def refuse(event: ActionTriggered) -> None:
         if event.redemption_id is not None:
@@ -187,6 +198,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             settings.simulators_title: "simulators.js",
         },
     )
+    _guided_setup(ctx, assembled)
 
     async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:
         if event.redemption_id is not None:

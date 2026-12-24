@@ -65,7 +65,7 @@ export function CollectionActions({ loaded, changed, reload, onRemoved }) {
 
 // --- import ------------------------------------------------------------------------------
 
-export function ImportCollection({ onImported }) {
+export function ImportCollection({ onImported, open = false }) {
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
@@ -88,7 +88,7 @@ export function ImportCollection({ onImported }) {
     await onImported(done, preview.name);
   };
   return html`
-    <details class="new-collection" open=${preview !== null || undefined}>
+    <details class="new-collection" open=${open || preview !== null || undefined}>
       <summary>Import a collection</summary>
       <div class="row">
         <input type="file" accept=".zip" aria-label="Collection file" onChange=${async (e) => {

@@ -6,7 +6,8 @@ on the next system start or restart. Starting a single service reuses the curren
 
 It also answers features that edit their own settings and triggers over the bus
 (``FeatureSettingsRequested`` / ``SaveFeatureSettings`` / ``SaveFeatureTriggers``), with the
-same editor and checks as the settings page.
+same editor and checks as the settings page, and restarts the system when the admin area asks
+for it (``RestartSystem``).
 """
 
 import asyncio
@@ -27,11 +28,13 @@ from tg_contracts import (
     FeatureSettingsReported,
     FeatureSettingsRequested,
     FeatureSettingsSaved,
+    FeatureSetupReported,
     Message,
     OperatorPromptCleared,
     OperatorPromptRaised,
     OverlayPagesChanged,
     PlayerLoggedIn,
+    RestartSystem,
     SaveFeatureSettings,
     SaveFeatureTriggers,
     ScenarioChanged,
@@ -43,6 +46,7 @@ from tg_contracts import (
 from tg_manager.api import (
     AccountInfo,
     ConnectionInfo,
+    FeatureSetupInfo,
     HistoryEntry,
     LogEntry,
     MessageEntry,
@@ -162,6 +166,8 @@ class Manager:
         self._account: AccountInfo | None = None
         self._overlay_pages = 0
         self._internet_login: str | None = None
+        self._feature_setups: dict[str, FeatureSetupReported] = {}
+        self._requested_restart: asyncio.Task[None] | None = None
         self._prompts: dict[str, OperatorPromptRaised] = {}
         self._connections: dict[tuple[str, str], ConnectionStateChanged] = {}
         self._history: deque[HistoryEntry] = deque(maxlen=settings.history_size)
@@ -177,6 +183,7 @@ class Manager:
         self._account = None
         self._overlay_pages = 0
         self._internet_login = None
+        self._feature_setups.clear()
         self._setup_finished = self._setup_record.is_finished()
         self._prompts.clear()
         self._connections.clear()
@@ -299,6 +306,10 @@ class Manager:
             account=self._account,
             overlay_pages=self._overlay_pages,
             internet_login=self._internet_login,
+            feature_setups=[
+                FeatureSetupInfo(feature=s.feature, title=s.title, ready=s.ready)
+                for s in self._feature_setups.values()
+            ],
             setup_finished=self._setup_finished,
         )
 
@@ -311,6 +322,21 @@ class Manager:
         self._setup_record.finish()
         self._setup_finished = True
         self._publish_state()
+
+    def admin_link(self, feature: str | None = None) -> str:
+        """A link that opens the player page's admin area once without a login: the guided setup
+        of ``feature``, or the start page. Not a bus message, because those are shown and logged.
+        """
+        web = self._require_system().game.web
+        if web is None:
+            raise AdminAreaUnavailableError("The player page is switched off in the settings")
+        if web.bound_port is None:
+            raise AdminAreaUnavailableError("The player page isn't running. Start the system first")
+        if feature is None:
+            return web.operator_link()
+        if (setup := self._feature_setups.get(feature)) is None:
+            raise AdminAreaUnavailableError(f"The feature {feature!r} has no setup")
+        return web.operator_link(setup.page)
 
     def _web_uis(self) -> list[WebUiInfo]:
         if self.system is None:
@@ -366,6 +392,8 @@ class Manager:
             (FeatureSettingsRequested, self._on_settings_requested),
             (SaveFeatureSettings, self._on_save_settings),
             (SaveFeatureTriggers, self._on_save_triggers),
+            (FeatureSetupReported, self._on_feature_setup),
+            (RestartSystem, self._on_restart),
         ]
 
     async def _on_message(self, message: Message) -> None:
@@ -386,6 +414,8 @@ class Manager:
                 self._account = None
             if self.system is not None and event.service == self.system.overlay.name:
                 self._overlay_pages = 0
+            if self.system is not None and event.service == self.system.game.name:
+                self._feature_setups.clear()
         self._publish_state()
 
     async def _on_connection_state(self, event: ConnectionStateChanged) -> None:
@@ -410,6 +440,25 @@ class Manager:
         if event.from_internet:
             self._internet_login = event.viewer.display_name
             self._publish_state()
+
+    async def _on_feature_setup(self, event: FeatureSetupReported) -> None:
+        self._feature_setups[event.feature] = event
+        self._publish_state()
+
+    async def _on_restart(self, command: RestartSystem) -> None:
+        if self._requested_restart is not None:
+            return  # one is about to happen, with the same saved configuration
+        logger.info("Restarting the system, requested by %s", command.requested_by)
+        # Not here: the restart waits until the service that published this has stopped.
+        self._requested_restart = asyncio.create_task(self._restart_on_request())
+
+    async def _restart_on_request(self) -> None:
+        try:
+            await self.restart_system()
+        except Exception:
+            logger.exception("The requested restart failed")
+        finally:
+            self._requested_restart = None
 
     async def _on_prompt_raised(self, event: OperatorPromptRaised) -> None:
         self._prompts[event.key] = event
@@ -561,6 +610,10 @@ def _triggers(value: Mapping[str, JsonValue]) -> dict[str, tuple[TriggerSpec, ..
         name: ActionConfig.model_validate(action).triggers
         for name, action in _actions(value).items()
     }
+
+
+class AdminAreaUnavailableError(RuntimeError):
+    """The player page can't be opened. The message is meant for the streamer."""
 
 
 class NoSystemError(RuntimeError):

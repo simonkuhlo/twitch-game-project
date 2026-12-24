@@ -10,7 +10,12 @@ import pytest
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from tg_contracts import BroadcasterIdentified, BroadcasterRequested, Viewer
+from tg_contracts import (
+    BroadcasterIdentified,
+    BroadcasterRequested,
+    FeatureSetupReported,
+    Viewer,
+)
 from tg_game.host import GameHost
 from tg_game.scenarios import ScenariosSettings, ScenarioTable
 from tg_game.web import AdminPolicy, PlayerWeb, SessionStore, TwitchApp, WebSettings, create_app
@@ -177,6 +182,7 @@ async def test_admins_reach_the_menu_and_feature_routes(client: httpx2.AsyncClie
         "pages": [],
         "tools": [{**demo, "key": "tune", "title": "Tuning", "module": "/f/demo/tune.js"}],
         "tabs": [{**demo, "key": "wins", "title": "Wins", "module": "/f/demo/wins.js"}],
+        "setups": [],
     }
     assert (await client.get("/f/demo/api/admin/secret")).json() == {"secret": "yes"}
     response = await client.post("/f/demo/api/admin/whoami", headers=HEADERS)
@@ -318,3 +324,59 @@ def test_admin_contributions_that_cannot_work_are_refused(tmp_path: Path):
         make_feature(tmp_path / "c", same_address)
     with pytest.raises(RuntimeError, match="need find_players"):
         make_feature(tmp_path / "d", columns_without_values)
+
+
+async def test_a_guided_setup_is_reported_when_the_page_is_there(tmp_path: Path):
+    contexts: list[FeatureContext[Any]] = []
+
+    def setup(ctx: FeatureContext[Any]) -> None:
+        contexts.append(ctx)
+        ctx.web(title="Demo", pages="web")
+        ctx.guided_setup(title="Set up the demo", module="tune.js", ready=False)
+
+    context = make_feature(tmp_path, setup)
+    bus = InMemoryBus()
+    reports: list[FeatureSetupReported] = []
+
+    async def collect(event: FeatureSetupReported) -> None:
+        if not reports:
+            async with httpx2.AsyncClient() as http:
+                assert (await http.get(f"{web.local_url}{event.page[1:]}")).status_code == 200
+        reports.append(event)
+
+    bus.subscribe(FeatureSetupReported, collect)
+    web = PlayerWeb(WebSettings(port=0), TwitchApp(None), data_dir=tmp_path)
+    table = ScenarioTable(ScenariosSettings(), [])
+    host = GameHost(bus, [context.feature], table, data_dir=tmp_path, web=web)
+    task = asyncio.create_task(host.run())
+    async with asyncio.timeout(30):
+        while not reports:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    await contexts[-1].report_setup(ready=True)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert [(r.feature, r.title, r.page, r.ready) for r in reports] == [
+        ("demo", "Set up the demo", "/admin/setup/demo", False),
+        ("demo", "Set up the demo", "/admin/setup/demo", True),
+    ]
+
+
+async def test_guided_setups_that_cannot_work_are_refused(tmp_path: Path):
+    def without_pages(ctx: FeatureContext[Any]) -> None:
+        ctx.guided_setup(title="Demo", module="tune.js", ready=False)
+
+    def twice(ctx: FeatureContext[Any]) -> None:
+        ctx.web(title="Demo", pages="web")
+        ctx.guided_setup(title="Demo", module="tune.js", ready=False)
+        ctx.guided_setup(title="Demo", module="tune.js", ready=False)
+
+    with pytest.raises(RuntimeError, match=r"need ctx\.web"):
+        make_feature(tmp_path / "a", without_pages)
+    with pytest.raises(RuntimeError, match="twice"):
+        make_feature(tmp_path / "b", twice)
+
+    def nothing(ctx: FeatureContext[Any]) -> None:
+        pass
+
+    with pytest.raises(RuntimeError, match="no guided setup"):
+        await make_feature(tmp_path / "c", nothing).report_setup(ready=True)

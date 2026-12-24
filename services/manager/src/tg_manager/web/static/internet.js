@@ -5,7 +5,7 @@
 
 import { html, useState, useEffect, useCallback, api, ActionButton } from "/static/common/kit.js";
 import { useStore } from "./store.js";
-import { Copy, Status, Wizard, useProblem } from "./setup-kit.js";
+import { Copy, Status, Wizard, useProblem } from "/static/common/wizard.js";
 
 /** @typedef {import("./types.js").StateSnapshot} StateSnapshot */
 /** @typedef {import("./types.js").SetupDetails} SetupDetails */
@@ -113,7 +113,7 @@ export function InternetSetup() {
   const way = chosen ?? saved ?? "cloudflare";
   /** @type {StepProps} */
   const props = { state, details, reload, way, setWay, check, checking, problem, runCheck };
-  return html`<${Wizard} steps=${STEPS} props=${props} />`;
+  return html`<main class="single"><${Wizard} steps=${STEPS} props=${props} /></main>`;
 }
 
 // --- the tunnel -----------------------------------------------------------------------------

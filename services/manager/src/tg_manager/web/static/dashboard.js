@@ -3,6 +3,7 @@
 import { html, useState, ActionButton, StatusPill } from "/static/common/kit.js";
 import { useStore } from "./store.js";
 import { useShell } from "./shell.js";
+import { openAdmin } from "./admin-link.js";
 
 /** @typedef {import("./types.js").ServiceInfo} ServiceInfo */
 /** @typedef {import("./types.js").ConnectionInfo} ConnectionInfo */
@@ -19,6 +20,7 @@ export function Dashboard() {
   return html`
     <main>
       <aside>
+        <${FeatureSetups} />
         <section>
           <h2>Services</h2>
           <${Services} />
@@ -41,6 +43,23 @@ export function Dashboard() {
         <${Log} hidden=${tab !== "log"} />
       </section>
     </main>`;
+}
+
+/** What features still need from the streamer; nothing once they are ready. */
+function FeatureSetups() {
+  const { state } = useStore();
+  const { flash } = useShell();
+  const missing = state?.feature_setups.filter((f) => !f.ready) ?? [];
+  if (!missing.length) return null;
+  return html`
+    <section id="feature-setups">
+      <h2>Not set up yet</h2>
+      <div class="web-links">
+        ${missing.map((f) => html`
+          <${ActionButton} key=${f.feature} class="primary" onError=${(e) => flash(e.message)}
+            action=${() => openAdmin(f.feature)}>${f.title}<//>`)}
+      </div>
+    </section>`;
 }
 
 // --- services and scenario -------------------------------------------------------------
@@ -100,6 +119,7 @@ function Scenario() {
 
 function WebUis() {
   const { state } = useStore();
+  const { flash } = useShell();
   if (!state) return null;
   if (!state.web_uis.length) return html`<p class="muted">No web pages.</p>`;
   return html`
@@ -108,6 +128,9 @@ function WebUis() {
         <a key=${ui.name} class="open-link" href=${ui.url} target="_blank" rel="noopener">
           Open ${ui.name}
         </a>`)}
+      ${state.web_uis.some((ui) => ui.name === "Player page") && html`
+        <${ActionButton} class="open-link" onError=${(e) => flash(e.message)} action=${() => openAdmin()}
+          title="Signs you in without Twitch, on this computer only">Open Admin area<//>`}
     </div>`;
 }
 

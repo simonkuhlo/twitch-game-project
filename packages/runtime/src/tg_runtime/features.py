@@ -31,6 +31,7 @@ from tg_contracts import (
     FeatureSettingsReported,
     FeatureSettingsRequested,
     FeatureSettingsSaved,
+    FeatureSetupReported,
     Message,
     PlayCue,
     SaveFeatureSettings,
@@ -40,7 +41,13 @@ from tg_contracts import (
 from tg_runtime.bus import EventBus, Handler, Subscription, request
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
-from tg_runtime.web import AdminContribution, AdminModule, PlayerFinder, WebContribution
+from tg_runtime.web import (
+    AdminContribution,
+    AdminModule,
+    PlayerFinder,
+    SetupContribution,
+    WebContribution,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +215,7 @@ class FeatureContext[S: BaseModel]:
         self._storage: FeatureStorage | None = None
         self._web: WebContribution | None = None
         self._admin: AdminContribution | None = None
+        self._guided_setup: SetupContribution | None = None
 
     @property
     def key(self) -> str:
@@ -240,6 +248,11 @@ class FeatureContext[S: BaseModel]:
     def admin_contribution(self) -> AdminContribution | None:
         """What this feature registered with :meth:`admin`, for the web server."""
         return self._admin
+
+    @property
+    def setup_contribution(self) -> SetupContribution | None:
+        """What this feature registered with :meth:`guided_setup`, for the game host."""
+        return self._guided_setup
 
     @property
     def handlers(self) -> Mapping[str, ActionHandler]:
@@ -328,20 +341,10 @@ class FeatureContext[S: BaseModel]:
         """
         if self._admin is not None:
             raise RuntimeError(f"Feature {self.key!r} registered its admin part twice")
-        pages_dir = self._web.pages_dir if self._web is not None else None
-
-        def module_url(module: str) -> str:
-            if pages_dir is None:
-                raise RuntimeError(
-                    f"Feature {self.key!r}: admin tabs, pages and tools need ctx.web(pages=...)"
-                )
-            if not (pages_dir / module).is_file():
-                raise ConfigError(f"Feature {self.key!r}: no admin module {module} in {pages_dir}")
-            return f"/f/{self.key}/{module}"
 
         def modules(titles: Mapping[str, str] | None) -> tuple[AdminModule, ...]:
             return tuple(
-                AdminModule(key=Path(module).stem, title=title, module=module_url(module))
+                AdminModule(key=Path(module).stem, title=title, module=self._module_url(module))
                 for title, module in (titles or {}).items()
             )
 
@@ -360,6 +363,45 @@ class FeatureContext[S: BaseModel]:
             columns=dict(columns or {}),
             pages=admin_pages,
             tools=admin_tools,
+        )
+
+    def _module_url(self, module: str) -> str:
+        """The address of an ES module in the folder given to :meth:`web`."""
+        pages_dir = self._web.pages_dir if self._web is not None else None
+        if pages_dir is None:
+            raise RuntimeError(
+                f"Feature {self.key!r}: pages of the admin area need ctx.web(pages=...)"
+            )
+        if not (pages_dir / module).is_file():
+            raise ConfigError(f"Feature {self.key!r}: no admin module {module} in {pages_dir}")
+        return f"/f/{self.key}/{module}"
+
+    def guided_setup(self, *, title: str, module: str, ready: bool) -> None:
+        """Contribute a page that leads the streamer through setting this feature up.
+
+        The manager lists the setups of all features with their state and opens them; the
+        page is part of the admin area, at ``/admin/setup/<feature>``. ``module``, in the folder
+        given to :meth:`web` as ``pages``, exports ``SetupPage``. ``ready`` says whether the
+        feature can be used now; if that changes without a restart, call :meth:`report_setup`.
+        Call once in ``setup``, after :meth:`web`.
+        """
+        if self._guided_setup is not None:
+            raise RuntimeError(f"Feature {self.key!r} registered its guided setup twice")
+        self._guided_setup = SetupContribution(
+            feature=self.key, title=title, module=self._module_url(module), ready=ready
+        )
+
+    async def report_setup(self, *, ready: bool) -> None:
+        """Tell the manager whether the feature can be used now (see :meth:`guided_setup`).
+        The host does this once by itself when everything has started."""
+        setup = self._guided_setup
+        if setup is None:
+            raise RuntimeError(f"Feature {self.key!r} has no guided setup to report on")
+        setup.ready = ready
+        await self._bus.publish(
+            FeatureSetupReported(
+                feature=self.key, title=setup.title, page=setup.page, ready=setup.ready
+            )
         )
 
     async def read_settings(self) -> FeatureSettingsReported:

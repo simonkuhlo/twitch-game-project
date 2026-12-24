@@ -1,4 +1,4 @@
-// The guided setup (/setup): OBS, scenes, overlay, Twitch and a test. What is done is never
+// The guided setup (/setup): OBS, scenes, overlay, Twitch, the features and a test. What is done is never
 // remembered here: each step reads it from the running system (useStore()), so a reload or a
 // restart in the middle loses nothing. The open step is part of the address (/setup#twitch).
 
@@ -7,7 +7,8 @@ import {
 } from "/static/common/kit.js";
 import { useStore } from "./store.js";
 import { useShell } from "./shell.js";
-import { Copy, Status, Wizard, useProblem } from "./setup-kit.js";
+import { openAdmin } from "./admin-link.js";
+import { Copy, Status, Wizard, useProblem } from "/static/common/wizard.js";
 
 /** @typedef {import("./types.js").StateSnapshot} StateSnapshot */
 /** @typedef {import("./types.js").SetupDetails} SetupDetails */
@@ -27,14 +28,18 @@ const connected = (state, name) =>
  * @typedef {{ state: StateSnapshot, details: SetupDetails, scenes: ObsScenesInfo | null,
  *   reload: () => Promise<void> }} StepProps */
 
-/** The steps in order; `done` reads the state of the running system. */
+/** The steps in order; `done` and `shown` read the state of the running system. */
 const STEPS = [
   { key: "obs", title: "Connect OBS", component: ObsStep, done: ({ state }) => connected(state, "obs") },
   { key: "scenes", title: "Choose scenes", component: ScenesStep, done: scenesChosen },
   { key: "overlay", title: "Add the overlay", component: OverlayStep, done: ({ state }) => state.overlay_pages > 0 },
   { key: "twitch", title: "Connect Twitch", component: TwitchStep, done: ({ state }) => state.account !== null },
+  { key: "features", title: "Set up the features", component: FeaturesStep, shown: ({ state }) => state.feature_setups.length > 0,
+    done: ({ state }) => state.feature_setups.every((f) => f.ready) },
   { key: "finish", title: "Test and finish", component: FinishStep, done: ({ state }) => state.setup_finished },
 ];
+
+const shownSteps = (/** @type {StepProps} */ props) => STEPS.filter((s) => s.shown?.(props) ?? true);
 
 function scenesChosen(/** @type {StepProps} */ { details, scenes }) {
   if (details.fallback !== null) return true;
@@ -76,7 +81,8 @@ export function Setup() {
 
   /** @type {StepProps} */
   const props = { state, details, scenes, reload };
-  return html`<${Wizard} steps=${STEPS} props=${props} leave=${!state.setup_finished && html`<${LeaveButton} />`} />`;
+  return html`<main class="single"><${Wizard} steps=${shownSteps(props)} props=${props}
+    leave=${!state.setup_finished && html`<${LeaveButton} />`} /></main>`;
 }
 
 function LeaveButton({ label = "Don't show again", class: cls = "" }) {
@@ -320,13 +326,36 @@ function LoginPrompt({ prompt }) {
     <//>`;
 }
 
+// --- the features ---------------------------------------------------------------------------
+
+function FeaturesStep(/** @type {StepProps} */ { state }) {
+  const [problem, guarded] = useProblem();
+  const player = state.web_uis.some((ui) => ui.name === "Player page");
+  return html`
+    <p>What the game offers comes from its features. These need something from you before viewers can use them:</p>
+    <ul class="feature-setups">
+      ${state.feature_setups.map((f) => html`
+        <li key=${f.feature}>
+          <${Status} tone=${f.ready ? "ok" : "warn"}>
+            <span class="grow"><b>${f.title}</b>: ${f.ready ? "ready" : "not done yet"}</span>
+            <${ActionButton} class=${f.ready ? "small" : "small primary"} disabled=${!player}
+              action=${guarded(() => openAdmin(f.feature))}>${f.ready ? "Open again" : "Start"}<//>
+          <//>
+        </li>`)}
+    </ul>
+    ${!player && html`<${Status} tone="warn">This needs the player page, which is switched off in
+      the <a href="/settings#web">settings</a>.<//>`}
+    ${problem && html`<${Status} tone="bad">${problem}<//>`}
+    <p class="muted">Opens in a new tab, in the admin area of the player page. You are signed in there without Twitch,
+      on this computer only. This page notices when you're done.</p>`;
+}
+
 // --- the end --------------------------------------------------------------------------------
 
 function FinishStep(/** @type {StepProps} */ props) {
   const { state } = props;
   const [played, setPlayed] = useState(false);
   const [problem, guarded] = useProblem();
-  const player = state.web_uis.find((ui) => ui.name === "Player page")?.url;
   return html`
     <p>Play a test and look at OBS: a message appears on the overlay for a few seconds.</p>
     ${state.overlay_pages === 0 && html`
@@ -340,10 +369,10 @@ function FinishStep(/** @type {StepProps} */ props) {
     ${problem && html`<${Status} tone="bad">${problem}<//>`}
     <h4>Your setup</h4>
     <ul class="summary">
-      ${STEPS.slice(0, -1).map((s) => html`<li key=${s.key}>${s.done(props) ? "✓" : "–"} ${s.title}${s.done(props) ? "" : html` <span class="muted">(not done)</span>`}</li>`)}
+      ${shownSteps(props).slice(0, -1).map((s) => html`<li key=${s.key}>${s.done(props) ? "✓" : "–"} ${s.title}${s.done(props) ? "" : html` <span class="muted">(not done)</span>`}</li>`)}
     </ul>
     <p class="muted">You can come back at any time: <b>Setup</b> at the top.
-      ${player && html` The game's features are set up on the <a href=${player} target="_blank" rel="noopener">player page</a>, under Admin.`}</p>
+</p>
     <h4>Optional: let viewers open the player page from anywhere</h4>
     <p class="muted">So far only this computer can open it. To put it on the internet, with a domain of your own or
       a free address, follow <a href="/setup/internet">the internet setup</a>. The game works without it.</p>

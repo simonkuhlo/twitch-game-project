@@ -17,7 +17,7 @@ import tg_feature_cards
 from tg_contracts import Viewer
 from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin import admin_router
-from tg_runtime import EmbeddedServer, FeatureStorage
+from tg_runtime import Admin, EmbeddedServer, FeatureStorage
 from tg_runtime.webserver import mount_kit
 
 pytestmark = pytest.mark.browser
@@ -43,7 +43,7 @@ def make_app(game: CardsGame, storage: FeatureStorage) -> FastAPI:
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         request.state.viewer = BOB
-        request.state.admin = True
+        request.state.admin = Admin(login=request.state.viewer.login, viewer=request.state.viewer)
         return await call_next(request)
 
     @app.get("/static/player.js")

@@ -22,6 +22,7 @@ The *Setup* page (**http://127.0.0.1:8091/setup**) leads through connecting ever
 | **Choose scenes** | Lists your OBS scenes: tick those in which viewers can use the game (the scenario's `scenes` in [`scenarios.toml`](configuration.md#scenariostoml)). **Always active** makes the scenario the `fallback` instead, so the game also runs without OBS |
 | **Add the overlay** | Adds the overlay to a scene as a Browser Source in the size of your stream. If another scene has it already, the same source is used. Nothing else in OBS is changed. Only for OBS on the same computer; the steps by hand are there too |
 | **Connect Twitch** | Explains step by step how to register your own Twitch application, with the values to copy. Then switches Twitch on with the client ID of your [Twitch application](twitch.md#1-register-a-twitch-application-once), shows the login code and then who is signed in. Says so if the client ID is wrong, if the application has the wrong type, or if the channel can't have channel point rewards. **Use another account** forgets the login and asks for a new one |
+| **Set up the features** | Lists the features that need something from you, and whether they are ready. **Start** opens a feature's own setup in a new tab, in the [admin area](player-page.md#admin-area) of the player page; you are signed in there without Twitch. For the cards feature: [get cards, make a pack redeemable, open a test pack](../../features/cards/README.md#before-anyone-can-play). Needs the player page; not shown if no feature has a setup |
 | **Test and finish** | Shows a message on the overlay, so you see that it works, and what is done and what isn't |
 
 - **Every step can be skipped**, and done in any order.
@@ -76,9 +77,11 @@ Stopping `game` means no action runs; stopping `twitch` disables the rewards. Ha
 
 Services that connect to something outside (`obs`, `twitch`) show their connection below their name: green *connected*, or yellow *disconnected* with the reason and the time of the next attempt. They reconnect on their own, waiting a bit longer after each failed attempt; a disconnected service stays *running*. Only problems that a retry can't fix (a wrong OBS password, a revoked Twitch login) make a service *failed*.
 
+*Not set up yet* lists features that can't be used before you set them up, each with a button that opens its setup. It disappears when all are ready.
+
 *Scenario* shows the active scenario and the actions it offers right now.
 
-*Open page* has buttons for the other web UIs: the **[overlay](overlay.md)** (for the OBS Browser Source) and, when enabled, the **[player page](player-page.md)**. They open in a new tab.
+*Open page* has buttons for the other web UIs: the **[overlay](overlay.md)** (for the OBS Browser Source) and, when enabled, the **[player page](player-page.md)**. They open in a new tab. **Open Admin area** opens the player page's [admin area](player-page.md#opened-from-the-manager), signed in without Twitch. That works only in a browser on the computer the game runs on.
 
 ## Events
 

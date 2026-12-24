@@ -11,10 +11,11 @@
  * @typedef {{ key: string, service: string, text: string, url: string | null }} PromptInfo
  * @typedef {{ name: string, url: string }} WebUiInfo
  * @typedef {{ name: string, channel_points: boolean | null }} AccountInfo
+ * @typedef {{ feature: string, title: string, ready: boolean }} FeatureSetupInfo
  * @typedef {{ type: "state", system: SystemInfo, services: ServiceInfo[],
  *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[],
  *   account: AccountInfo | null, overlay_pages: number, internet_login: string | null,
- *   setup_finished: boolean }} StateSnapshot
+ *   feature_setups: FeatureSetupInfo[], setup_finished: boolean }} StateSnapshot
  */
 
 /**

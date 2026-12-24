@@ -8,9 +8,11 @@ import asyncio
 import logging
 import re
 import shutil
+import socket
 import threading
 import time
 import tomllib
+import zipfile
 from base64 import b64decode
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -77,11 +79,18 @@ class _Running:
 @pytest.fixture
 def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]:
     """A running system with the demo cards; with the parameter ``"no cards"``, without. With
-    ``"first start"``, the guided setup wasn't finished yet."""
+    ``"first start"``, the guided setup wasn't finished yet. With ``"no cards, same port"``, the
+    player page keeps its address over restarts, like it does outside of tests."""
     config = write_config(tmp_path)
-    if getattr(request, "param", None) == "no cards":
+    if str(getattr(request, "param", None)).startswith("no cards"):
         shutil.rmtree(tmp_path / "data")
         (config / "features" / "cards.toml").unlink()
+    if getattr(request, "param", None) == "no cards, same port":
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        web_toml = config / "web.toml"
+        text = web_toml.read_text(encoding="utf-8")
+        web_toml.write_text(text.replace("port = 0", f"port = {port}"), encoding="utf-8")
     if getattr(request, "param", None) == "first start":
         (config / "scenarios.toml").write_text(
             '[scenarios.lobby]\nscenes = ["Just Chatting"]\nactions = ["*"]\n', encoding="utf-8"
@@ -204,6 +213,10 @@ def test_the_guided_setup_from_start_to_finish(
     expect(page.get_by_text("only to Affiliates and Partners")).to_be_visible()
     page.get_by_role("button", name="Next").click()
 
+    # The demo cards are there already.
+    expect(status.filter(has_text="Set up the card game")).to_contain_text("ready")
+    page.get_by_role("button", name="Next").click()
+
     # Restarting for Twitch closed the overlay's server for a moment, on another port here.
     port = int(page.evaluate("fetch('/api/state').then(r => r.json())")["web_uis"][0]["url"][17:-1])
     overlay.goto(f"http://127.0.0.1:{port}/")
@@ -222,6 +235,7 @@ def test_the_guided_setup_can_be_skipped_and_opened_again(live: LiveSystem, page
     page.goto(live.manager_url)
     for _ in range(4):
         page.get_by_role("button", name="Skip this step").click()
+    page.get_by_role("button", name="Next").click()  # the features are ready
     expect(page.get_by_role("button", name="Play a test")).to_be_disabled()
     page.get_by_role("button", name="Back").click()
     page.get_by_role("button", name="Don't show again").click()
@@ -839,6 +853,9 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
     save(page, "Rookie was created.")
     expect(page.get_by_text("Saved changes aren't running yet")).to_be_visible()
 
+    page.get_by_role("link", name="Set up the card game").click()
+    expect(page.get_by_text("Still missing in the enabled collections: a pack.")).to_be_visible()
+
     page.goto(live.manager_url)
     link = page.get_by_role("link", name="Open Player page")
     before = link.get_attribute("href") or ""
@@ -854,6 +871,81 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
         player_url = link.get_attribute("href") or before
     page.goto(f"{player_url}f/cards/")
     expect(page.get_by_role("heading", name="Rookie")).to_be_visible()
+
+
+@pytest.mark.parametrize("live", ["no cards, same port"], indirect=True)
+def test_the_cards_setup_from_nothing_to_an_opened_pack(live: LiveSystem, page: Page):
+    """From the manager and without a login, with a collection to import."""
+    demo = Path(__file__).resolve().parents[3] / "features" / "cards" / "tests" / "demo"
+    file = live.config.parent / "shared.zip"
+    with zipfile.ZipFile(file, "w") as archive:
+        archive.writestr("export.toml", 'format = 1\nid = "shared"\n')
+        archive.write(demo / "collection.toml", "collection.toml")
+
+    page.goto(f"{live.manager_url}/setup#features")
+    expect(page.locator(".setup-step .status")).to_contain_text(
+        "Set up the card game: not done yet"
+    )
+    with page.expect_popup() as popup:
+        page.locator(".setup-step").get_by_role("button", name="Start").click()
+    cards = popup.value
+    errors: list[str] = []
+    cards.on("pageerror", lambda error: errors.append(str(error)))
+    expect(cards).to_have_url(f"{live.player_url}/admin/setup/cards")
+    expect(cards.locator(".who")).to_have_text("This computer")
+
+    # 1. The first step says that there are no cards and offers the import.
+    expect(cards.get_by_text("comes without any cards")).to_be_visible()
+    cards.get_by_label("Collection file").set_input_files(file)
+    cards.get_by_role("button", name="Install as shared").click()
+    expect(cards.get_by_text("Demo was installed.")).to_be_visible()
+    cards.get_by_role("button", name="Restart now").click()
+    expect(cards.get_by_text("You have cards to play with.")).to_be_visible(timeout=20_000)
+    expect(cards.get_by_role("link", name="Simulators")).to_be_visible()  # new in the menu
+    expect(page.locator(".setup-step .status")).to_contain_text("ready")  # the manager noticed
+    cards.get_by_role("button", name="Next").click()
+
+    # 2. A reward. The restart asks first, because now somebody could be playing.
+    cards.locator(".setup-step select").select_option("shared/armory")
+    expect(cards.get_by_label("Title")).to_have_value("Open Armory Pack")
+    cards.get_by_label("Title").fill("Guns!")
+    cards.get_by_label("Cost in channel points").fill("750")
+    cards.get_by_role("button", name="Save reward").click()
+    cards.once("dialog", lambda dialog: dialog.accept())
+    cards.get_by_role("button", name="Restart now").click()
+    expect(cards.get_by_text("Redeemable: Armory Pack (750 points)")).to_be_visible(timeout=20_000)
+    saved = tomllib.loads((live.config / "features" / "cards.toml").read_text("utf-8"))
+    assert saved["settings"]["collections"] == ["shared"]
+    [reward] = saved["actions"]["open_pack"]["triggers"]
+    assert (reward["title"], reward["cost"]) == ("Guns!", 750)
+    assert reward["args"] == {"pack": "shared/armory"}
+    cards.get_by_role("button", name="Next").click()
+
+    # 3. The test pack shows on the overlay. (Its port changes with every restart here.)
+    state = page.evaluate("fetch('/api/state').then(r => r.json())")
+    overlay = page.context.new_page()
+    overlay.goto(next(ui["url"] for ui in state["web_uis"] if ui["name"] == "Overlay"))
+    page.wait_for_function("fetch('/api/state').then(r => r.json()).then(s => s.overlay_pages > 0)")
+    cards.get_by_role("button", name="Open a test pack", exact=True).click()
+    expect(cards.get_by_text("The card game is set up.")).to_be_visible()
+    expect(overlay.locator(".cards-opened")).to_be_visible()
+    assert errors == []
+
+
+def test_the_admin_area_opens_from_the_dashboard(live: LiveSystem, page: Page):
+    page.goto(live.manager_url)
+    expect(page.get_by_role("link", name="Open Player page")).to_be_visible()
+    expect(page.get_by_text("Not set up yet")).to_have_count(0)
+    with page.expect_popup() as popup:
+        page.get_by_role("button", name="Open Admin area").click()
+    admin = popup.value
+    expect(admin.get_by_role("heading", name="Players")).to_be_visible()
+    # The start page has no player to show, but leads back.
+    admin.goto(live.player_url)
+    expect(admin.get_by_role("heading", name="Log in with Twitch")).to_be_visible()
+    admin.get_by_role("link", name="Admin", exact=True).click()
+    admin.get_by_role("button", name="Log out").click()
+    expect(admin.get_by_text("click Open Admin area in the manager")).to_be_visible()
 
 
 def test_dashboard_offers_links_to_other_web_uis(live: LiveSystem, page: Page):

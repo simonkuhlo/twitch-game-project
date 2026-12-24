@@ -11,7 +11,7 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from tg_contracts import Viewer
 from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin import admin_router
-from tg_runtime import FeatureStorage
+from tg_runtime import Admin, FeatureStorage
 
 ADMIN = Viewer(id="9", login="boss", display_name="Boss")
 PLAYERS = (
@@ -47,7 +47,9 @@ async def serve() -> AsyncGenerator[Callable[[APIRouter], httpx2.AsyncClient]]:
         ) -> Response:
             # What the game host's server does for admins (it also refuses everyone else).
             request.state.viewer = ADMIN
-            request.state.admin = True
+            request.state.admin = Admin(
+                login=request.state.viewer.login, viewer=request.state.viewer
+            )
             return await call_next(request)
 
         app.include_router(router, prefix="/admin")

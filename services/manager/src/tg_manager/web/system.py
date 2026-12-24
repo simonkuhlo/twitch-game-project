@@ -1,13 +1,14 @@
-"""Starting and stopping: ``/api/state``, ``/api/system/*``, ``/api/services/*``."""
+"""Starting and stopping: ``/api/state``, ``/api/system/*``, ``/api/services/*``; and
+``/api/admin-link``, which opens the player page's admin area without a login."""
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
-from tg_manager.api import StateSnapshot
-from tg_manager.manager import Manager, NoSystemError
+from tg_manager.api import AdminLink, AdminLinkRequest, StateSnapshot
+from tg_manager.manager import AdminAreaUnavailableError, Manager, NoSystemError
 from tg_manager.web.errors import ApiProblem
-from tg_runtime import UnknownServiceError
+from tg_runtime import NO_STORE, UnknownServiceError
 
 
 def system_router(manager: Manager) -> APIRouter:
@@ -40,5 +41,13 @@ def system_router(manager: Manager) -> APIRouter:
         except NoSystemError as error:
             raise ApiProblem(409, str(error)) from None
         return manager.snapshot()
+
+    @router.post("/admin-link")
+    async def admin_link(request: AdminLinkRequest, response: Response) -> AdminLink:  # pyright: ignore[reportUnusedFunction]
+        response.headers.update(NO_STORE)
+        try:
+            return AdminLink(url=manager.admin_link(request.feature))
+        except (AdminAreaUnavailableError, NoSystemError) as error:
+            raise ApiProblem(409, str(error)) from None
 
     return router

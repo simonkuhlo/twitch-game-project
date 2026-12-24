@@ -48,6 +48,10 @@ class WebSettings(BaseModel):
     admin_from_internet: bool = False
     """Offer the admin area at an HTTPS ``public_url`` too. When off, admins use it on this
     computer or in your network only."""
+    operator_link_seconds: int = Field(default=60, ge=5, le=3600)
+    """How long a link to the admin area works that you open in the manager. It works once."""
+    operator_hours: int = Field(default=12, ge=1)
+    """How long such a link keeps you signed in to the admin area on this computer."""
 
     @property
     def internet_host(self) -> str | None:

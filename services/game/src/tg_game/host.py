@@ -20,6 +20,7 @@ from tg_contracts import (
     CurrentScenarioRequested,
     CurrentSceneRequested,
     PlayerLoggedIn,
+    RestartSystem,
     ScenarioChanged,
     SceneChanged,
     TriggerSpec,
@@ -89,12 +90,22 @@ class GameHost:
             logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
             contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
             admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
+            setups = [c.setup_contribution for c in contexts if c.setup_contribution is not None]
             web = (
-                self._web.serving(contributions, admin, on_login=self._on_login)
+                self._web.serving(
+                    contributions,
+                    admin,
+                    setups,
+                    on_login=self._on_login,
+                    on_restart=self._on_restart,
+                )
                 if self._web is not None
                 else contextlib.nullcontext()
             )
             async with web:
+                for context in contexts:
+                    if (guided := context.setup_contribution) is not None:
+                        await context.report_setup(ready=guided.ready)
                 await self._serve()
         finally:
             for subscription in subscriptions:
@@ -141,6 +152,9 @@ class GameHost:
 
     async def _on_login(self, viewer: Viewer, from_internet: bool) -> None:
         await self._bus.publish(PlayerLoggedIn(viewer=viewer, from_internet=from_internet))
+
+    async def _on_restart(self, requested_by: str) -> None:
+        await self._bus.publish(RestartSystem(requested_by=requested_by))
 
     # --- Scenarios ---------------------------------------------------------
 

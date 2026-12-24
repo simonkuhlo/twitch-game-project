@@ -183,6 +183,7 @@ async def test_session_lists_pages_and_login_method(client: httpx2.AsyncClient):
         "dev_login": True,
         "pages": [{"feature": "demo", "title": "Demo", "url": "/f/demo/"}],
         "admin": False,
+        "operator": False,
     }
 
 

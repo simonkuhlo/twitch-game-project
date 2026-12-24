@@ -86,6 +86,14 @@ class WebUiInfo(_Wire):
     url: str
 
 
+class FeatureSetupInfo(_Wire):
+    """A feature that has a guided setup (a ``FeatureSetupReported``)."""
+
+    feature: str
+    title: str
+    ready: bool
+
+
 class StateSnapshot(_Wire):
     type: Literal["state"] = "state"
     system: SystemInfo
@@ -100,6 +108,8 @@ class StateSnapshot(_Wire):
     internet_login: str | None
     """Who logged in to the player page at its internet address last, since the system was
     built. ``None``: nobody yet."""
+    feature_setups: list[FeatureSetupInfo]
+    """The guided setups of the running features."""
     setup_finished: bool
     """Whether the guided setup was finished or dismissed; until then ``/`` opens it."""
 
@@ -300,6 +310,16 @@ class OverlayResult(_Wire):
 class TwitchSetupRequest(BaseModel):
     client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{5,64}$")
     """Omitted: keep the current one."""
+
+
+class AdminLinkRequest(BaseModel):
+    feature: str | None = None
+    """Open this feature's guided setup. Omitted: the start of the admin area."""
+
+
+class AdminLink(_Wire):
+    url: str
+    """Opens the admin area once, on this computer, for a short time."""
 
 
 class InternetRequest(BaseModel):

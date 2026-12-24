@@ -152,6 +152,19 @@ class FeatureSettingsSaved(Event):
     """The new version (after ``saved`` or ``unchanged``)."""
 
 
+class FeatureSetupReported(Event):
+    """A feature has a guided setup (``FeatureContext.guided_setup``), and this is its state.
+
+    Published by the game host whenever it starts, and again when the state changes."""
+
+    feature: str
+    title: str
+    page: str
+    """Path of the setup in the player page's admin area: ``/admin/setup/<feature>``."""
+    ready: bool
+    """Whether the feature can be used; ``False``: something still has to be set up."""
+
+
 # --- Scenes and scenarios ----------------------------------------------
 
 
@@ -220,6 +233,16 @@ class ServiceStateChanged(Event):
 
 
 type ConnectionState = Literal["connected", "disconnected"]
+
+
+class RestartSystem(Command):
+    """Stop every service and start the system again with the saved configuration.
+
+    The manager only takes the request while handling this and restarts afterwards, because
+    whoever asked is stopped too."""
+
+    requested_by: str
+    """Who asked, for the log."""
 
 
 class ConnectionStateChanged(Event):
