@@ -23,9 +23,9 @@ def system_router(manager: Manager) -> APIRouter:
             case "start":
                 await manager.start_system()
             case "stop":
-                await manager.stop_system()
+                await manager.stop_system("Stop in the manager UI")
             case "restart":
-                await manager.restart_system()
+                await manager.restart_system("Restart in the manager UI")
         return manager.snapshot()
 
     @router.post("/services/{name}/{action}")

@@ -208,13 +208,17 @@ class Manager:
             if self.system is not None:
                 await self.system.supervisor.start_all()
 
-    async def stop_system(self) -> None:
+    async def stop_system(self, reason: str) -> None:
+        """Stop every service. ``reason`` is logged first: what asked for it."""
         async with self._lock:
+            logger.info("Stopping the system: %s", reason)
             if self.system is not None:
                 await self.system.supervisor.stop_all()
 
-    async def restart_system(self) -> None:
+    async def restart_system(self, reason: str) -> None:
+        """Stop every service, re-read the configuration and start. Logs ``reason`` first."""
         async with self._lock:
+            logger.info("Restarting the system: %s", reason)
             if self.system is not None:
                 await self.system.supervisor.stop_all()
             system = self.build()

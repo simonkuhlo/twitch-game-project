@@ -119,7 +119,7 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
             )
             ready.set()
             await stop.wait()
-        await manager.stop_system()
+        await manager.stop_system("test")
         logging.getLogger().removeHandler(ui_log)
 
     def run() -> None:
