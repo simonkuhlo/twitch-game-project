@@ -332,7 +332,7 @@ async def test_a_guided_setup_is_reported_when_the_page_is_there(tmp_path: Path)
     def setup(ctx: FeatureContext[Any]) -> None:
         contexts.append(ctx)
         ctx.web(title="Demo", pages="web")
-        ctx.guided_setup(title="Set up the demo", module="tune.js", ready=False)
+        ctx.guided_setup(title="Demo", module="tune.js", ready=False)
 
     context = make_feature(tmp_path, setup)
     bus = InMemoryBus()
@@ -356,8 +356,8 @@ async def test_a_guided_setup_is_reported_when_the_page_is_there(tmp_path: Path)
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert [(r.feature, r.title, r.page, r.ready) for r in reports] == [
-        ("demo", "Set up the demo", "/admin/setup/demo", False),
-        ("demo", "Set up the demo", "/admin/setup/demo", True),
+        ("demo", "Setup: Demo", "/admin/setup/demo", False),
+        ("demo", "Setup: Demo", "/admin/setup/demo", True),
     ]
 
 

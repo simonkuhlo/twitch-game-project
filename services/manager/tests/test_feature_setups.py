@@ -31,7 +31,7 @@ def demo_feature(root: Path, *, key: str = "demo", guided: bool = True) -> Featu
     def setup(ctx: FeatureContext[DemoSettings]) -> None:
         ctx.web(title="Demo", pages="pages")
         if guided:
-            ctx.guided_setup(title="Set up the demo", module="setup.js", ready=ctx.settings.ready)
+            ctx.guided_setup(title="Demo", module="setup.js", ready=ctx.settings.ready)
 
     return FeatureDefinition(key=key, root=root, settings_model=DemoSettings, setup=setup)
 
@@ -89,7 +89,7 @@ async def test_only_features_with_a_setup_are_listed_with_their_state(
     await manager.start_system()
     await until(lambda: setups(manager))
     [setup] = manager.snapshot().feature_setups
-    assert (setup.feature, setup.title, setup.ready) == ("demo", "Set up the demo", False)
+    assert (setup.feature, setup.title, setup.ready) == ("demo", "Setup: Demo", False)
 
     (config / "features" / "demo.toml").write_text("[settings]\nready = true\n", encoding="utf-8")
     await manager.restart_system("test")

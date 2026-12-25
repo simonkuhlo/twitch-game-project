@@ -221,7 +221,7 @@ def test_the_guided_setup_from_start_to_finish(
     page.get_by_role("button", name="Next").click()
 
     # The demo cards are there already.
-    expect(status.filter(has_text="Set up the card game")).to_contain_text("ready")
+    expect(status.filter(has_text="Setup: Trading card game")).to_contain_text("ready")
     page.get_by_role("button", name="Next").click()
 
     # Restarting for Twitch closed the overlay's server for a moment, on another port here.
@@ -860,7 +860,7 @@ def test_from_no_cards_to_a_playable_collection(live: LiveSystem, page: Page):
     save(page, "Rookie was created.")
     expect(page.get_by_text("Saved changes aren't running yet")).to_be_visible()
 
-    page.get_by_role("link", name="Set up the card game").click()
+    page.get_by_role("link", name="Setup: Trading card game").click()
     expect(page.get_by_text("Still missing in the enabled collections: a pack.")).to_be_visible()
 
     page.goto(live.manager_url)
@@ -891,7 +891,7 @@ def test_the_cards_setup_from_nothing_to_an_opened_pack(live: LiveSystem, page: 
 
     page.goto(f"{live.manager_url}/setup#features")
     expect(page.locator(".setup-step .status")).to_contain_text(
-        "Set up the card game: not done yet"
+        "Setup: Trading card game: not done yet"
     )
     with page.expect_popup() as popup:
         page.locator(".setup-step").get_by_role("button", name="Start").click()
