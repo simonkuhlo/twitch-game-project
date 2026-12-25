@@ -65,9 +65,7 @@ class WebServer:
     async def running(self) -> AsyncGenerator[None]:
         """Bind the port (an OSError if it is taken), serve, and shut down on exit."""
         settings = self._manager.settings
-        server = EmbeddedServer(
-            self.app, host=settings.host, port=settings.port, graceful_timeout=3
-        )
+        server = EmbeddedServer(self.app, host=settings.host, port=settings.port)
         async with server:
             self.bound_port = server.port
             logger.info(
