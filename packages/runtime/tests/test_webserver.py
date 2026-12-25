@@ -1,5 +1,10 @@
 """The hardening every web server shares (decisions #34, #59, #77)."""
 
+import asyncio
+import socket
+import struct
+import sys
+
 import httpx2
 import pytest
 from fastapi import FastAPI, WebSocket
@@ -142,6 +147,57 @@ async def test_embedded_server_reports_a_taken_port(tmp_path_factory: pytest.Tem
         with pytest.raises(OSError):  # noqa: PT011 (the message differs per OS)
             async with EmbeddedServer(app, host="127.0.0.1", port=first.port):
                 pass
+
+
+def drop_connections(port: int, count: int) -> None:
+    """Open connections and reset them at once, as a client that vanishes does."""
+    # struct linger {on, seconds}: two shorts on Windows, two ints elsewhere.
+    reset_on_close = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
+    for _ in range(count):
+        try:
+            client = socket.create_connection(("127.0.0.1", port), timeout=1)
+        except OSError:
+            continue  # a full queue on a slow computer; the request afterwards decides
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, reset_on_close)
+        client.close()
+
+
+async def test_dropped_connections_do_not_stop_the_server(
+    tmp_path_factory: pytest.TempPathFactory,
+):
+    """#358: on Windows, asyncio's own servers close the listening socket after one of these."""
+    app = make_app(tmp_path_factory, "127.0.0.1")
+    async with EmbeddedServer(app, host="127.0.0.1", port=0, graceful_timeout=1) as server:
+        assert server.port is not None
+        drops = (asyncio.to_thread(drop_connections, server.port, 25) for _ in range(8))
+        await asyncio.gather(*drops)
+        async with httpx2.AsyncClient() as http:
+            response = await http.get(f"http://127.0.0.1:{server.port}/page")
+        assert response.text == "page"
+
+
+async def test_failed_accepts_do_not_stop_the_server(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+):
+    """The same without depending on timing or Windows."""
+    loop = asyncio.get_running_loop()
+    accept = loop.sock_accept
+    failures = 3
+
+    async def failing_accept(listener: socket.socket) -> tuple[socket.socket, object]:
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise OSError("The specified network name is no longer available")
+        return await accept(listener)
+
+    monkeypatch.setattr(loop, "sock_accept", failing_accept)
+    app = make_app(tmp_path_factory, "127.0.0.1")
+    async with EmbeddedServer(app, host="127.0.0.1", port=0) as server:
+        async with httpx2.AsyncClient() as http:
+            response = await http.get(f"http://127.0.0.1:{server.port}/page")
+        assert response.text == "page"
+        assert failures == 0
 
 
 def test_mount_kit_serves_the_frontend_kit(tmp_path_factory: pytest.TempPathFactory):
