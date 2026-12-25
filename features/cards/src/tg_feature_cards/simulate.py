@@ -29,6 +29,7 @@ from tg_feature_cards.domain.combat import (
     CombatStarted,
     Cycling,
     Died,
+    FighterJoined,
     HealthSet,
     Idled,
     ModifierAdded,
@@ -77,6 +78,8 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
                 for f in event.fighters
             )
             text = f"Fight! {fighters}. Initiative: {', '.join(event.initiative)}"
+        case FighterJoined():
+            text = f"{event.fighter.name} joins side {event.fighter.side}"
         case Waiting():
             text = f"{event.fighter}: acts next at {event.until:.2f}s"
         case Idled():

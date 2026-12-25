@@ -11,7 +11,8 @@ collections = []  # ids of the enabled collections, folders in data/cards/collec
 starter_cards = {}  # cards new players get once, e.g. { "western/colt" = 1 }
 
 [settings.combat]
-time_limit = 60        # seconds of combat time; a fight still running then is a draw
+time_limit = 60        # seconds of combat time; a fight still running then ends
+# time_limit_winner = 1  # who wins then: 0 or 1, the first or second side; omitted: a draw
 min_action_rate = 0.1  # shortest wait between two actions, whatever traits do
 
 [settings.duels]

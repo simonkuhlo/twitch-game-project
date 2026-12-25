@@ -99,17 +99,19 @@ def showcase(game: CardsGame) -> Fight:
     right = Combatant(name="Bob", character=characters[-1], weapons=(gun,) if gun else ())
     started = simulate([[left], [right]], game.combat, random.Random(0)).timeline[0]
     assert isinstance(started, CombatStarted)
-    max_health = {fighter.name: fighter.max_health for fighter in started.fighters}
+    max_health = {fighter.id: fighter.max_health for fighter in started.fighters}
 
     events: list[TimelineEvent] = []
     captions: list[Caption] = []
-    acted = {left.name: 0.0, right.name: 0.0}  # when each last did something
+    acted = {left.id: 0.0, right.id: 0.0}  # when each last did something
 
-    def act(name: str, t: float) -> None:
-        since = acted[name]
+    def act(fighter_id: str, t: float) -> None:
+        since = acted[fighter_id]
         rate = t - since
-        events.append(Waiting(t=since, fighter=name, until=t, base_rate=rate, lasting_rate=rate))
-        acted[name] = t
+        events.append(
+            Waiting(t=since, fighter=fighter_id, until=t, base_rate=rate, lasting_rate=rate)
+        )
+        acted[fighter_id] = t
 
     t = GAP
     for attacker, target, weapon, kind in (
@@ -118,19 +120,19 @@ def showcase(game: CardsGame) -> Fight:
     ):
         if weapon is None:
             continue
-        health = max_health[target.name]
+        health = max_health[target.id]
         for outcome, share in (("miss", 0), ("blocked", 0), ("hit", 0.35), ("critical hit", 0.6)):
             # The other one has nothing ready, and finds out between the attacks.
-            act(target.name, t - GAP / 2)
-            events.append(Idled(t=t - GAP / 2, fighter=target.name))
-            act(attacker.name, t)
-            damage = share * max_health[target.name]
+            act(target.id, t - GAP / 2)
+            events.append(Idled(t=t - GAP / 2, fighter=target.id))
+            act(attacker.id, t)
+            damage = share * max_health[target.id]
             health -= damage
             events.append(
                 Attack(
                     t=t,
-                    fighter=attacker.name,
-                    target=target.name,
+                    fighter=attacker.id,
+                    target=target.id,
                     weapon=weapon.id,
                     slot=0,
                     hit_chance=50,
@@ -145,12 +147,12 @@ def showcase(game: CardsGame) -> Fight:
             # Cycles after every attack; shots also show a reload once.
             progress = Reloading if kind == "Shot" and outcome == "blocked" else Cycling
             events.append(
-                progress(t=t, fighter=attacker.name, weapon=weapon.id, slot=0, until=t + 0.8 * GAP)
+                progress(t=t, fighter=attacker.id, weapon=weapon.id, slot=0, until=t + 0.8 * GAP)
             )
             captions.append(Caption(t - 0.2, t + GAP - 0.3, f"{kind}: {outcome}"))
             t += GAP
-    for name in (left.name, right.name):
-        act(name, acted[name] + GAP)
+    for fighter_id in (left.id, right.id):
+        act(fighter_id, acted[fighter_id] + GAP)
     result = CombatResult(
         winner=None,
         duration=t,

@@ -65,21 +65,23 @@ class Fights:
             store.ensure_player(db, self._catalog, viewer, equip=self._auto_equip)
             return store.player_view(db, self._catalog, viewer.id)
 
-        return self._fighter(await self._storage.run(view), viewer.display_name)
+        return self._fighter(await self._storage.run(view), viewer.id, viewer.display_name)
 
     async def load_fighters(self, challenge: Challenge, viewer: Viewer) -> Fighters:
         """The challenger and ``viewer``, who answers, as they would fight now."""
-        a_name = challenge.challenger.name
-        b_name = viewer.display_name if viewer.display_name != a_name else f"{a_name} (2)"
+        challenger = challenge.challenger
 
         def both_views(db: sqlite3.Connection) -> tuple[PlayerView, PlayerView]:
             store.ensure_player(db, self._catalog, viewer, equip=self._auto_equip)
-            a = store.player_view(db, self._catalog, challenge.challenger.id)
+            a = store.player_view(db, self._catalog, challenger.id)
             b = store.player_view(db, self._catalog, viewer.id)
             return a, b
 
         a_view, b_view = await self._storage.run(both_views)
-        return self._fighter(a_view, a_name), self._fighter(b_view, b_name)
+        return (
+            self._fighter(a_view, challenger.id, challenger.name),
+            self._fighter(b_view, viewer.id, viewer.display_name),
+        )
 
     async def fight(self, challenge: Challenge, viewer: Viewer, fighters: Fighters) -> None:
         a, b = fighters
@@ -98,8 +100,8 @@ class Fights:
                     character_b=b.character.id,
                     winner=None if result.winner is None else ids[result.winner],
                     duration=result.duration,
-                    burned_a=result.burned[a.name],
-                    burned_b=result.burned[b.name],
+                    burned_a=result.burned[a.id],
+                    burned_b=result.burned[b.id],
                 ),
             )
         )
@@ -120,17 +122,21 @@ class Fights:
             )
         )
 
-    def _fighter(self, view: PlayerView, name: str) -> Combatant:
+    def _fighter(self, view: PlayerView, viewer_id: str, name: str) -> Combatant:
         _, character_id, loadout = view
         return combatant(
-            name, self._catalog.character(character_id), loadout, self._catalog.card_by_id
+            name,
+            self._catalog.character(character_id),
+            loadout,
+            self._catalog.card_by_id,
+            id=viewer_id,
         )
 
     def _result_text(self, result: CombatResult, fighters: Fighters) -> str:
         texts = self._texts
         burned = ""
         for fighter in fighters:
-            if used := result.burned[fighter.name]:
+            if used := result.burned[fighter.id]:
                 names = ", ".join(self._catalog.card_by_id[card_id].name for card_id in used)
                 burned += texts.burned.format(player=fighter.name, cards=names)
         if result.winner is None:

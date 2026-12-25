@@ -13,9 +13,11 @@ from pydantic import TypeAdapter, ValidationError
 
 from tg_feature_cards import CardsGame
 from tg_feature_cards.domain import Character, TraitCard, WeaponCard
+from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import (
     Attack,
     CardBurned,
+    Combat,
     Combatant,
     CombatEnded,
     CombatResult,
@@ -23,6 +25,7 @@ from tg_feature_cards.domain.combat import (
     CombatStarted,
     Cycling,
     Died,
+    FighterJoined,
     HealthSet,
     Idled,
     Modifier,
@@ -268,7 +271,7 @@ def test_the_first_living_enemy_is_the_target():
     assert result.winner == 0
 
 
-def test_fights_need_two_sides_with_unique_names():
+def test_fights_need_two_sides_with_unique_ids():
     with pytest.raises(ValueError, match="two sides"):
         simulate([[fighter("Hero")]], RULES, random.Random())
     with pytest.raises(ValueError, match="unique"):
@@ -920,3 +923,191 @@ def test_the_readmes_duels_run_with_the_readmes_cards(
         printed = capsys.readouterr().out.splitlines()
         lines = [line for line in shown.splitlines() if line.strip() not in ("", "...")]
         assert [line for line in lines if line not in printed] == []
+
+
+# --- Step by step, and inputs from outside ---------------------------------------------------
+
+
+def random_fighter(game: CardsGame, rng: random.Random, name: str) -> Combatant:
+    character_id, loadout = random_loadout(game, rng)
+    return build_fighter(game, character_id, loadout, name)
+
+
+def step(combat: Combat, rng: random.Random, until: float) -> list[TimelineEvent]:
+    """Advance to ``until`` in random steps, like a driver whose ticks come late."""
+    until = round(until, 6)  # like combat time
+    events: list[TimelineEvent] = []
+    while combat.now < until and not combat.ended:
+        combat.advance(min(combat.now + rng.choice([0, 0.001, 0.1, 0.5, 7]) * rng.random(), until))
+        events += combat.take_events()
+    return events
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_stepping_a_fight_gives_the_same_fight(shipped: CardsGame, seed: int):
+    rng = random.Random(seed)
+    sides = [[random_fighter(shipped, rng, f"{s}{n}") for n in range(2)] for s in "ab"]
+    combat = Combat(sides, RULES, random.Random(seed))
+    events = step(combat, rng, RULES.time_limit)
+    assert combat.result() == simulate(sides, RULES, random.Random(seed))
+    assert tuple(events) == combat.result().timeline, "every event is taken out once"
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_a_fight_with_joins_can_be_rebuilt(shipped: CardsGame, seed: int):
+    rng = random.Random(seed)
+    boss = fighter("Boss", (weapon(damage=30, max_loaded_ammo=0),), max_health=3000)
+    sides = [[random_fighter(shipped, rng, "first")], [boss]]
+    combat = Combat(sides, RULES, random.Random(seed))
+    events: list[TimelineEvent] = []
+    for number in range(6):
+        if combat.ended:
+            break
+        combat.join(random_fighter(shipped, rng, f"late {number}"), 0)
+        if number % 2:  # the others join in pairs, at the same moment
+            events += step(combat, rng, combat.now + rng.random() * 2)
+    assert combat.inputs
+    events += step(combat, rng, RULES.time_limit)
+
+    rebuilt = simulate(sides, RULES, random.Random(seed), combat.inputs)
+    assert rebuilt == combat.result()
+    assert tuple(events) == rebuilt.timeline
+
+
+def test_a_running_fight_can_be_rebuilt_and_goes_on():
+    sides = [[fighter("Hero", (weapon(accuracy=50),))], [target()]]
+    combat = Combat(sides, RULES, random.Random(4))
+    combat.advance(2.5)
+    combat.join(fighter("Late", (weapon(accuracy=50),)), 0)
+    combat.advance(6)
+
+    again = Combat(sides, RULES, random.Random(4))
+    again.replay(combat.inputs)
+    again.advance(6)
+    assert again.take_events() == combat.take_events()
+    for fight in (combat, again):
+        fight.advance(RULES.time_limit)
+    assert again.result() == combat.result()
+
+
+def test_time_only_goes_forward_and_stops_at_the_end():
+    combat = Combat([[fighter("Hero", (weapon(damage=60),))], [fighter("Foe")]], RULES, _rng())
+    combat.advance(1.5)
+    assert (combat.now, combat.ended) == (1.5, False)
+    combat.advance(1.5)  # paused: nothing happens
+    with pytest.raises(ValueError, match="go back"):
+        combat.advance(1)
+    with pytest.raises(ValueError, match="still running"):
+        combat.result()
+    combat.advance(20)
+    combat.advance(25)
+    assert combat.ended
+    assert combat.now == combat.result().duration == 2
+
+
+def _rng() -> random.Random:
+    return random.Random(1)
+
+
+def test_a_late_fighter_takes_part_from_then_on():
+    vest = trait(
+        "vest",
+        {"on": "combat_start", "effects": [{"type": "modify", "stat": "max_health", "add": 50}]},
+    )
+    boss = fighter("Boss", (weapon(damage=60, max_loaded_ammo=0),), max_health=10_000)
+    combat = Combat([[fighter("Hero")], [boss]], RULES, _rng())
+    combat.advance(1.5)
+    combat.take_events()
+    combat.join(fighter("Late", (weapon(),), (vest,)), 0)
+
+    joined, fired, *_ = combat.take_events()
+    assert isinstance(joined, FighterJoined)
+    assert (joined.t, joined.fighter.id, joined.fighter.side) == (1.5, "Late", 0)
+    assert joined.fighter.max_health == 150
+    assert isinstance(fired, TraitFired)
+    assert combat.inputs[0].t == 1.5
+
+    combat.advance(RULES.time_limit)
+    result = combat.result()
+    assert attacks(result, "Late")[0].t == 2.5, "one action rate after joining"
+    hits = [shot for shot in attacks(result, "Boss") if shot.target == "Late"]
+    assert hits[0].target_health == 90, "joined with full health"
+    assert result.winner == 1
+    assert result.health["Late"] == 0
+
+
+def test_combat_start_rules_of_the_others_dont_fire_again_for_a_late_fighter():
+    fog = trait(
+        "fog",
+        {
+            "on": "combat_start",
+            "effects": [{"type": "modify", "stat": "accuracy", "multiply": 0, "target": "enemies"}],
+        },
+    )
+    combat = Combat(
+        [[fighter("Hero", (weapon(),))], [replace(target(), traits=(fog,))]], RULES, _rng()
+    )
+    combat.join(fighter("Late", (weapon(),), (fog,)), 0)
+    combat.advance(1)
+    events = combat.take_events()
+    assert {e.fighter: e.hit for e in events if isinstance(e, Attack)} == {
+        "Hero": False,
+        "Late": True,
+    }
+    fogged = [(e.source, e.fighter) for e in events if isinstance(e, ModifierAdded)]
+    assert fogged == [("Dummy", "Hero"), ("Late", "Dummy")]
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_a_late_fighter_is_last_in_the_initiative(seed: int):
+    gun = (weapon(),)
+    combat = Combat(
+        [[fighter("A", gun)], [target(), fighter("B", gun)]], RULES, random.Random(seed)
+    )
+    combat.join(fighter("Late", gun), 0)
+    combat.advance(1)
+    shots = [e.fighter for e in combat.take_events() if isinstance(e, Attack)]
+    assert shots[-1] == "Late"
+    assert len(shots) == 3
+
+
+def test_who_cant_join():
+    combat = Combat([[fighter("Hero", (weapon(damage=100),))], [fighter("Foe")]], RULES, _rng())
+    with pytest.raises(ValueError, match="already"):
+        combat.join(fighter("Hero"), 1)
+    with pytest.raises(ValueError, match="no side 2"):
+        combat.join(fighter("Late"), 2)
+    combat.advance(5)
+    with pytest.raises(ValueError, match="over"):
+        combat.join(fighter("Late"), 1)
+    assert combat.inputs == []
+
+
+def test_fighters_with_the_same_name_are_told_apart_by_id():
+    burn = trait("burn", {"on": "incoming_hit", "effects": [{"type": "block"}]}, kind="burn_trait")
+    a = replace(fighter("Bob", (weapon(damage=60),)), id="1")
+    b = replace(fighter("Bob", (), (burn,)), id="2")
+    result = duel(a, b)
+    assert {(shot.fighter, shot.target) for shot in of_type(result, Attack)} == {("1", "2")}
+    assert result.health == {"1": 100, "2": 0}
+    assert result.burned == {"1": (), "2": ("burn",)}
+
+
+@pytest.mark.parametrize("winner", [0, 1, None])
+def test_the_rules_say_who_wins_at_the_time_limit(winner: int | None):
+    rules = CombatRules(time_limit=5, time_limit_winner=winner)
+    result = duel(fighter("Hero"), target(), rules=rules)
+    assert result.winner == winner
+    assert result.timeline[-1] == CombatEnded(t=5, winner=winner, reason="time_limit")
+
+
+def test_the_time_limit_winner_doesnt_matter_for_a_fight_that_ends_before():
+    rules = CombatRules(time_limit=5, time_limit_winner=1)
+    assert duel(fighter("Hero", (weapon(damage=100),)), fighter("Foe"), rules=rules).winner == 0
+
+
+def test_a_joining_fighter_in_the_printed_timeline():
+    combat = Combat([[fighter("Hero")], [target()]], RULES, _rng())
+    combat.take_events()
+    combat.join(fighter("Late"), 1)
+    assert format_event(combat.take_events()[0], {}) == "   0.00s  Late joins side 1"
