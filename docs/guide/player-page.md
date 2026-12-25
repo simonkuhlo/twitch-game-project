@@ -9,13 +9,14 @@ By default only this computer can open it. It can also be opened to your home ne
 ## What viewers see
 
 1. **Log in** with Twitch (see below). The page only learns who they are: their Twitch id, login name and display name. It gets no permissions on their account and keeps no Twitch token.
-2. The **start page** lists the pages of the enabled features, e.g. *Your cards*.
+2. The **start page** lists the pages of the enabled features, e.g. *Trading card game*.
 3. A feature's page, e.g. the cards page. It has three tabs, each with its own address, so reload, Back and bookmarks work:
    - **Loadout**: the slots of one character, and next to them the cards for the selected row.
      - **Characters**: the default character, and every character whose card the viewer owns (shown once there is more than one). Choosing one opens its loadout; *Play as …* makes it the active character, the one that fights.
+     - **Stats**: health, accuracy, crit chance and how often the character acts, and its passive if it has one.
      - **Rows**: each slot group is a row showing its slots; a card of size 2 covers two. Click a row to see the cards for it, with search, filters and sorting. The slots stay in place while the cards scroll. On a phone, the cards open over the page; *Done* or Back closes them.
      - **Equip** (or a click on the card) puts a card at the end of the row. Cards that can't go there right now are listed below with the reason, e.g. *Needs 2 slots, 1 free* or *Your only copy is in Traits*. *Move here* takes such a copy out of its other row, *Replace…* and *Swap with…* let it take the place of a card in the row.
-     - Below an equipped card: **‹** and **›** change the order (a character attacks with the first weapon that is ready), **i** shows the card's details, **×** takes it out.
+     - Below an equipped card: **‹** and **›** change the order (a character attacks with the first weapon that is ready, from left to right), **i** shows the card's details, **×** takes it out.
      - **Drag and drop** does the same: from the cards onto any row, between slots, and back onto the cards to take a card out. An empty slot adds the card at the end of the row; a card moves aside, or is replaced or swapped if the row is full. Rows that can take the card are highlighted, and the slot under the pointer turns red if the drop isn't allowed. With a mouse, press and move; on a touch screen, hold a card for a moment, then drag; Escape cancels.
      - *Save* stores the loadout, *Undo* discards the changes; leaving with unsaved changes asks first. Until then, duels use the saved loadout. The server checks the rules again when saving.
    - **Inventory**: every card the viewer owns, rarest first, with the number of copies, and how many of all cards they have found. Search (name, type, description), filters by kind, rarity, weapon type and size, and sorting; they are part of the address. Cards still to find are shown as **?** with only their kind and rarity. Click a card for its details and which characters have it equipped.

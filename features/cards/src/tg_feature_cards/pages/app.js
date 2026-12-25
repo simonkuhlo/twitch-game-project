@@ -39,7 +39,7 @@ function App() {
   }, [tab, data]);
 
   return html`
-    <nav class="tab-links" aria-label="Your cards">
+    <nav class="tab-links" aria-label="Trading card game">
       ${TABS.map((t) => html`<a href=${`${BASE}/${t.key}`} aria-current=${t === tab ? "page" : undefined}>${t.title}</a>`)}
     </nav>
     ${error ? html`<p class="error" role="alert">${error}</p>`
@@ -48,4 +48,4 @@ function App() {
       : key && html`<section class="card"><p>There is no such page. <a href=${`${BASE}/loadout`}>Go to your loadout</a>.</p></section>`}`;
 }
 
-render(html`<${Page} feature="cards" title="Your cards" wide><${App} /><//>`, document.getElementById("app"));
+render(html`<${Page} feature="cards" title="Trading card game" wide><${App} /><//>`, document.getElementById("app"));

@@ -61,7 +61,7 @@ uv run tgame dev
 
 ### Your first cards
 
-The game ships without cards. In the manager, click **Set up the card game** (on the dashboard, or in the guided setup's step *Set up the features*). It opens in a new tab, without a login, and leads you through it.
+The game ships without cards. In the manager, click **Setup: Trading card game** (on the dashboard, or in the guided setup's step *Set up the features*). It opens in a new tab, without a login, and leads you through it.
 
 **With a collection someone gave you** (a `.zip` file, see [Sharing collections](../../features/cards/README.md#sharing-collections)):
 
@@ -74,7 +74,7 @@ The game ships without cards. In the manager, click **Set up the card game** (on
 1. Under *Make your own*, open **New collection**: name `Western`, id `western`, *Create*. The **Card catalog** opens.
 2. Under **Cards**, create a *Character* and a *Weapon*, and name them.
 3. Under **Packs**, choose *New pack*, name it `Starter` (its id becomes `starter`) and *Create* it. It contains one card of any kind.
-4. Go back to **Set up the card game** in the menu and *Restart now*. Activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
+4. Go back to **Setup: Trading card game** in the menu and *Restart now*. Activate the lobby scenario again, and type `open_pack Alice pack=western/starter` in the console. The cue appears at the bottom of the overlay page for 6 seconds and reveals the card, framed in its rarity's color.
 5. `show_inventory Alice` now answers with a link: `[chat] Alice, manage your cards here: http://localhost:8092/f/cards/`. `show_loadout Alice` shows what is equipped on Alice's character. What players own is kept in `data/cards.sqlite3` and survives restarts.
 6. To let viewers open the pack with channel points, use the setup's step **Make a pack redeemable**. The reward appears on your channel once [Twitch](twitch.md) is set up.
 

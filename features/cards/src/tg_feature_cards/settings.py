@@ -103,7 +103,7 @@ class CardsRules(StrictModel):
     player_page_url: str | None = None
     """Link the ``show_inventory`` command posts in chat (the player page's cards view).
     When not set, the address is taken from the running web server (``config/web.toml``)."""
-    page_title: str = Field(default="Your cards", min_length=1)
+    page_title: str = Field(default="Trading card game", min_length=1)
     """Name of this feature's part of the player page, in its navigation."""
     admin_title: str = Field(default="Cards", min_length=1)
     """Names this feature in the admin area where several features have tabs for a player."""
@@ -114,8 +114,8 @@ class CardsRules(StrictModel):
     """Name of the admin area's card catalog editor."""
     simulators_title: str = Field(default="Simulators", min_length=1)
     """Name of the admin area's overlay simulator page."""
-    setup_title: str = Field(default="Set up the card game", min_length=1)
-    """Name of the guided setup, in the manager and the admin area."""
+    setup_title: str = Field(default="Trading card game", min_length=1)
+    """What the guided setup is for: the manager and the admin area show "Setup: " and this."""
     balancing: BalancingSettings = BalancingSettings()
     simulators: SimulatorSettings = SimulatorSettings()
 

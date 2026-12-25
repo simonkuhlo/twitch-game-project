@@ -42,6 +42,7 @@ from tg_runtime.bus import EventBus, Handler, Subscription, request
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.storage import FeatureStorage
 from tg_runtime.web import (
+    SETUP_TITLE_PREFIX,
     AdminContribution,
     AdminModule,
     PlayerFinder,
@@ -400,11 +401,17 @@ class FeatureContext[S: BaseModel]:
         given to :meth:`web` as ``pages``, exports ``SetupPage``. ``ready`` says whether the
         feature can be used now; if that changes without a restart, call :meth:`report_setup`.
         Call once in ``setup``, after :meth:`web`.
+
+        ``title`` is the name of what is being set up, e.g. "Demo game". It is shown as
+        "Setup: Demo game", so the setups of all features are named alike.
         """
         if self._guided_setup is not None:
             raise RuntimeError(f"Feature {self.key!r} registered its guided setup twice")
         self._guided_setup = SetupContribution(
-            feature=self.key, title=title, module=self._module_url(module), ready=ready
+            feature=self.key,
+            title=f"{SETUP_TITLE_PREFIX}{title}",
+            module=self._module_url(module),
+            ready=ready,
         )
 
     async def report_setup(self, *, ready: bool) -> None:

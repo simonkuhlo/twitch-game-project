@@ -49,7 +49,7 @@ class WebContribution:
     feature: str
     """The feature key; its routes and pages live under ``/f/<feature>/``."""
     title: str
-    """Shown in the page's navigation, e.g. "Your cards"."""
+    """Shown in the page's navigation, e.g. "Trading card game"."""
     router: APIRouter | None = None
     """Served under ``/f/<feature>/api/``."""
     pages_dir: Path | None = None
@@ -117,7 +117,7 @@ class SetupContribution:
 
     feature: str
     title: str
-    """What is being set up, e.g. "Set up the card game"."""
+    """As shown, with :data:`SETUP_TITLE_PREFIX`, e.g. "Setup: Trading card game"."""
     module: str
     """URL of an ES module that exports ``SetupPage({ base })``, a Preact component."""
     ready: bool
@@ -129,6 +129,9 @@ class SetupContribution:
 
 
 SETUP_PAGES = "/admin/setup/"
+
+SETUP_TITLE_PREFIX = "Setup: "
+"""In front of the name of every feature's setup, so they are all named alike."""
 
 
 @dataclass(frozen=True)

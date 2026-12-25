@@ -12,7 +12,7 @@ The card game. Viewers open **packs** with channel points, collect **cards** (ch
 
 ## Before anyone can play
 
-The game ships without cards. Until an enabled [collection](#collections) has at least one character, every command answers `texts.not_set_up`, redemptions are refunded, the player page says the same, and the log and `tgame check` warn about it. To set it up, click **Set up the card game** in the [manager](../../docs/guide/manager.md#guided-setup). The setup opens in the admin area (`/admin/setup/cards`) and has three steps; no file has to be edited:
+The game ships without cards. Until an enabled [collection](#collections) has at least one character, every command answers `texts.not_set_up`, redemptions are refunded, the player page says the same, and the log and `tgame check` warn about it. To set it up, click **Setup: Trading card game** in the [manager](../../docs/guide/manager.md#guided-setup). The setup opens in the admin area (`/admin/setup/cards`) and has three steps; no file has to be edited:
 
 | Step | What it does | Done when |
 |------|--------------|-----------|
@@ -608,7 +608,7 @@ The first line also has the version of the replay's data (`DATA_VERSION` in [`du
 
 ## Player page
 
-The feature adds **Your cards** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/inventory` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
+The feature adds **Trading card game** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/inventory` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
 
 Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
@@ -777,11 +777,11 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
-| `page_title` | text | `"Your cards"` | Name of this feature's page on the [player page](#player-page) |
+| `page_title` | text | `"Trading card game"` | Name of this feature's page on the [player page](#player-page) |
 | `admin_title` | text | `"Cards"` | Names this feature in the [admin area](#admin-area) where several features have tabs for a player |
 | `admin_labels` | table | see below | Names of the [player tabs and columns](#admin-area) in the admin area |
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
-| `setup_title` | text | `"Set up the card game"` | Name of the [guided setup](#before-anyone-can-play) in the manager and the admin area |
+| `setup_title` | text | `"Trading card game"` | What the [guided setup](#before-anyone-can-play) is for. The manager and the admin area show it as *Setup: Trading card game* |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |

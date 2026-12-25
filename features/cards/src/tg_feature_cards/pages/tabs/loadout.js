@@ -108,7 +108,7 @@ function Editor({ character, data, setData }) {
         <section class="card">
           <${About} character=${character} active=${character.id === data.active_character} onPlay=${play} />
           ${groups.some((g) => g.amount > 1 && (g.kinds.length === 0 || g.kinds.includes("weapon"))) && html`
-            <p class="muted small">Order matters: your character attacks with the first weapon that is ready.</p>`}
+            <p class="muted small">Order matters: your character attacks with the first weapon that is ready, from left to right.</p>`}
           <div class="groups">
             ${groups.map((group) => html`
               <${SlotRow} key=${group.id} group=${group} selected=${group === row} onSelect=${() => select(group)} ...${shared} />`)}
@@ -163,10 +163,15 @@ function About({ character, active, onPlay }) {
       ${active ? html`<span class="badge">Active</span>`
         : html`<button type="button" class="small" onClick=${onPlay}>Play as ${character.name}</button>`}
     </div>
-    <p class="muted small">
-      ${stats.max_health} health · ${stats.accuracy}% accuracy · ${stats.crit_chance}% crit · acts every ${stats.action_rate}s
-      ${passive && html`<br /><b>${passive.name}</b>: ${passive.description}`}
-    </p>`;
+    <dl class="character-stats">
+      ${[
+        ["Health", stats.max_health],
+        ["Accuracy", `${stats.accuracy}%`],
+        ["Crit chance", `${stats.crit_chance}%`],
+        ["Acts every", `${stats.action_rate}s`],
+      ].map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}
+    </dl>
+    ${passive && html`<p class="muted small"><b>${passive.name}</b>: ${passive.description}</p>`}`;
 }
 
 // Every group of the character, in order, without others: what the server expects.

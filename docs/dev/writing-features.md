@@ -287,12 +287,13 @@ If your feature needs something from the streamer before viewers can use it, con
 
 ```python
 ctx.guided_setup(
-    title=ctx.settings.setup_title,  # e.g. "Set up the duels"
+    title=ctx.settings.setup_title,  # e.g. "Duels", shown as "Setup: Duels"
     module="setup.js",
     ready=len(ctx.settings.arenas) > 0,
 )
 ```
 
+- **`title`** is the name of your feature, from its settings. The manager and the admin area show it as *Setup: …*, so all setups are named alike; don't add "Setup" yourself.
 - **`ready`** says whether the feature can be used *now*. Read it from the running system, don't remember that somebody clicked through the setup: then it is still right after the configuration changed. If it can change without a restart, call `await ctx.report_setup(ready=...)` when it does.
 - **`module`** is a file in your `pages` folder that exports `SetupPage({ base })`. It is shown in the [admin area](#admin-area) at `/admin/setup/<key>`, so it uses your admin router and everything the admin area's pages can use. The admin area's menu shows it while the feature isn't ready.
 - **Steps:** the wizard of the manager's setup is part of the kit. Compute `done` from data here too:
