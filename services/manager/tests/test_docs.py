@@ -90,6 +90,7 @@ def test_every_feature_is_documented(key: str):
         fields(feature.settings_model)
         + [f"{key}.{name}" for name in defaults.get("actions", {})]
         + [f"{key}.{name}" for name in defaults.get("cues", {})]
+        + [f"{key}.{name}" for name in defaults.get("live_cues", {})]
     )
     assert undocumented(expected, readme) == []
     assert undocumented([key], DOCS / "README.md") == [], "add the feature to docs/README.md"

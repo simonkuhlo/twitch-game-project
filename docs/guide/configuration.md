@@ -204,6 +204,7 @@ assets_override_dir = "assets"
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `theme_css` | path or omit | omitted | A stylesheet the overlay page loads after the shared theme, to change the look of every cue at once (usually by setting `--tg-*` colours); see [Overlay → Theme](overlay.md#theme). Relative to the current directory like `assets_override_dir`. Read on every page load, so edits show after reloading the Browser Source |
 | `test_cue` | table | see below | What the test on the [setup page](manager.md#guided-setup) shows: a `template` and `duration_ms`, like a [feature's cue](#cuescue). Default: `{ template = "cues/test.html", duration_ms = 6000 }`. The template is replaced by the file `assets/overlay/cues/test.html` |
+| `countdown_cue` | table | see below | The [countdown](overlay.md#trying-it-the-countdown) for trying live cues: a `script` and `buffer_ms`, like a [feature's live cue](#live_cueslive-cue). Default: `{ script = "cues/countdown.js", buffer_ms = 500 }`. The script is replaced by the file `assets/overlay/cues/countdown.js` |
 
 ## `web.toml`
 
@@ -312,6 +313,10 @@ triggers = [ ... ]
 [cues.<cue>]          # one table per overlay cue
 template = "cues/something.html"
 duration_ms = 4000
+
+[live_cues.<live cue>]  # one table per live cue
+script = "cues/something.js"
+buffer_ms = 500
 ```
 
 The file only needs the values you want to change; everything else comes from the feature's `defaults.toml`.
@@ -380,3 +385,12 @@ A cue is a named piece of overlay presentation that a feature can show. See [Ove
 |-----|------|---------|---------|
 | `template` | path | required | HTML template, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
 | `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template. A feature may replace it each time it plays the cue (e.g. when the length depends on the number of cards); its README says so |
+
+### `[live_cues.<live cue>]`
+
+A live cue changes while it is shown, until the feature ends it. See [Overlay → Live cues](overlay.md#live-cues) for how scripts work.
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `script` | path ending in `.js` or `.mjs` | required | JavaScript module that draws it, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
+| `buffer_ms` | number ≥ 0 | `500` | How far the overlay stays behind, in milliseconds. More makes it smoother if updates arrive irregularly |

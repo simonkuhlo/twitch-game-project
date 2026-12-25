@@ -76,3 +76,20 @@ def test_folders_of_a_features_own_files_are_served_by_name(feature_assets: Path
     found = resolver.resolve("demo", "pictures/a.png")
     assert found is not None
     assert found.read_text(encoding="utf-8") == "custom"
+
+
+@pytest.mark.parametrize("name", ["evil.js", "evil.JS", "evil.mjs"])
+def test_scripts_come_from_the_feature_or_an_override_never_from_served_folders(
+    feature_assets: Path, tmp_path: Path, name: str
+):
+    folder, override = tmp_path / "pictures", tmp_path / "assets"
+    folder.mkdir()
+    (folder / name).write_text("theirs", encoding="utf-8")
+    resolver = AssetResolver({"demo": feature_assets}, override, {"demo": {"pictures": folder}})
+    assert resolver.resolve("demo", f"pictures/{name}") is None
+
+    (override / "demo" / "pictures").mkdir(parents=True)
+    (override / "demo" / "pictures" / name).write_text("mine", encoding="utf-8")
+    found = resolver.resolve("demo", f"pictures/{name}")
+    assert found is not None
+    assert found.read_text(encoding="utf-8") == "mine"

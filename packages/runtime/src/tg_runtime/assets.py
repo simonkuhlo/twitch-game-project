@@ -4,11 +4,14 @@ Used by every server that sends feature assets (the overlay, the player page), s
 in ``assets/<feature>/...`` shows up everywhere the same file is used.
 
 Besides the files it ships, a feature can have folders of its own files (below the data folder)
-served: see :attr:`~tg_runtime.features.FeatureDefinition.served_folders`.
+served: see :attr:`~tg_runtime.features.FeatureDefinition.served_folders`. Those may come from
+other people (an imported collection), so scripts in them are never served.
 """
 
 from collections.abc import Mapping
 from pathlib import Path
+
+SCRIPT_SUFFIXES = (".js", ".mjs")
 
 
 class AssetResolver:
@@ -43,6 +46,8 @@ class AssetResolver:
             path = _safe_join(base, relative_path)
             if path is not None and path.is_file():
                 return path
+        if relative_path.lower().endswith(SCRIPT_SUFFIXES):
+            return None  # code comes only from the feature itself or the streamer's overrides
         name, _, rest = relative_path.partition("/")
         folder = self._served_folders.get(feature, {}).get(name)
         path = None if folder is None else _safe_join(folder, rest)

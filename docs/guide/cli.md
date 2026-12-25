@@ -69,6 +69,8 @@ Like `run` (manager UI included), plus an interactive console for triggering act
 |-----------------|--------|
 | `<action> [viewer] [key=value...] [input...]` | Trigger an action as if a viewer did it |
 | `scene <name>` | Pretend OBS switched to scene `<name>` (spaces allowed), then show the status |
+| `countdown [seconds]` | Show a [countdown](overlay.md#trying-it-the-countdown) in the overlay (30 seconds if omitted), to try live cues |
+| `countdown pause`, `continue` or `end` | Pause it, let it go on, or remove it |
 | `status` | Show the active scenario and the actions available in it |
 | `actions` | List all enabled actions, available or not |
 | `help` | Show the command list |
@@ -218,6 +220,9 @@ Useful messages:
 | `Lost connection to ...` / `Can't connect to ...` / `Reconnected to ... after ...` | A connection to OBS or Twitch went down or came back. Retried with backoff; see [OBS](obs.md#obs-not-running) and [Twitch](twitch.md#connection-problems) |
 | `Handler of ... failed` | An action crashed; the traceback follows. A channel point redemption is refunded |
 | `No configured cue ...` | A feature asked for a cue that has no `[cues.*]` entry |
+| `No configured live cue ...` | A feature started a live cue that has no `[live_cues.*]` entry |
+| `The script ... of the live cue ... is missing` | There is no such file in the feature's assets or the override folder, so the cue isn't shown |
+| `An overlay page can't keep up; disconnecting it` | The page hangs, e.g. because OBS is overloaded. It connects again by itself |
 
 `uvicorn.error` is the name of the web server's general logger (overlay and manager UI); its messages are not necessarily errors.
 

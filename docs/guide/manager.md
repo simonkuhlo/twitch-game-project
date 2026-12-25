@@ -85,7 +85,7 @@ Services that connect to something outside (`obs`, `twitch`) show their connecti
 
 ## Events
 
-Every message on the bus, newest first: events (something happened, e.g. `ActionTriggered`, `SceneChanged`) and commands (something should happen, e.g. `PlayCue`, `SendChatMessage`). Click an entry to see all its data. The [message catalogue](../dev/architecture.md#message-catalogue) explains each one.
+Every message on the bus, newest first (except `LiveCueUpdated`, of which there can be several per second): events (something happened, e.g. `ActionTriggered`, `SceneChanged`) and commands (something should happen, e.g. `PlayCue`, `SendChatMessage`). Click an entry to see all its data. The [message catalogue](../dev/architecture.md#message-catalogue) explains each one.
 
 - **Filter** matches the message name and its content, e.g. a viewer name.
 - **Pause** stops the list from moving while you read; entries are kept and shown when you unpause.

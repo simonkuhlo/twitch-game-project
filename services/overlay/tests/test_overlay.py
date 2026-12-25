@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,7 +10,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from tg_contracts import PlayCue
 from tg_overlay.cues import CueMessage, CueResolver
-from tg_overlay.server import Broadcaster, create_app
+from tg_overlay.live import LiveCues
+from tg_overlay.server import MAX_WAITING, Broadcaster, create_app
 from tg_runtime import (
     AssetResolver,
     ConfigStore,
@@ -23,6 +25,10 @@ LOCAL = "http://127.0.0.1"
 
 class NoSettings(BaseModel):
     pass
+
+
+def new_broadcaster() -> Broadcaster:
+    return Broadcaster(LiveCues().now)
 
 
 def noop_setup(ctx: FeatureContext[NoSettings]) -> None:
@@ -69,7 +75,7 @@ def test_unknown_cues_resolve_to_none(feature: LoadedFeature[Any], cue: str):
 
 def test_http_routes(feature: LoadedFeature[Any]):
     client = TestClient(
-        create_app(AssetResolver({feature.key: feature.assets_dir}, None), Broadcaster()),
+        create_app(AssetResolver({feature.key: feature.assets_dir}, None), new_broadcaster()),
         base_url=LOCAL,
     )
 
@@ -86,7 +92,7 @@ def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
     feature: LoadedFeature[Any], tmp_path: Path
 ):
     assets = AssetResolver({feature.key: feature.assets_dir}, None)
-    client = TestClient(create_app(assets, Broadcaster()), base_url=LOCAL)
+    client = TestClient(create_app(assets, new_broadcaster()), base_url=LOCAL)
 
     page = client.get("/").text
     assert page.index("/static/common/theme.css") < page.index('/theme.css"')
@@ -100,17 +106,17 @@ def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
 
     theme = tmp_path / "theme.css"
     theme.write_text(":root { --tg-panel: red; }", encoding="utf-8")
-    themed = TestClient(create_app(assets, Broadcaster(), theme_css=theme), base_url=LOCAL)
+    themed = TestClient(create_app(assets, new_broadcaster(), theme_css=theme), base_url=LOCAL)
     assert themed.get("/theme.css").text == ":root { --tg-panel: red; }"
     assert themed.get("/theme.css").headers["cache-control"] == "no-store", "edits show at once"
     missing = TestClient(
-        create_app(assets, Broadcaster(), theme_css=tmp_path / "nope.css"), base_url=LOCAL
+        create_app(assets, new_broadcaster(), theme_css=tmp_path / "nope.css"), base_url=LOCAL
     )
     assert missing.get("/theme.css").text == ""
 
 
 def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
-    broadcaster = Broadcaster()
+    broadcaster = new_broadcaster()
     client = TestClient(
         create_app(AssetResolver({feature.key: feature.assets_dir}, None), broadcaster),
         base_url=LOCAL,
@@ -121,7 +127,7 @@ def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
 
 
 def test_foreign_hosts_and_origins_are_refused(feature: LoadedFeature[Any]):
-    broadcaster = Broadcaster()
+    broadcaster = new_broadcaster()
     client = TestClient(
         create_app(AssetResolver({feature.key: feature.assets_dir}, None), broadcaster),
         base_url=LOCAL,
@@ -137,26 +143,43 @@ def test_foreign_hosts_and_origins_are_refused(feature: LoadedFeature[Any]):
 
 
 class FakeSocket:
-    def __init__(self, fail: bool = False) -> None:
-        self.fail = fail
-        self.sent: list[Any] = []
+    """Takes ``takes`` messages, then hangs like a frozen page."""
 
-    async def send_json(self, data: Any) -> None:
-        if self.fail:
-            raise RuntimeError("gone")
+    def __init__(self, takes: int = 1_000_000) -> None:
+        self.takes = takes
+        self.sent: list[dict[str, Any]] = []
+        self.closed = asyncio.Event()
+
+    async def send_json(self, data: dict[str, Any]) -> None:
+        if len(self.sent) == self.takes:
+            await asyncio.Event().wait()
         self.sent.append(data)
 
+    async def receive_text(self) -> str:
+        await self.closed.wait()
+        raise WebSocketDisconnect
 
-async def test_broadcast_sends_to_all_and_drops_broken_sockets():
-    broadcaster = Broadcaster()
-    good, broken = FakeSocket(), FakeSocket(fail=True)
-    await broadcaster.add(cast(WebSocket, good))
-    await broadcaster.add(cast(WebSocket, broken))
+
+async def test_a_hanging_page_is_disconnected_and_holds_up_nobody():
+    broadcaster = new_broadcaster()
+    good, hanging = FakeSocket(), FakeSocket(takes=1)
+    serving = [
+        asyncio.create_task(broadcaster.serve(cast(WebSocket, socket)))
+        for socket in (good, hanging)
+    ]
     message = CueMessage(
         cue="demo.hello", template_url="/t", assets_url="/a", duration_ms=1, data={}
     )
+    async with asyncio.timeout(10):
+        await asyncio.sleep(0)
+        for _ in range(MAX_WAITING + 10):
+            broadcaster.send(message)
+            await asyncio.sleep(0)
+        await serving[1]
+        assert broadcaster.connection_count == 1
+        good.closed.set()
+        await serving[0]
 
-    await broadcaster.send(message)
-
-    assert good.sent == [message.model_dump(mode="json")]
-    assert broadcaster.connection_count == 1
+    assert broadcaster.connection_count == 0
+    assert good.sent[0] == {"type": "live_cues", "cues": []}
+    assert good.sent[1:] == [message.model_dump(mode="json")] * (MAX_WAITING + 10)

@@ -97,7 +97,7 @@ The [manager UI](../guide/manager.md#settings) builds its settings form from the
 
 ## 3. Write `defaults.toml`
 
-It has to contain an `[actions.*]` entry for every action and a `[cues.*]` entry for every cue the code uses. Otherwise `ctx.action` / `ctx.play_cue` raise a `ConfigError`.
+It has to contain an `[actions.*]` entry for every action and a `[cues.*]` or `[live_cues.*]` entry for every cue the code uses. Otherwise `ctx.action`, `ctx.play_cue` and `ctx.start_live_cue` raise a `ConfigError`.
 
 ```toml
 [settings]
@@ -117,6 +117,29 @@ The file format is described in [Configuration → Feature files](../guide/confi
 
 Put templates in `assets/cues/` and media next to them. Template syntax and rules are in [Overlay → Templates](../guide/overlay.md#templates). Prefix CSS classes with the feature key. Take colours and fonts from the shared [theme](../guide/overlay.md#theme) (`--tg-*` variables, `.tg-panel`) instead of defining a palette of your own, and keep a larger cue's style in its own include (`cues/<cue>-style.html`, no placeholders) next to its markup.
 
+### Live cues
+
+For something that changes while it is shown and has no fixed end, use a live cue: a `[live_cues.<name>]` entry with a `script` instead of a template. How to write the script is in [Overlay → Live cues](../guide/overlay.md#live-cues). In Python:
+
+```python
+watch = Stopwatch()  # from tg_runtime; only if the cue goes along with time
+cue = await ctx.start_live_cue(
+    "fight", clock=watch.clock(), fighters={"ann": {"name": "Ann", "health": 100}}
+)
+await cue.update({"fighters": {"ann": {"health": 80}}}, events=[{"t": 3.2, "hit": "ann"}])
+watch.pause()
+await cue.update(clock=watch.clock())
+await cue.end({"winner": "Boss"})
+```
+
+- The **state** has to be enough to draw the cue at any time: a page opened later gets only that. Keep its size bounded; don't collect a history in it.
+- `update` takes **changes**, not the whole state. They are a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7396): tables are merged key by key, `None` removes a key, lists are replaced. So give things that change one by one a key each (`fighters.ann`) instead of putting them in a list.
+- **Events** are for effects and are not kept. Give them the time they happened, so the script can show them with `clock.at`.
+- The **clock** runs on by itself on the page. Send it when it is paused or goes on, and with regular updates to stay exact.
+- Live cues that are still open end when the game host stops.
+
+The overlay's countdown (`services/overlay/src/tg_overlay/countdown.py` and `assets/cues/countdown.js`) is a complete small example.
+
 ## 5. What the context offers
 
 `FeatureContext[S]` is everything a feature may use:
@@ -127,6 +150,7 @@ Put templates in `assets/cues/` and media next to them. Template syntax and rule
 | `ctx.settings` | The validated settings model instance (type `S`) |
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
+| `await ctx.start_live_cue(name, *, clock=None, **state)` | Show `[live_cues.<name>]` until it is ended; returns a `LiveCue`. See [below](#live-cues) |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
 | `ctx.subscribe(MessageType, handler)` | Listen to bus messages; cancelled automatically when the game host stops |
 | `ctx.open_storage(migrations, prepare=None)` | The feature's own SQLite database; see below. Call once, in `setup` |
@@ -394,10 +418,10 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## 7. Document and test
 
-- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, and every cue with the data its template receives. Use the [cards README](../../features/cards/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue with its state and events. Use the [cards README](../../features/cards/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
 - **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/cards/tests/test_feature.py`. At minimum:
   - the feature is discoverable: `discover_features()["duel"] is feature`
-  - the shipped defaults are valid and every cue template exists
+  - the shipped defaults are valid and every cue template and live cue script exists
   - each action publishes what it should
   - if the feature stores player data: its admin routes (see [Admin area](#admin-area))
 

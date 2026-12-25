@@ -41,7 +41,7 @@ async def test_cue_reaches_a_connected_page(tmp_path: Path):
     try:
         await asyncio.wait_for(service.listening.wait(), timeout=2)
         async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
-            await asyncio.sleep(0.05)  # let the server register the connection
+            assert json.loads(await page.recv()) == {"type": "live_cues", "cues": []}
             await bus.publish(PlayCue(cue="demo.hi", data={"viewer": "Alice"}))
             message = json.loads(await asyncio.wait_for(page.recv(), timeout=2))
     finally:
@@ -74,6 +74,7 @@ async def test_the_test_cue_needs_no_feature_and_open_pages_are_counted(tmp_path
             await service.listening.wait()
             async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
                 assert await counts.get() == 1
+                await page.recv()  # the live cues there are
                 await service.play_test_cue()
                 message = json.loads(await page.recv())
             assert await counts.get() == 0

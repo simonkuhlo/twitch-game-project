@@ -73,7 +73,7 @@ def test_config_model_types_the_settings(tmp_path: Path):
     model = make_feature(tmp_path).config_model()
     schema = model.model_json_schema()
 
-    assert set(schema["properties"]) == {"settings", "actions", "cues"}
+    assert set(schema["properties"]) == {"settings", "actions", "cues", "live_cues"}
     assert schema["$defs"]["DemoSettings"]["properties"]["greeting"]["default"] == "hi"
     with pytest.raises(ValidationError):
         model.model_validate({"settings": {"greeting": 5}})

@@ -28,6 +28,7 @@ The test for all of this: **adding a new action or scenario needs a new folder u
 | **Feature** | code: `features/<key>/` | A package that declares actions, its settings model, cues and default assets, and registers handlers | `cards` |
 | **Action** | code (declared by a feature) + config (its triggers) | Something a viewer can do, with one handler. Its triggers (a channel point reward, a chat command) are declared in config | `cards.open_pack`, `cards.duel` |
 | **Cue** | config + asset files | A named piece of overlay presentation: template + assets + timing | `cards.pack_opened` |
+| **Live cue** | config + asset files | Like a cue, but it changes while it is shown, until the feature ends it: script + assets | `overlay.countdown` |
 | **Scenario** | config only (`config/scenarios.toml`) | Which OBS scenes activate it and which actions are available while it is active | `lobby`: scenes `["Lobby", "Just Chatting"]`, actions `["cards.*"]` |
 
 How a redemption flows: the game host publishes the active scenario with the triggers of its actions (`ScenarioChanged`). The Twitch gateway creates or enables matching rewards and disables the rest. A redemption comes back as `ActionTriggered`. The game host calls the feature's handler, which publishes `PlayCue(...)` and asks for the redemption to be completed.
@@ -121,6 +122,10 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | `OverlayPagesChanged` | Event | overlay | manager | `count` overlay pages are open now. The setup page shows whether OBS has opened the overlay |
 | `PlayerLoggedIn` | Event | game host | manager | `viewer` logged in to the player page; `from_internet` tells whether at its HTTPS `public_url`. The internet setup shows that a login works there |
 | `PlayCue` | Command | features, overlay (its test cue) | overlay | Show cue `cue` (e.g. `cards.pack_opened`) with `data`, for `duration_ms` if given (else the cue's configured duration) |
+| `LiveCueStarted` | Event | features (`ctx.start_live_cue`), overlay (its countdown) | overlay | The live cue `cue` is shown from now on with `state`; `live_cue` identifies it in the messages that follow, `clock` (a `CueClock`: `time`, `running`) is the time it is at |
+| `LiveCueUpdated` | Event | features (`LiveCue.update`), overlay | overlay | `changes` to the state (a JSON merge patch), `events` that just happened, and the `clock` if it is sent along |
+| `LiveCueEnded` | Event | features (`LiveCue.end`, or when the game host stops), overlay | overlay | The live cue is over, with last `changes` |
+| `LiveCuesRequested` | Event | overlay (on start) | `LiveCue`s that are shown | "Tell me the live cues"; each answers with `LiveCueStarted` and its current state |
 | `CompleteRedemption` | Command | features, game host | Twitch gateway | Fulfill or cancel (refund) a channel point redemption |
 | `SendChatMessage` | Command | features | Twitch gateway | Write to chat as the broadcaster, optionally as a reply to `reply_to_message_id` |
 | `ServiceStateChanged` | Event | supervisor | manager | A service is now `running`, `stopping`, `stopped` or `failed` (with `error`) |
@@ -297,8 +302,11 @@ References: [EventSub WebSocket](https://dev.twitch.tv/docs/eventsub/handling-we
 
 - Runs a FastAPI app on uvicorn inside the same event loop. It binds the port itself, so a port that is already taken makes only this service fail, instead of uvicorn exiting the whole process.
 - Handles `PlayCue`. A `CueResolver` maps the cue key to the feature's `[cues.*]` config, producing a `CueMessage` (`cue`, `template_url`, `assets_url`, `duration_ms`, `data`). A `Broadcaster` sends it as JSON to every connected page.
-- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/static/common/*` (the [frontend kit](#frontend-kit), for `theme.css`, `cues.css` and `template.js`), `/theme.css` (the file set as `theme_css`, an empty stylesheet when it isn't set, no caching), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` (from `tg_runtime`, shared with the player page) checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders.
+- Every page has its own queue and a task that sends from it, so messages arrive in order and a page that hangs holds up nobody. A page more than 1000 messages behind is disconnected; it connects again and gets the current state.
+- **Live cues** (`tg_overlay.live`): the service keeps the current state of each and applies every `LiveCueUpdated` to it, so what it keeps doesn't grow with the cue's length. The first message to a page is `live_cues`: all there are, with their state and clock as of now; the page removes any other it still shows. Then come `live_start`, `live_update` and `live_end`. The page's `live.js` loads the script as a module, applies the changes itself and tells the script one after another. The feature's `LiveCue` object keeps the state too, so an overlay service that was restarted asks for it (`LiveCuesRequested`).
+- Routes: `/` (page), `/static/*` (page scripts and styles from `tg_overlay/web/`, sent with `Cache-Control: no-cache` so an updated script reaches OBS on the next load), `/static/common/*` (the [frontend kit](#frontend-kit): `theme.css`, `cues.css`, `template.js` and `cue-clock.js` for the page, all of it for the scripts of live cues), `/theme.css` (the file set as `theme_css`, an empty stylesheet when it isn't set, no caching), `/ws` (WebSocket), `/assets/<feature>/<path>` (no caching at all). Hardened like the other web servers ([Web servers](#web-servers-tg_runtimewebserver)): trusted Host names while bound to a loopback address, and the WebSocket accepts only pages of the overlay itself (OBS loads it from there). An `AssetResolver` (from `tg_runtime`, shared with the player page) checks the override folder first, then the feature's `assets/`, and refuses paths that leave those folders. Folders with a feature's own files (`served_folders`) come last, and scripts in them are never served, because such files may come from other people.
 - The page logic is in `tg_overlay/web/overlay.js`, the template engine in the kit's `template.js`; see [Overlay](../guide/overlay.md) for template rules.
+- When it stops, it waits at most 2 seconds for open pages. Without a limit it could wait forever: on Windows, asyncio may never report a connection that was cut off (OBS crashed) as closed.
 - `bound_port` and the `listening` event expose the actual port. Tests use `port = 0` to get any free port.
 
 ## Web servers (`tg_runtime.webserver`)
@@ -339,8 +347,9 @@ import { html, render, useState, api, useSocket, ActionButton } from "/static/co
 | `theme.css` | The shared look: `--tg-*` design tokens (colours, radius, shadow, font). The overlay page links it, the player page gets it through its `/theme.css`; see [Overlay → Theme](../guide/overlay.md#theme) |
 | `template.js` | `renderTemplate(source, data)`: the [cue template](../guide/overlay.md) engine, for the overlay page and for tools that preview cues. Not part of `kit.js` |
 | `cues.css` | The stage cues are shown on and the building blocks every cue may use. Same users |
+| `cue-clock.js` | `CueClock`: follows a pausable clock on the server, a little behind it. The overlay page gives one to the script of every [live cue](../guide/overlay.md#live-cues). Not part of `kit.js` |
 
-The player page's `/static/player.js` re-exports the kit, so feature pages that import from it keep working. The overlay serves the kit too, but uses only `theme.css`, `cues.css` and `template.js` from it: OBS shows only templates there.
+The player page's `/static/player.js` re-exports the kit, so feature pages that import from it keep working. The overlay serves the kit too, but its page uses only `theme.css`, `cues.css`, `template.js` and `cue-clock.js` from it; the scripts of live cues may import anything.
 
 ### The schema form
 
@@ -373,7 +382,7 @@ A shape is `{ name, matches(schema, defs), component, wide?(schema, defs) }`; th
 Feature configuration (`tg_runtime.features`):
 
 1. `FeatureDefinition.load(store, data_dir=...)` reads the feature's `defaults.toml` and layers `config/features/<key>.toml` and `TGAME_FEATURES__<KEY>__*` on top.
-2. The result is validated as a generic `FeatureConfig` (`settings` dict, `actions: dict[str, ActionConfig]`, `cues: dict[str, CueConfig]`).
+2. The result is validated as a generic `FeatureConfig` (`settings` dict, `actions: dict[str, ActionConfig]`, `cues: dict[str, CueConfig]`, `live_cues: dict[str, LiveCueConfig]`).
 3. `settings` is then validated with the feature's own `settings_model`.
 4. The result is a `LoadedFeature`, which also knows the feature's files folder (`files_dir`, `<data_dir>/<key>/`).
 5. The feature's own `validate` checks it, if it has one (see [Checking the configuration](writing-features.md#checking-the-configuration)). It may read the files folder, so a broken file there fails here too.

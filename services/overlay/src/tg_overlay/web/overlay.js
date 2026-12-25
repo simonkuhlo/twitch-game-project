@@ -1,12 +1,14 @@
 // The overlay page: receives cues over a WebSocket and renders their templates (see the kit's
-// template.js for what they can contain).
+// template.js for what they can contain). Live cues are drawn by scripts, see live.js.
 
 import { renderTemplate } from "/static/common/template.js";
+import { LiveCues } from "./live.js";
 
 const stage = document.getElementById("stage");
 const status = document.getElementById("status");
 const debug = new URLSearchParams(location.search).has("debug");
 document.body.classList.toggle("debug", debug);
+const live = new LiveCues(stage);
 
 async function play(message) {
   // no-store: an edited template is picked up on the next cue, without restarting anything
@@ -34,8 +36,10 @@ function connect() {
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
     if (message.type === "cue") play(message).catch(console.error);
+    else live.receive(message);
   });
   socket.addEventListener("close", () => {
+    live.disconnected();
     if (debug) {
       status.textContent = "Disconnected, retrying…";
       status.hidden = false;

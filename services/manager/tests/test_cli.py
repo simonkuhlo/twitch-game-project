@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tg_contracts import Event, LiveCueEnded, LiveCueStarted, LiveCueUpdated
+from tg_manager.api import MessageEntry
 from tg_manager.cli import safe_console, serve
 from tg_manager.config_cli import config_parser, run_config
 from tg_manager.manager import Manager, ManagerSettings
@@ -188,3 +190,34 @@ async def test_an_error_is_logged_as_the_reason(
     with pytest.raises(RuntimeError, match="boom"):
         await serve(manager, dev_console=False)
     assert stop_lines(caplog) == ["Stopping the system: RuntimeError: boom", *SERVICES_STOP]
+
+
+async def test_the_dev_console_controls_the_countdown(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    lines: asyncio.Queue[str | None] = asyncio.Queue()
+    monkeypatch.setattr("tg_manager.cli._stdin_lines", lambda: lines)
+    seen: list[Event] = []
+
+    async def record(event: Event) -> None:
+        if isinstance(event, LiveCueStarted | LiveCueUpdated | LiveCueEnded):
+            seen.append(event)
+
+    manager.observe(Event, record)
+    for line in ("countdown 90", "countdown pause", "countdown continue", "countdown end"):
+        lines.put_nowait(line)
+    for line in ("countdown 0", "countdown soon", "quit"):
+        lines.put_nowait(line)
+    await serve(manager, dev_console=True)
+
+    started, paused, resumed, ended = seen
+    assert isinstance(started, LiveCueStarted)
+    assert started.state["seconds"] == 90
+    assert isinstance(paused, LiveCueUpdated)
+    assert paused.changes == {"paused": True}
+    assert isinstance(resumed, LiveCueUpdated)
+    assert isinstance(ended, LiveCueEnded)
+    assert capsys.readouterr().out.count("Use 'countdown") == 2
+    names = [entry.name for entry in manager.history if isinstance(entry, MessageEntry)]
+    assert "LiveCueStarted" in names
+    assert "LiveCueUpdated" not in names, "too many for the Events page"
