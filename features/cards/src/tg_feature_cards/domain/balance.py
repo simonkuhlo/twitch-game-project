@@ -168,7 +168,7 @@ def balance(
     names = [c.name for c in contenders]
     if len(set(names)) < len(names):
         raise ValueError("contender names must be unique")
-    # The engine needs distinct fighter names in a fight: "A" against "B".
+    # The engine needs distinct fighters in a fight: "A" against "B".
     pairs: list[tuple[Combatant, Combatant]] = []
     for contender in contenders:
         try:

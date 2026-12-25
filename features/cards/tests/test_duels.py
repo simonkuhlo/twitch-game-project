@@ -461,6 +461,17 @@ def test_replay_places_several_fighters_per_side():
     assert {(a["offset"], a["target_offset"]) for a in data["attacks"]} == {(-1, 0), (0, 0), (1, 0)}
 
 
+def test_replay_tells_fighters_with_the_same_name_apart():
+    a = Combatant(id="1", name="Bob", character=character(), weapons=(GUN,))
+    b = Combatant(id="2", name="Bob", character=character(action_rate=10))
+    result = simulate([[a], [b]], CombatRules(), random.Random(1))
+    data, _ = data_of(result, a, b)
+    winner, loser = data["fighters"]
+    assert (winner["name"], winner["won"], winner["health"]) == ("Bob", True, [])
+    assert (loser["name"], loser["died"], len(loser["health"])) == ("Bob", True, 3)
+    assert data["result"] == "Bob wins!"
+
+
 # --- Chat flow, with a real database -----------------------------------------------------
 
 FAST = """

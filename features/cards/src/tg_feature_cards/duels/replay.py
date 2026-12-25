@@ -196,10 +196,9 @@ def _fighter_data(
     offset: float,
 ) -> dict[str, JsonValue]:
     """Everything the template shows of one fighter."""
-    name = info.name
     cards = {card.id: card for card in (fighter.character, *fighter.weapons, *fighter.traits)}
     died_at = next(
-        (e.t for e in result.timeline if isinstance(e, Died) and e.fighter == name), None
+        (e.t for e in result.timeline if isinstance(e, Died) and e.fighter == info.id), None
     )
     stop = result.duration if died_at is None else died_at
 
@@ -233,7 +232,7 @@ def _fighter_data(
 
     for event in result.timeline:
         match event:
-            case Attack() if event.target == name:
+            case Attack() if event.target == info.id:
                 if event.blocked:
                     effects.append({"at_ms": clock.at(event.t), "effect": "blocked"})
                 if event.damage > 0:
@@ -245,26 +244,26 @@ def _fighter_data(
                             "crit": event.crit,
                         }
                     )
-            case Attack() if event.fighter == name:
+            case Attack() if event.fighter == info.id:
                 actions.append((event.t, "attack"))
                 uses.setdefault(event.slot, []).append(event.t)
                 weapon = cards[event.weapon]
                 flash(weapon, event.t, weapon.name, 0)
-            case Idled() if event.fighter == name:
+            case Idled() if event.fighter == info.id:
                 actions.append((event.t, "idle"))
-            case Waiting() if event.fighter == name:
+            case Waiting() if event.fighter == info.id:
                 waits.append(_Refill(event.t, event.until, _pace(event, replay.usual_rate)))
-            case Cycling() if event.fighter == name:
+            case Cycling() if event.fighter == info.id:
                 cycles.setdefault(event.slot, []).append(_Refill(event.t, event.until))
-            case Reloading() if event.fighter == name:
+            case Reloading() if event.fighter == info.id:
                 reloads.setdefault(event.slot, []).append(_Refill(event.t, event.until))
-            case TraitFired() if event.fighter == name:
+            case TraitFired() if event.fighter == info.id:
                 fired.setdefault(event.card, []).append(event.t)
                 card = cards[event.card]
                 flash(card, event.t, effect_name(card), free_lane(clock.at(event.t)))
-            case CardBurned() if event.fighter == name:
+            case CardBurned() if event.fighter == info.id:
                 burned.setdefault(event.card, []).append(event.t)
-            case HealthSet() if event.fighter == name:
+            case HealthSet() if event.fighter == info.id:
                 set_health(event.t, event.health)
                 effects.append({"at_ms": clock.at(event.t), "effect": "saved"})
             case _:
@@ -298,7 +297,7 @@ def _fighter_data(
             }
         )
     return {
-        "name": name,
+        "name": info.name,
         "side": info.side,
         "offset": offset,
         "character": fighter.character.name,
@@ -338,13 +337,13 @@ def replay_data(
 ) -> tuple[dict[str, JsonValue], int]:
     """The ``duel`` cue's data and its duration in milliseconds.
 
-    ``fighters`` are everyone in the fight; ``image_of`` gives a card's image path below the
-    assets folder, ``color_of`` its color.
+    ``fighters`` are everyone in the fight, all there from its start;
+    ``image_of`` gives a card's image path below the assets folder, ``color_of`` its color.
     """
     clock = _Clock(replay.intro_ms, replay.ms_per_second(result.duration))
     started = result.timeline[0]
     assert isinstance(started, CombatStarted)  # the engine always starts with it
-    combatants = {fighter.name: fighter for fighter in fighters}
+    combatants = {fighter.id: fighter for fighter in fighters}
     cards = {card.id: card for f in fighters for card in (f.character, *f.weapons, *f.traits)}
 
     # Where a fighter stands in their side's column, counted from its middle: 0 alone,
@@ -353,9 +352,9 @@ def replay_data(
     offsets: dict[str, float] = {}
     placed: Counter[int] = Counter()
     for info in started.fighters:
-        offsets[info.name] = placed[info.side] - (per_side[info.side] - 1) / 2
+        offsets[info.id] = placed[info.side] - (per_side[info.side] - 1) / 2
         placed[info.side] += 1
-    sides = {info.name: info.side for info in started.fighters}
+    sides = {info.id: info.side for info in started.fighters}
 
     def face(card: Card) -> dict[str, JsonValue]:
         return {
@@ -367,7 +366,7 @@ def replay_data(
 
     shown: list[JsonValue] = [
         _fighter_data(
-            info, combatants[info.name], result, replay, clock, face, offset=offsets[info.name]
+            info, combatants[info.id], result, replay, clock, face, offset=offsets[info.id]
         )
         for info in started.fighters
     ]

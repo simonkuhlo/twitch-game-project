@@ -374,7 +374,7 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 
 ## Combat
 
-Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings).
+Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings). The same engine can also run a fight [step by step](#step-by-step); no part of the game uses that yet.
 
 ### How a fight runs
 
@@ -382,9 +382,27 @@ Fights are **simulated instantly** on a virtual clock and produce a **timeline**
 2. **Combat start**: every `combat_start` rule (of traits and [passives](#passives)) fires, in initiative order. Then every fighter starts with their max health.
 3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#example-traits) speeds up revolvers). Everyone's first action comes after one wait.
 4. **Targets**: an attack hits the first living enemy.
-5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds is a **draw** (`time_limit`), e.g. when nobody has a weapon.
+5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds ends then (`time_limit`), e.g. when nobody has a weapon: in a **draw**, or with the side `time_limit_winner` as the winner.
 
 At the same moment, weapon timers and modifiers running out come before actions: a weapon that gets ready at 2.0 s can be used by an action at 2.0 s. A dead fighter doesn't act anymore.
+
+### Step by step
+
+`simulate()` runs a whole fight at once. `Combat` runs the same fight in steps, for fights that go along with a real clock:
+
+```python
+combat = Combat(sides, rules, random.Random(seed))
+combat.advance(12.5)  # everything up to and including 12.5 s of combat time
+combat.join(fighter, side=0)  # somebody enters the running fight
+events = combat.take_events()  # what happened since the last call
+if combat.ended:
+    result = combat.result()
+```
+
+- The engine knows no real time: whoever runs the fight decides when to advance it. A fight that isn't advanced is **paused**.
+- How a fight is cut into steps never changes it.
+- **Joining late**: the fighter starts with full health and acts after one action rate, like everyone at the start. Their own `combat_start` rules fire when they join; those of the other fighters don't fire again, so a Smoke Bomb from the start doesn't affect them. They are last in the initiative order, and the last to be targeted.
+- **Rebuilding**: what came from outside is recorded in `combat.inputs` with its combat time. `simulate(sides, rules, random.Random(seed), inputs)` gives the same fight again; `Combat.replay(inputs)` does it for one that isn't over, which then goes on.
 
 ### Use weapon
 
@@ -520,11 +538,12 @@ What rules can express:
 
 ### Timeline
 
-A fight returns its result: `winner` (index of the winning side, `null` for a draw), `duration` (seconds), `health` and `burned` per fighter name, and `timeline`, the events in the order they happened. Every event has `t` (seconds of combat time) and `type`; fighters are named by name, cards by id. Code: `domain/combat/timeline.py`.
+A fight returns its result: `winner` (index of the winning side, `null` for a draw), `duration` (seconds), `health` and `burned` per fighter id, and `timeline`, the events in the order they happened. Every event has `t` (seconds of combat time) and `type`; fighters and cards are named by id. A fighter's `id` is the viewer's id in a duel, and the same as the name in the simulators, the combat lab and `tgame-duel`, where names must differ. Code: `domain/combat/timeline.py`.
 
 | `type` | Fields | When |
 |--------|--------|------|
-| `combat_started` | `fighters` (per fighter: `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
+| `combat_started` | `fighters` (per fighter: `id`, `name`, `side`, `character`, `max_health`, `weapons`, `traits`), `initiative` | First event |
+| `fighter_joined` | `fighter` (the same fields as in `combat_started`) | A fighter entered the [running fight](#step-by-step); the effects of their `combat_start` rules follow |
 | `waiting` | `fighter`, `until`, `base_rate` (the character card's action rate), `lasting_rate` (the action rate without temporary effects) | A fighter starts waiting for their next action; `until - t` is the action rate that counts for this wait |
 | `idled` | `fighter` | A fighter's turn came, but none of their weapons was ready |
 | `trait_fired` | `fighter`, `card`, `trigger` | A rule of a trait or a passive fired (`card`: the trait, or the weapon or character with the passive); its effects follow |
@@ -802,7 +821,8 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `time_limit` | `60` | Seconds of combat time. A fight still running then ends in a draw |
+| `time_limit` | `60` | Seconds of combat time. A fight still running then ends |
+| `time_limit_winner` | not set | Who wins at the time limit: `0` (the first side, in a duel the challenger) or `1` (the second side). Not set: a draw |
 | `min_action_rate` | `0.1` | Shortest wait between two actions in seconds, whatever traits do to the action rate |
 
 `[settings.admin_labels]`:

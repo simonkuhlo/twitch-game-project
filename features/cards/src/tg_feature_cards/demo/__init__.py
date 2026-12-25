@@ -99,21 +99,19 @@ def _duel(
     a, b = rng.sample(ready, 2)
     seed = rng.randrange(2**31)
     result = simulate([[a], [b]], game.combat, random.Random(seed))
-    ids = {viewer.display_name: viewer.id for viewer in viewers}
-    sides = (ids[a.name], ids[b.name])
     store.record_duel(
         db,
         store.DuelRecord(
             fought_at=fought_at.isoformat(timespec="seconds"),
             seed=seed,
-            player_a=sides[0],
-            player_b=sides[1],
+            player_a=a.id,
+            player_b=b.id,
             character_a=a.character.id,
             character_b=b.character.id,
-            winner=None if result.winner is None else sides[result.winner],
+            winner=None if result.winner is None else (a.id, b.id)[result.winner],
             duration=result.duration,
-            burned_a=result.burned[a.name],
-            burned_b=result.burned[b.name],
+            burned_a=result.burned[a.id],
+            burned_b=result.burned[b.id],
         ),
     )
 
@@ -121,7 +119,7 @@ def _duel(
 def _fighter(db: sqlite3.Connection, game: CardsGame, viewer: Viewer) -> Combatant:
     _, character_id, loadout = store.player_view(db, game, viewer.id)
     character = game.character_by_id[character_id]
-    return combatant(viewer.display_name, character, loadout, game.card_by_id)
+    return combatant(viewer.display_name, character, loadout, game.card_by_id, id=viewer.id)
 
 
 demo = FeatureDemo(config=FOLDER / "config.toml", files=FILES, fill=fill)

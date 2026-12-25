@@ -6,6 +6,11 @@ their time; the engine pops the earliest one, jumps the clock to it, runs it, an
 until one side is dead or the time limit is reached. The only randomness comes from the
 ``random.Random`` passed in, so the same seed always gives the same fight.
 
+:func:`simulate` runs a whole fight at once. :class:`Combat` runs it step by step, so that a
+caller with a real clock can keep it in step with that clock, pause it (by not advancing it)
+and change it from outside (:meth:`Combat.join`). What came from outside is recorded with its
+combat time: the same seed, fighters and inputs always give the same fight.
+
 How a fight runs:
 
 1. Initiative: a random order of all fighters, rolled once. It breaks ties whenever things
@@ -16,7 +21,7 @@ How a fight runs:
    the first ready weapon in slot order; without one, the fighter does nothing and waits
    again. The wait after an attack counts modifiers filtered to the weapon just used.
 4. The fight ends when only one side has living fighters (``victory``), or after
-   ``time_limit`` seconds (``time_limit``, a draw).
+   ``time_limit`` seconds (``time_limit``: a draw, unless the rules name a winner).
 
 At the same moment, weapon timers and expiring modifiers come before actions, so a weapon
 that gets ready at 2.0 s can be used by an action at 2.0 s.
@@ -48,6 +53,7 @@ from tg_feature_cards.domain.combat.timeline import (
     Cycling,
     Died,
     FighterInfo,
+    FighterJoined,
     HealthSet,
     Idled,
     ModifierAdded,
@@ -77,7 +83,9 @@ class CombatRules(StrictModel):
     """Rules for every fight."""
 
     time_limit: float = Field(default=60, gt=0)
-    """Seconds of combat time. A fight still running then ends in a draw."""
+    """Seconds of combat time. A fight still running then ends."""
+    time_limit_winner: int | None = Field(default=None, ge=0, le=1)
+    """Who wins at the time limit: the first side (0) or the second (1). ``None``: a draw."""
     min_action_rate: float = Field(default=0.1, gt=0)
     """Shortest possible wait between two actions, whatever traits do to the action rate."""
 
@@ -87,9 +95,30 @@ class Combatant:
     """A fighter as it enters a fight: name, character and equipped cards in slot order."""
 
     name: str
+    """Only for showing: several fighters may have the same."""
     character: Character
     weapons: tuple[WeaponCard, ...] = ()
     traits: tuple[TraitCard, ...] = ()
+    id: str = ""
+    """Tells the fighters of a fight apart, also in its timeline. Empty: the name."""
+
+    def __post_init__(self) -> None:
+        if not self.id:
+            object.__setattr__(self, "id", self.name)  # the dataclass is frozen
+
+
+@dataclass(frozen=True, kw_only=True)
+class Join:
+    """Recorded input: a fighter entered the running fight."""
+
+    t: float
+    """Seconds of combat time."""
+    fighter: Combatant
+    side: int
+
+
+type CombatInput = Join
+"""Something from outside that changed a running fight. A union, once there are more."""
 
 
 def combatant(
@@ -97,6 +126,8 @@ def combatant(
     character: Character,
     loadout: Mapping[str, Sequence[str]],
     cards: Mapping[str, Card],
+    *,
+    id: str = "",
 ) -> Combatant:
     """The fighter a stored loadout gives: its cards in slot group order, then slot order."""
     weapons: list[WeaponCard] = []
@@ -110,19 +141,23 @@ def combatant(
                     traits.append(trait)
                 case Character():  # never in a cleaned loadout: characters aren't equipable
                     pass
-    return Combatant(name=name, character=character, weapons=tuple(weapons), traits=tuple(traits))
+    return Combatant(
+        id=id, name=name, character=character, weapons=tuple(weapons), traits=tuple(traits)
+    )
 
 
 def simulate(
-    sides: Sequence[Sequence[Combatant]], rules: CombatRules, rng: random.Random
+    sides: Sequence[Sequence[Combatant]],
+    rules: CombatRules,
+    rng: random.Random,
+    inputs: Sequence[CombatInput] = (),
 ) -> CombatResult:
-    """Run a fight between ``sides`` (each a list of fighters) and return its result."""
-    if len(sides) < 2 or not all(sides):
-        raise ValueError("a fight needs at least two sides with at least one fighter each")
-    names = [fighter.name for side in sides for fighter in side]
-    if len(set(names)) != len(names):
-        raise ValueError(f"fighter names must be unique: {names}")
-    return _Combat(sides, rules, rng).run()
+    """Run a fight between ``sides`` (each a list of fighters) and return its result.
+    ``inputs``: what changed it from outside, to rebuild a fight that ran step by step."""
+    combat = Combat(sides, rules, rng)
+    combat.replay(inputs)
+    combat.advance(rules.time_limit)
+    return combat.result()
 
 
 # --- Runtime state (exists only during one fight) -------------------------------------
@@ -154,6 +189,7 @@ class _Source:
 
 @dataclass(eq=False, kw_only=True)
 class _Fighter:
+    id: str
     name: str
     side: int
     character: Character
@@ -180,21 +216,46 @@ def _fighter(c: Combatant, side: int) -> _Fighter:
         *(_Source(card=w.card, rules=rules_of(w.card), weapon=w) for w in weapons),
         *(_Source(card=card, rules=card.rules) for card in c.traits),
     ]
-    return _Fighter(name=c.name, side=side, character=c.character, weapons=weapons, sources=sources)
+    return _Fighter(
+        id=c.id,
+        name=c.name,
+        side=side,
+        character=c.character,
+        weapons=weapons,
+        sources=sources,
+    )
 
 
 _TIMERS = 0  # phase of weapon timers and expiring modifiers: before actions at the same time
 _ACTIONS = 1
 
 
-class _Combat:
+class Combat:
+    """A fight that runs step by step: :meth:`advance` it until it has ``ended``.
+
+    From outside, use only :attr:`now`, :attr:`ended`, :attr:`inputs`, :meth:`advance`,
+    :meth:`join`, :meth:`replay`, :meth:`take_events` and :meth:`result`.
+    """
+
     def __init__(
         self, sides: Sequence[Sequence[Combatant]], rules: CombatRules, rng: random.Random
     ) -> None:
+        """Start a fight between ``sides``, each a list of fighters."""
+        if len(sides) < 2 or not all(sides):
+            raise ValueError("a fight needs at least two sides with at least one fighter each")
+        ids = [fighter.id for side in sides for fighter in side]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"fighter ids must be unique: {ids}")
         self.rules = rules
         self.rng = rng
         self.now = 0.0
+        """Seconds of combat time."""
+        self.inputs: list[CombatInput] = []
+        """What changed the fight from outside so far, in order."""
+        self.side_count = len(sides)
         self.events: list[TimelineEvent] = []
+        self.taken = 0
+        """How many events :meth:`take_events` has handed out."""
         self.queue: list[tuple[float, int, int, int, Callable[[], None]]] = []
         self.sequence = 0
         self.winner: int | None = None
@@ -202,10 +263,11 @@ class _Combat:
         self.fighters = [
             _fighter(c, side_index) for side_index, side in enumerate(sides) for c in side
         ]
+        self._start()
 
     # --- Main loop ---
 
-    def run(self) -> CombatResult:
+    def _start(self) -> None:
         initiative = list(self.fighters)
         self.rng.shuffle(initiative)
         for rank, fighter in enumerate(initiative):
@@ -221,26 +283,87 @@ class _Combat:
             CombatStarted(
                 t=0,
                 fighters=tuple(self.info(fighter) for fighter in self.fighters),
-                initiative=tuple(fighter.name for fighter in initiative),
+                initiative=tuple(fighter.id for fighter in initiative),
             ),
         )
+        self.advance(0)
 
-        while self.queue and not self.ended:
-            time, _, _, _, run = heapq.heappop(self.queue)
-            if time > self.rules.time_limit:
-                break
-            self.now = time
+    def advance(self, to: float) -> None:
+        """Run everything that happens up to and including the combat time ``to``.
+
+        How a fight is cut into steps never changes it. Once the fight has ended, this does
+        nothing.
+        """
+        if self.ended:
+            return
+        limit = self.rules.time_limit
+        to = min(round(to, 6), limit) if to < limit else limit
+        if to < self.now:
+            raise ValueError(f"combat time can't go back from {self.now} to {to}")
+        while self.queue and not self.ended and self.queue[0][0] <= to:
+            self.now, _, _, _, run = heapq.heappop(self.queue)
             run()
+        if self.ended:
+            return
+        self.now = to
+        if to >= limit:
+            self.end(self.rules.time_limit_winner, "time_limit")
+
+    def join(self, fighter: Combatant, side: int) -> None:
+        """A fighter enters the running fight now, with full health.
+
+        Their own ``combat_start`` rules fire now; those of the others don't fire again. They
+        are last in the initiative order.
+        """
+        if self.ended:
+            raise ValueError("the fight is over")
+        if not 0 <= side < self.side_count:
+            raise ValueError(f"there is no side {side}")
+        if any(f.id == fighter.id for f in self.fighters):
+            raise ValueError(f"fighter {fighter.id!r} is already in the fight")
+        self.inputs.append(Join(t=self.now, fighter=fighter, side=side))
+        joined = _fighter(fighter, side)
+        joined.rank = len(self.fighters)
+        self.fighters.append(joined)
+        position = len(self.events)
+        joined.health = self.stat(joined, "max_health")  # for set_health's cap
+        self.fire(joined, "combat_start")
+        joined.health = self.stat(joined, "max_health")
+        self.events.insert(position, FighterJoined(t=self.now, fighter=self.info(joined)))
+        self.wait(joined, None)
+        # What is due now happens before the next input, also when the fight is rebuilt.
+        self.advance(self.now)
+
+    def replay(self, inputs: Sequence[CombatInput]) -> None:
+        """Apply the recorded ``inputs`` of an earlier fight, each at its time."""
+        for entry in inputs:
+            self.advance(entry.t)
+            match entry:
+                case Join():
+                    self.join(entry.fighter, entry.side)
+
+    def take_events(self) -> tuple[TimelineEvent, ...]:
+        """The events since the last call."""
+        new = tuple(self.events[self.taken :])
+        self.taken = len(self.events)
+        return new
+
+    def result(self) -> CombatResult:
+        """The result, once the fight has ended."""
         if not self.ended:
-            self.now = self.rules.time_limit
-            self.emit(CombatEnded(t=self.now, winner=None, reason="time_limit"))
+            raise ValueError("the fight is still running")
         return CombatResult(
             winner=self.winner,
             duration=self.now,
-            health={fighter.name: fighter.health for fighter in self.fighters},
-            burned={fighter.name: tuple(fighter.burned) for fighter in self.fighters},
+            health={fighter.id: fighter.health for fighter in self.fighters},
+            burned={fighter.id: tuple(fighter.burned) for fighter in self.fighters},
             timeline=tuple(self.events),
         )
+
+    def end(self, winner: int | None, reason: Literal["victory", "time_limit"]) -> None:
+        self.ended = True
+        self.winner = winner
+        self.emit(CombatEnded(t=self.now, winner=winner, reason=reason))
 
     def schedule(
         self, delay: float, phase: int, fighter: _Fighter, run: Callable[[], None]
@@ -274,6 +397,7 @@ class _Combat:
 
     def info(self, fighter: _Fighter) -> FighterInfo:
         return FighterInfo(
+            id=fighter.id,
             name=fighter.name,
             side=fighter.side,
             character=fighter.character.id,
@@ -292,7 +416,7 @@ class _Combat:
         self.emit(
             Waiting(
                 t=self.now,
-                fighter=fighter.name,
+                fighter=fighter.id,
                 until=round(self.now + rate, 6),
                 base_rate=fighter.character.stats.action_rate,
                 lasting_rate=self.stat(fighter, "action_rate", weapon, lasting=True),
@@ -308,7 +432,7 @@ class _Combat:
             if weapon is not None:
                 self.use_weapon(fighter, weapon)
             else:  # "do nothing", just wait again
-                self.emit(Idled(t=self.now, fighter=fighter.name))
+                self.emit(Idled(t=self.now, fighter=fighter.id))
             if fighter.alive and not self.ended:
                 self.wait(fighter, weapon)
 
@@ -352,8 +476,8 @@ class _Combat:
         self.emit(
             Attack(
                 t=self.now,
-                fighter=fighter.name,
-                target=target.name,
+                fighter=fighter.id,
+                target=target.id,
                 weapon=card.id,
                 slot=weapon.slot,
                 hit_chance=hit_chance,
@@ -393,12 +517,10 @@ class _Combat:
 
     def die(self, fighter: _Fighter) -> None:
         fighter.alive = False
-        self.emit(Died(t=self.now, fighter=fighter.name))
+        self.emit(Died(t=self.now, fighter=fighter.id))
         standing = {f.side for f in self.fighters if f.alive}
         if len(standing) <= 1:
-            self.ended = True
-            self.winner = next(iter(standing), None)
-            self.emit(CombatEnded(t=self.now, winner=self.winner, reason="victory"))
+            self.end(next(iter(standing), None), "victory")
 
     # --- Weapon states: ready → cycling → ready, or ready → reloading → cycling → ready ---
 
@@ -411,7 +533,7 @@ class _Combat:
         self.emit(
             Reloading(
                 t=self.now,
-                fighter=fighter.name,
+                fighter=fighter.id,
                 weapon=weapon.card.id,
                 slot=weapon.slot,
                 until=round(self.now + reload_time, 6),
@@ -421,7 +543,7 @@ class _Combat:
         def reloaded() -> None:
             weapon.ammo = weapon.card.max_loaded_ammo
             self.emit(
-                Reloaded(t=self.now, fighter=fighter.name, weapon=weapon.card.id, slot=weapon.slot)
+                Reloaded(t=self.now, fighter=fighter.id, weapon=weapon.card.id, slot=weapon.slot)
             )
             self.start_cycling(fighter, weapon)
 
@@ -437,7 +559,7 @@ class _Combat:
         self.emit(
             Cycling(
                 t=self.now,
-                fighter=fighter.name,
+                fighter=fighter.id,
                 weapon=weapon.card.id,
                 slot=weapon.slot,
                 until=round(self.now + cycle_time, 6),
@@ -478,13 +600,13 @@ class _Combat:
                 ):
                     continue
                 source.fires[index] += 1
-                self.emit(TraitFired(t=self.now, fighter=owner.name, card=card.id, trigger=trigger))
+                self.emit(TraitFired(t=self.now, fighter=owner.id, card=card.id, trigger=trigger))
                 for effect in rule.effects:
                     self.apply(owner, source, effect)
                 if card.kind == "burn_trait":
                     source.burned = True
                     owner.burned.append(card.id)
-                    self.emit(CardBurned(t=self.now, fighter=owner.name, card=card.id))
+                    self.emit(CardBurned(t=self.now, fighter=owner.id, card=card.id))
                     break
 
     def targets(self, owner: _Fighter, target: Target) -> list[_Fighter]:
@@ -497,7 +619,7 @@ class _Combat:
                 return [f for f in self.fighters if f.alive]
 
     def apply(self, owner: _Fighter, source: _Source, effect: Effect) -> None:
-        stack_source = (owner.name, source.weapon.slot) if source.weapon else None
+        stack_source = (owner.id, source.weapon.slot) if source.weapon else None
         match effect:
             case ModifyEffect():
                 for target in self.targets(owner, effect.target):
@@ -514,7 +636,7 @@ class _Combat:
                         self.emit(
                             ModifierEnded(
                                 t=self.now,
-                                fighter=target.name,
+                                fighter=target.id,
                                 card=removed[0].card,
                                 stat=removed[0].stat,
                                 reason="reset",
@@ -527,7 +649,7 @@ class _Combat:
                 owner.health = min(effect.health, self.stat(owner, "max_health"))
                 self.emit(
                     HealthSet(
-                        t=self.now, fighter=owner.name, card=source.card.id, health=owner.health
+                        t=self.now, fighter=owner.id, card=source.card.id, health=owner.health
                     )
                 )
 
@@ -536,7 +658,7 @@ class _Combat:
     ) -> None:
         card = source.card
         slot = source.weapon.slot if source.weapon else None
-        stack_source = (owner.name, slot) if slot is not None else None
+        stack_source = (owner.id, slot) if slot is not None else None
         only_slot = None if effect.any_weapon else slot
         stacks = 1
         if effect.stack is not None:
@@ -565,8 +687,8 @@ class _Combat:
         self.emit(
             ModifierAdded(
                 t=self.now,
-                fighter=target.name,
-                source=owner.name,
+                fighter=target.id,
+                source=owner.id,
                 card=card.id,
                 stat=effect.stat,
                 add=effect.add,
@@ -586,7 +708,7 @@ class _Combat:
                     self.emit(
                         ModifierEnded(
                             t=self.now,
-                            fighter=target.name,
+                            fighter=target.id,
                             card=card.id,
                             stat=effect.stat,
                             reason="expired",

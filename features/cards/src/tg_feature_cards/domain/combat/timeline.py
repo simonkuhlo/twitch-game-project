@@ -1,9 +1,9 @@
 """What a simulated fight produces: a timeline of typed events and the result.
 
 Every event has ``t``, the combat time in seconds, and ``type``, which tells the events
-apart (also in JSON, for the overlay replay). Fighters are named by their ``name``, cards by
-their ``id``. Events come in the order they happened; events with the same ``t`` happened
-"at the same moment" but in this order.
+apart (also in JSON, for the overlay replay). Fighters and cards are named by their
+``id``. Events come in the order they happened; events with the same ``t`` happened "at the
+same moment" but in this order.
 """
 
 from typing import Annotated, Literal
@@ -20,7 +20,9 @@ class _Event(StrictModel):
 
 
 class FighterInfo(StrictModel):
+    id: str
     name: str
+    """Only for showing; everything else refers to the ``id``."""
     side: int
     """Index of the fighter's side, 0 or 1 in a duel."""
     character: str
@@ -36,7 +38,14 @@ class CombatStarted(_Event):
     type: Literal["combat_started"] = "combat_started"
     fighters: tuple[FighterInfo, ...]
     initiative: tuple[str, ...]
-    """Fighter names in initiative order: who goes first when things happen at the same time."""
+    """Fighter ids in initiative order: who goes first when things happen at the same time."""
+
+
+class FighterJoined(_Event):
+    """A fighter entered the running fight. The effects of their ``combat_start`` rules follow."""
+
+    type: Literal["fighter_joined"] = "fighter_joined"
+    fighter: FighterInfo
 
 
 class Waiting(_Event):
@@ -174,6 +183,7 @@ class CombatEnded(_Event):
 
 type TimelineEvent = Annotated[
     CombatStarted
+    | FighterJoined
     | Waiting
     | Idled
     | TraitFired
@@ -193,11 +203,11 @@ type TimelineEvent = Annotated[
 
 class CombatResult(StrictModel):
     winner: int | None
-    """Index of the winning side; ``None``: a draw (time limit reached)."""
+    """Index of the winning side; ``None``: a draw."""
     duration: float
     """Seconds of combat time."""
     health: dict[str, float]
-    """Fighter name → health at the end."""
+    """Fighter id → health at the end."""
     burned: dict[str, tuple[str, ...]]
-    """Fighter name → burn trait card ids used up (one entry per copy)."""
+    """Fighter id → burn trait card ids used up (one entry per copy)."""
     timeline: tuple[TimelineEvent, ...]
