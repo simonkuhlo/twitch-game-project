@@ -1,6 +1,6 @@
 # Overlay
 
-The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger.
+The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger. A [live cue](#live-cues) stays and changes until the feature ends it.
 
 ## How a cue is shown
 
@@ -60,11 +60,59 @@ Rules:
 - Values are **HTML-escaped**: a viewer named `<b>x</b>` shows up literally, it can't inject markup.
 - Unknown placeholders become empty text.
 - HTML comments (`<!-- ... -->`) are removed before rendering, so a template can document its placeholders in a comment.
-- `<script>` tags in templates do **not** run. Use CSS animations.
+- `<script>` tags in templates do **not** run. Use CSS animations, or a [live cue](#live-cues) for something that keeps changing.
 - Class names apply to the whole page, so prefix them per cue (`.cards-opened …`) to avoid clashes between cues.
 - Take colours and fonts from the [theme](#theme) (`var(--tg-panel)`, …) instead of writing your own, so every cue looks alike and a theme changes them all.
 - A larger cue can keep its markup and its look apart: the markup file includes a style file, e.g. `pack_opened.html` starts with `{{> cues/pack_opened-style.html }}`. Keep placeholders out of the style file; pass data it needs as CSS variables on the cue's root element (`<div class="my-cue" style="--end: {{ end_ms }}ms">`). Each file can then be overridden on its own.
 - Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
+
+## Live cues
+
+A live cue is for something that changes while it is on screen and whose end isn't known yet. A feature starts it, changes it as often as it likes, and ends it. A page that is opened or reloaded meanwhile shows the current state.
+
+It is drawn by a **script** instead of a template, set in the feature's configuration as [`[live_cues.<name>]`](configuration.md#live_cueslive-cue). The script is a JavaScript module that exports `start`:
+
+```js
+export function start({ element, state, assets, clock }) {
+  const draw = (state) => { element.textContent = `Health: ${state.health}`; };
+  draw(state);
+  return {
+    update(state, events) { draw(state); },
+    end(state) { return new Promise((resolve) => setTimeout(resolve, 1000)); },
+  };
+}
+```
+
+| Name | What |
+|------|------|
+| `element` | An empty element on the stage, in the same stack as the other cues. Everything the script shows goes in here |
+| `state` | Everything the feature says about the cue now. Its README describes it |
+| `assets` | URL of the feature's asset folder, like `{{ $assets }}` in templates |
+| `clock` | The [time](#the-clock) the cue is at |
+| `update(state, events)` | Called after every change with the whole new state, and with what just happened (e.g. a hit). A reloaded page gets the state but not what happened before |
+| `end(state)` | Called at the end. The element is removed when the promise it returns is done, at the latest after 15 seconds |
+
+`update` and `end` are optional. The calls come one after another, in the right order, also while the script still loads.
+
+- Scripts can import the shared kit, e.g. Preact: `import { html, render } from "/static/common/kit.js";`. Put text from viewers on the page with that or with `textContent`, never with `innerHTML`: it isn't escaped for you.
+- The [theme](#theme) and its building blocks work like in templates. For a full-screen cue, give your own box `position: absolute; inset: 0`.
+- A script that fails doesn't affect other cues; the error is in the browser's console.
+- If the page loses its connection for more than 5 seconds, it removes all live cues. They come back with the connection.
+- Scripts are only loaded from the feature itself or your [override folder](#overriding-assets), never from folders with files of other people, such as imported card collections. A changed script is used the next time the cue starts, or after reloading the page.
+
+### The clock
+
+A cue that goes along with time gets it from the server, which can pause it. The page stays `buffer_ms` behind, so whatever happens has arrived before it has to be shown.
+
+| Name | What |
+|------|------|
+| `clock.time` | What to show now, in seconds. Stands still while paused, never goes back |
+| `clock.watch(run)` | Calls `run(time)` for every frame, for smooth movement. Returns a function that stops it |
+| `clock.at(time, run)` | Calls `run()` when `clock.time` gets there, e.g. to show a hit at the right moment |
+
+### Trying it: the countdown
+
+The overlay has a small live cue of its own that needs no feature. In the console of [`tgame dev`](cli.md#tgame-dev), type `countdown 60`, then `countdown pause`, `countdown continue` and `countdown end`; reload the overlay page in between. Its script, `services/overlay/src/tg_overlay/assets/cues/countdown.js`, is a good start for your own; `assets/overlay/cues/countdown.js` replaces it.
 
 ## Theme
 

@@ -1,6 +1,6 @@
 """Runtime infrastructure shared by services and features: bus, lifecycle, settings, feature API."""
 
-from tg_runtime.assets import AssetResolver
+from tg_runtime.assets import SCRIPT_SUFFIXES, AssetResolver
 from tg_runtime.bus import (
     DuplicateCommandHandlerError,
     EventBus,
@@ -18,10 +18,12 @@ from tg_runtime.features import (
     FeatureContext,
     FeatureDefinition,
     FeatureDemo,
+    LiveCueConfig,
     LoadedFeature,
     discover_features,
     load_features,
 )
+from tg_runtime.live_cues import LiveCue, RunningClock, Stopwatch, merge_patch
 from tg_runtime.logs import (
     ConsoleFormatter,
     ContextFilter,
@@ -75,6 +77,7 @@ __all__ = [
     "LOOPBACK_HOSTS",
     "NO_STORE",
     "OPERATOR",
+    "SCRIPT_SUFFIXES",
     "SETUP_PAGES",
     "ActionConfig",
     "ActionHandler",
@@ -102,14 +105,18 @@ __all__ = [
     "Handler",
     "InMemoryBus",
     "JsonFormatter",
+    "LiveCue",
+    "LiveCueConfig",
     "LoadedFeature",
     "LogValue",
     "NoReplyError",
     "PageFiles",
     "PlayerFinder",
     "PlayerRow",
+    "RunningClock",
     "Service",
     "SetupContribution",
+    "Stopwatch",
     "Subscription",
     "Supervisor",
     "UnknownServiceError",
@@ -125,6 +132,7 @@ __all__ = [
     "local_url",
     "log_context",
     "log_fields",
+    "merge_patch",
     "mount_kit",
     "origin_allowed",
     "record_fields",

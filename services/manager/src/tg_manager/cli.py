@@ -28,9 +28,13 @@ from tg_manager.sandbox import prepare_sandbox
 from tg_manager.system import System, build_system
 from tg_manager.version import tgame_version
 from tg_manager.web import WebServer
+from tg_overlay import Countdown
 from tg_runtime import ConfigError, ConfigStore, local_url, run_forever
 
 logger = logging.getLogger("tgame")
+
+COUNTDOWN_SECONDS = 30
+MAX_COUNTDOWN_SECONDS = 86_400
 
 DEV_HELP = """\
 Commands:
@@ -39,6 +43,8 @@ Commands:
                                  (its name alone works too if it is unique; without
                                  key=value, the args of the action's first trigger are used)
   scene <name...>                pretend OBS switched to scene <name>
+  countdown [seconds]            show a countdown in the overlay (the test for live cues)
+  countdown pause|continue|end   pause it, let it go on, or remove it
   status                         show the active scenario and its actions
   actions                        list all enabled actions
   help                           show this help
@@ -272,11 +278,29 @@ async def _dev_console(manager: Manager) -> str:
                 print("\n".join(system.actions) or "No actions enabled")
             case ["status"]:
                 _print_status(system)
+            case ["countdown", *rest]:
+                await _countdown(system.overlay.countdown, rest)
             case ["scene", *name] if name:
                 await system.bus.publish(SceneChanged(scene=" ".join(name)))
                 _print_status(system)
             case _:
                 await _trigger(system, words[0], words[1:])
+
+
+async def _countdown(countdown: Countdown, words: list[str]) -> None:
+    match words:
+        case []:
+            await countdown.start(COUNTDOWN_SECONDS)
+        case ["pause"]:
+            await countdown.pause()
+        case ["continue"]:
+            await countdown.resume()
+        case ["end"]:
+            await countdown.end()
+        case [number] if number.isdecimal() and 0 < int(number) <= MAX_COUNTDOWN_SECONDS:
+            await countdown.start(int(number))
+        case _:
+            print(f"Use 'countdown [1-{MAX_COUNTDOWN_SECONDS}]' or 'countdown pause|continue|end'.")
 
 
 def _print_status(system: System) -> None:
