@@ -593,6 +593,35 @@ async def test_game_host_serves_feature_contributions(tmp_path: Path):
     assert web.bound_port is None
 
 
+async def test_unfinished_request_does_not_keep_the_game_from_stopping(tmp_path: Path):
+    web = PlayerWeb(WebSettings(port=0), TwitchApp(None), data_dir=tmp_path)
+    table = ScenarioTable(ScenariosSettings(), [])
+    host = GameHost(InMemoryBus(), [], table, data_dir=tmp_path, web=web)
+    task = asyncio.create_task(host.run())
+    async with asyncio.timeout(10):
+        while web.bound_port is None:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+        reader, writer = await asyncio.open_connection("127.0.0.1", web.bound_port)
+        writer.write(
+            b"POST /api/theme HTTP/1.1\r\nHost: localhost\r\nX-Tgame: 1\r\n"
+            b"Content-Type: application/json\r\nContent-Length: 100\r\n"
+            b"Expect: 100-continue\r\n\r\n"
+        )
+        # Sent once the route waits for the body, so the request is surely being handled.
+        assert b"100 Continue" in await reader.readline()
+        writer.write(b"{")
+        await writer.drain()
+    try:
+        task.cancel()
+        stopped, _ = await asyncio.wait([task], timeout=10)
+        assert stopped, "the game still waits for the request"
+        assert task.cancelled()
+        assert web.bound_port is None
+    finally:
+        writer.close()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 async def test_feature_asset_override_wins_over_packaged(tmp_path: Path):
     packaged_images = tmp_path / "pkg" / "assets" / "images"
     packaged_images.mkdir(parents=True)

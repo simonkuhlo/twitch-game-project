@@ -49,6 +49,8 @@ WILDCARD_HOSTS = ("0.0.0.0", "::", "")
 CSRF_HEADER = "x-tgame"
 NO_STORE = {"Cache-Control": "no-store"}
 """Headers for pages (HTML shells) and swappable assets: never cached."""
+STOP_TIMEOUT_S = 3
+"""How long a stopping server waits for open connections, unless it sets its own limit."""
 KIT_DIR = Path(__file__).parent / "kit"
 KIT_URL = "/static/common"
 
@@ -164,11 +166,12 @@ class EmbeddedServer:
             await server.wait()  # optional: until cancelled
 
     Entering binds the port (``OSError`` if it is taken); leaving shuts uvicorn down,
-    waiting at most ``graceful_timeout`` seconds for open connections (``None``: no limit).
+    waiting at most ``graceful_timeout`` seconds for open connections, then cancelling their
+    requests. There is always a limit: a single unfinished request could block it forever.
     """
 
     def __init__(
-        self, app: FastAPI, *, host: str, port: int, graceful_timeout: int | None = None
+        self, app: FastAPI, *, host: str, port: int, graceful_timeout: int = STOP_TIMEOUT_S
     ) -> None:
         self._app = app
         self._host = host
