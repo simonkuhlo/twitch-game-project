@@ -18,7 +18,8 @@ the streamer's (or a viewer's) browser, which can send requests to ``127.0.0.1``
 
 :class:`EmbeddedServer` runs an app without uvicorn's own signal handling (the CLI owns
 Ctrl+C) and binds the port itself, so "port in use" is a normal ``OSError`` instead of
-uvicorn calling ``sys.exit()``.
+uvicorn calling ``sys.exit()``. It also accepts the connections itself, because on Windows
+asyncio's own servers stop accepting after one dropped connection (:class:`_Uvicorn`).
 
 :func:`mount_kit` serves the shared frontend kit (Preact + htm, ``api()``, ``useSocket``,
 small components, the schema form) at ``/static/common/``; see ``kit/kit.js``.
@@ -27,11 +28,12 @@ small components, the schema form) at ``/static/common/``; see ``kit/kit.js``.
 
 import asyncio
 import contextlib
+import logging
 import socket
 from collections.abc import Awaitable, Callable, Generator, Sequence
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Self, cast
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -43,6 +45,8 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import Scope
 
+logger = logging.getLogger(__name__)
+
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
 WILDCARD_HOSTS = ("0.0.0.0", "::", "")
 """Bind addresses meaning "every network interface". Nothing can be opened at them."""
@@ -51,6 +55,10 @@ NO_STORE = {"Cache-Control": "no-store"}
 """Headers for pages (HTML shells) and swappable assets: never cached."""
 STOP_TIMEOUT_S = 3
 """How long a stopping server waits for open connections, unless it sets its own limit."""
+ACCEPT_RETRY_S = 0.01
+"""Pause after a failed accept, so that a lasting error can't keep the event loop busy."""
+ACCEPT_FAILURES_WARN = 100
+"""Failed accepts in a row after which it is no longer about single dropped connections."""
 KIT_DIR = Path(__file__).parent / "kit"
 KIT_URL = "/static/common"
 
@@ -153,9 +161,63 @@ async def accept_same_origin(websocket: WebSocket) -> bool:
 
 
 class _Uvicorn(uvicorn.Server):
+    """uvicorn without its signal handling, and with an accept loop that survives errors.
+
+    uvicorn accepts through ``loop.create_server()``. On Windows (``ProactorEventLoop``), that
+    closes the *listening* socket after any error while accepting, and a client that drops its
+    connection at the wrong moment is such an error. uvicorn doesn't notice: it keeps running,
+    but nobody can connect any more. ``loop.sock_accept()`` leaves the listening socket open,
+    so the port is never given up either, as it would be by opening it again.
+    """
+
+    def __init__(self, config: uvicorn.Config, listener: socket.socket) -> None:
+        super().__init__(config)
+        self._listener = listener
+        self._accepting: asyncio.Task[None] | None = None
+
     @contextlib.contextmanager
     def capture_signals(self) -> Generator[None]:
         yield  # the CLI owns Ctrl+C, not uvicorn
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=[])  # everything but listening
+        self._listener.setblocking(False)
+        self._listener.listen(self.config.backlog)
+        self._accepting = asyncio.create_task(self._accept())
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if self._accepting is not None:
+            self._accepting.cancel()
+            await asyncio.wait([self._accepting])
+        self._listener.close()
+        await super().shutdown(sockets=[])
+
+    async def _accept(self) -> None:
+        loop = asyncio.get_running_loop()
+        failures = 0
+        while True:
+            try:
+                connection, _ = await loop.sock_accept(self._listener)
+            except OSError as error:
+                failures += 1
+                logger.debug("dropped a connection while accepting it: %s", error)
+                if failures == ACCEPT_FAILURES_WARN:
+                    logger.warning("can't accept connections, still trying: %s", error)
+                await asyncio.sleep(ACCEPT_RETRY_S)
+                continue
+            failures = 0
+            try:
+                await loop.connect_accepted_socket(self._protocol, connection)
+            except OSError as error:
+                logger.debug("lost a connection right after accepting it: %s", error)
+                connection.close()
+
+    def _protocol(self) -> asyncio.Protocol:
+        """What uvicorn's own ``startup()`` creates for each connection."""
+        protocol_class = cast("Callable[..., asyncio.Protocol]", self.config.http_protocol_class)
+        return protocol_class(
+            config=self.config, server_state=self.server_state, app_state=self.lifespan.state
+        )
 
 
 class EmbeddedServer:
@@ -177,23 +239,22 @@ class EmbeddedServer:
         self._host = host
         self._port = port
         self._graceful_timeout = graceful_timeout
-        self._listener: socket.socket | None = None
         self._server: _Uvicorn | None = None
         self._task: asyncio.Task[None] | None = None
         self.port: int | None = None
         """The bound port while serving."""
 
     async def __aenter__(self) -> Self:
-        self._listener = socket.create_server((self._host, self._port))
-        self.port = self._listener.getsockname()[1]
+        listener = socket.create_server((self._host, self._port))
+        self.port = listener.getsockname()[1]
         config = uvicorn.Config(
             self._app,
             log_config=None,  # use our logging setup
             access_log=False,
             timeout_graceful_shutdown=self._graceful_timeout,
         )
-        self._server = _Uvicorn(config)
-        self._task = asyncio.create_task(self._server.serve(sockets=[self._listener]))
+        self._server = _Uvicorn(config, listener)
+        self._task = asyncio.create_task(self._server.serve())
         return self
 
     async def wait(self) -> None:
@@ -210,8 +271,6 @@ class EmbeddedServer:
     ) -> None:
         assert self._server is not None, "not entered"
         assert self._task is not None
-        assert self._listener is not None
         self._server.should_exit = True
         await self._task
-        self._listener.close()
         self.port = None

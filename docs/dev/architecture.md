@@ -323,6 +323,8 @@ The manager UI, the player page and the overlay are FastAPI apps on uvicorn insi
 | `local_url(host, port)` | The URL that opens a server on this computer: loopback and wildcard addresses (`0.0.0.0`) become `localhost`. The only place that turns a bind address into a link; used for log lines, `tgame check`, the manager's links and, without `public_url`, the links viewers get (`PlayerWeb.page_url`) |
 | `NO_STORE`, `LOOPBACK_HOSTS`, `WILDCARD_HOSTS`, `CSRF_HEADER`, `is_loopback()`, `is_wildcard()` | The constants behind it |
 
+**Accepting connections.** `EmbeddedServer` doesn't let uvicorn listen, it accepts the connections itself (`loop.sock_accept()`) and hands them to uvicorn's protocol. uvicorn uses `loop.create_server()`, and on Windows that closes the *listening* socket after any error while accepting (`_start_serving` in `asyncio/proactor_events.py`). One client that drops its connection at the wrong moment is enough: the service would go on running, but nobody could connect until it is restarted. Now such a connection is skipped. asyncio may still log it as `Task exception was never retrieved` with `WinError 64`; that is harmless. If accepting fails 100 times in a row, there is a warning in the log, and the server keeps trying.
+
 `packages/runtime/tests/test_webserver.py` covers the hardening once; each server's tests check it is applied.
 
 ## Frontend kit
