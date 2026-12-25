@@ -3,6 +3,7 @@
 import asyncio
 import socket
 import struct
+import sys
 
 import httpx2
 import pytest
@@ -150,12 +151,14 @@ async def test_embedded_server_reports_a_taken_port(tmp_path_factory: pytest.Tem
 
 def drop_connections(port: int, count: int) -> None:
     """Open connections and reset them at once, as a client that vanishes does."""
+    # struct linger {on, seconds}: two shorts on Windows, two ints elsewhere.
+    reset_on_close = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
     for _ in range(count):
         try:
             client = socket.create_connection(("127.0.0.1", port), timeout=1)
         except OSError:
             continue  # a full queue on a slow computer; the request afterwards decides
-        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, reset_on_close)
         client.close()
 
 
