@@ -14,7 +14,7 @@ import { ShellContext, useShell } from "./shell.js";
 const FLASH_MS = 8000;
 
 /** @param {StateSnapshot} s */
-export function systemStatus(s) {
+function systemStatus(s) {
   if (!s.system.built) return s.system.config_error ? ["config error", "error"] : ["not built", ""];
   const states = s.services.map((x) => x.state);
   if (states.length && states.every((x) => x === "running")) return ["running", "running"];

@@ -20,7 +20,7 @@ class DuelTexts(StrictModel):
     )
     unknown_player: str = "{viewer}, {target} hasn't played yet."
     self_challenge: str = "{viewer}, you can't duel yourself."
-    no_weapon: str = "{viewer}: {player} needs a weapon equipped to duel."
+    no_weapon: str = "{viewer}: {player} needs a weapon or another card that deals damage."
     cooldown: str = "{viewer}, you can challenge again in {seconds} seconds."
     nothing_to_accept: str = "{viewer}, there is no challenge for you right now."
     declined: str = "{target} declined {challenger}'s challenge."

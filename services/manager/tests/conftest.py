@@ -142,7 +142,8 @@ def fake_obs() -> Iterator[FakeObs]:
     fake = FakeObs()
 
     async def run(stop: asyncio.Event, ready: Callable[[], None]) -> None:
-        async with serve(fake.handle, "127.0.0.1", 0) as server:
+        # The manager may still be connected, but can't say goodbye: this blocks its event loop.
+        async with serve(fake.handle, "127.0.0.1", 0, close_timeout=0.2) as server:
             fake.port = server.sockets[0].getsockname()[1]
             ready()
             await stop.wait()

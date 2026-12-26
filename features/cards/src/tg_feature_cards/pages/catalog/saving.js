@@ -64,7 +64,7 @@ const ONE_OF = { rules: "rule", effects: "effect", slots: "slot group" };
 const SKIPPED = ["modify", "reset", "set_health", "heal", "damage", "set_targeting", "block"]; // which effect model was used
 
 /** `["passive", "rules", 0, "effects", 1, "modify", "add"]` -> "passive, rule 1, effect 2, add". */
-export function placeOf(path) {
+function placeOf(path) {
   const words = [];
   path.forEach((part, i) => {
     const before = path[i - 1];
