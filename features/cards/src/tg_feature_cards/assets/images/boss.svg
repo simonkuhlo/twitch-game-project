@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A horned skull: default image for bosses. -->
+  <path d="M18 24C8 24 4 16 6 6c4 7 9 10 16 10z" fill="#c9b18a" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M46 24c10 0 14-8 12-18-4 7-9 10-16 10z" fill="#c9b18a" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 12c-11 0-17 8-17 18 0 7 3 11 7 14v8h20v-8c4-3 7-7 7-14 0-10-6-18-17-18z" fill="#e8e2d4" stroke="#2b2f3a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M20 29l9 4c0 5-8 6-9 0zM44 29l-9 4c0 5 8 6 9 0z" fill="#c8402f" stroke="#2b2f3a" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M32 37l-2 5h4z" fill="#2b2f3a"/>
+  <path d="M27 46v6M32 46v6M37 46v6" stroke="#2b2f3a" stroke-width="2"/>
+</svg>

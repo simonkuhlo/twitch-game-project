@@ -27,9 +27,7 @@ from tg_feature_cards.domain import (
     Character,
     Loadout,
     WeaponCard,
-    clean_loadout,
     is_equipable,
-    loadout_problems,
 )
 from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_feature_cards.settings import CardsGame, image_url
@@ -80,9 +78,12 @@ class CardInfo(BaseModel):
     name: str
     rarity: str
     equipable: bool
-    """Whether the card goes into slot groups (weapons and traits; not characters)."""
+    """Whether the card goes into slot groups (weapons and traits; not characters). On the
+    player page also whether players may do that: not with trophies."""
+    restriction: str | None
+    """What is written on a card players can't use, e.g. "Trophy"."""
     size: int | None
-    """Slot capacity it takes up; ``None`` for cards that aren't equipable."""
+    """Slot capacity it takes up; ``None`` for characters and bosses."""
     description: str
     image: str
     """URL of the card's image."""
@@ -124,7 +125,8 @@ class PlayerData(BaseModel):
     owned: dict[str, int]
     """Card id → copies owned."""
     missing: list[MissingCards]
-    """The cards of the game the player doesn't own, by rarity (rarest first) and kind."""
+    """The cards of the game the player doesn't own but could get, by rarity (rarest first)
+    and kind."""
     characters: list[CharacterInfo]
     """The characters the player may play: the ones they own and the default one."""
     active_character: str
@@ -141,7 +143,8 @@ class LoadoutRequest(BaseModel):
     slots: Loadout
 
 
-def card_info(settings: CardsGame, card: Card) -> CardInfo:
+def card_info(settings: CardsGame, card: Card, *, for_player: bool = False) -> CardInfo:
+    """``for_player``: with what players may do; otherwise every card can be used."""
     weapon = None
     if isinstance(card, WeaponCard):
         weapon = WeaponInfo.model_validate(card, from_attributes=True)
@@ -154,7 +157,8 @@ def card_info(settings: CardsGame, card: Card) -> CardInfo:
         kind_name=settings.texts.kinds.of(card.kind),
         name=card.name,
         rarity=card.rarity,
-        equipable=is_equipable(card),
+        equipable=is_equipable(card) and (not for_player or card.id in settings.usable_by_id),
+        restriction=settings.texts.restrictions.of(settings.availability(card)),
         size=card.size if is_equipable(card) else None,
         description=card.description,
         image=image_url(settings, card),
@@ -179,7 +183,11 @@ def slot_infos(character: Character) -> list[SlotInfo]:
 
 def _missing_cards(settings: CardsGame, owned: Mapping[str, int]) -> list[MissingCards]:
     counts: Counter[tuple[str, CardKind]] = Counter()
-    counts.update((c.rarity, c.kind) for c in settings.cards if c.id not in owned)
+    counts.update(
+        (c.rarity, c.kind)
+        for c in settings.cards
+        if c.id not in owned and settings.availability(c) != "unobtainable"
+    )
     rarities = list(settings.rarities)
     # A fixed order, so that it doesn't tell where in the catalog the cards are.
     groups = sorted(counts, key=lambda group: (-rarities.index(group[0]), group[1]))
@@ -206,7 +214,7 @@ def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> 
             RarityInfo(key=key, name=rarity.name, color=rarity.color)
             for key, rarity in settings.rarities.items()
         ],
-        cards=[card_info(settings, card) for card in known],
+        cards=[card_info(settings, card, for_player=True) for card in known],
         owned={card.id: owned[card.id] for card in known},
         missing=_missing_cards(settings, owned),
         characters=[
@@ -223,8 +231,8 @@ def player_data(db: sqlite3.Connection, settings: CardsGame, viewer: Viewer) -> 
             store.active_character_id(db, viewer.id), owned
         ).id,
         loadouts={
-            character.id: clean_loadout(
-                character, store.loadout_of(db, viewer.id, character.id), settings.card_by_id
+            character.id: settings.player_loadout(
+                character, store.loadout_of(db, viewer.id, character.id)
             )
             for character in playable
         },
@@ -247,6 +255,8 @@ def player_router(settings: CardsGame, storage: FeatureStorage) -> APIRouter:
         character = settings.character_by_id.get(body.character)
         if character is None:
             raise HTTPException(422, [f"There is no character {body.character!r}."])
+        if character.id not in settings.usable_by_id:
+            raise HTTPException(422, [f"{character.name} can't be played."])
 
         def choose(db: sqlite3.Connection) -> PlayerData:
             store.ensure_player(db, settings, viewer, equip=settings.auto_equip)
@@ -271,7 +281,7 @@ def player_router(settings: CardsGame, storage: FeatureStorage) -> APIRouter:
             owned = store.inventory_of(db, viewer.id)
             if not settings.can_play(character.id, owned):
                 raise HTTPException(422, [f"You don't own {character.name}."])
-            problems = loadout_problems(character, body.slots, owned, settings.card_by_id)
+            problems = settings.player_loadout_problems(character, body.slots, owned)
             if problems:
                 raise HTTPException(422, problems)
             store.replace_loadout(db, viewer.id, character.id, body.slots)

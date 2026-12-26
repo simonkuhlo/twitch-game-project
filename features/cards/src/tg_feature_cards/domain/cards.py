@@ -7,13 +7,19 @@ Every card has the base attributes (``id``, ``name``, ``rarity``, ``weight``, ..
 - ``trait``: an effect that activates on its own when its trigger happens.
 - ``burn_trait``: like a trait, but used up when it activates (removed from the inventory).
 - ``character``: an archetype a player can play (base stats and slot groups).
+- ``boss``: like a character, but nobody can play it: viewers fight it together.
 
 Weapons and traits are **equipable**: they go into a character's slot groups and take up
 their ``size`` there. Characters are not equipable: a player owning one can choose it.
 
 Weapons and characters can have a ``passive``: rules like a trait's that come with the card.
+
+Rarities and cards can be restricted (:data:`Availability`): trophies can be owned but not used,
+unobtainable cards never reach a player. That only counts for players: bosses, their allies and
+the admin tools use every card.
 """
 
+from collections.abc import Mapping
 from typing import Annotated, Literal, Self, TypeIs
 
 from pydantic import Field, model_validator
@@ -28,16 +34,22 @@ from tg_feature_cards.domain.traits import (
 )
 
 type EquipableKind = Literal["weapon", "trait", "burn_trait"]
-type CardKind = Literal["weapon", "trait", "burn_trait", "character"]
+type FighterKind = Literal["character", "boss"]
+type CardKind = Literal["weapon", "trait", "burn_trait", "character", "boss"]
+type Availability = Literal["normal", "trophy", "unobtainable"]
+"""What players can do with a card. ``trophy``: own it, but not equip or play it.
+``unobtainable``: not even own it."""
 
 EQUIPABLE_KINDS: tuple[EquipableKind, ...] = ("weapon", "trait", "burn_trait")
-CARD_KINDS: tuple[CardKind, ...] = (*EQUIPABLE_KINDS, "character")
+CARD_KINDS: tuple[CardKind, ...] = (*EQUIPABLE_KINDS, "character", "boss")
 
 
 class Rarity(StrictModel):
     name: str = Field(min_length=1)
     """Shown to viewers, e.g. "Epic"."""
     color: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
+    availability: Availability = "normal"
+    """What players can do with the cards of this rarity, unless a card says otherwise."""
 
 
 class _CardBase(StrictModel):
@@ -48,6 +60,8 @@ class _CardBase(StrictModel):
     """Key of one of the ``rarities``."""
     weight: float = Field(default=1, gt=0)
     """Relative chance among the cards of the same rarity in a pack."""
+    availability: Availability | None = None
+    """What players can do with the card. ``None``: what its rarity says."""
     description: str = ""
     """Shown to viewers, e.g. what a trait does."""
     image: str | None = None
@@ -131,9 +145,10 @@ class SlotGroup(StrictModel):
 
 
 class Character(_CardBase):
-    """A character card: an archetype with base stats and slot groups a player can play."""
+    """A character card: an archetype with base stats and slot groups a player can play. Or a
+    boss: the same, but only for boss fights."""
 
-    kind: Literal["character"] = "character"
+    kind: FighterKind = "character"
     stats: BaseStats
     slots: tuple[SlotGroup, ...] = Field(min_length=1)
     """Slot groups in order. Auto-equip fills the first group that fits."""
@@ -153,8 +168,22 @@ type Card = Annotated[WeaponCard | TraitCard | Character, Field(discriminator="k
 """Any card. The ``kind`` field tells Pydantic which model to use."""
 
 
+def availability_of(card: Card, rarities: Mapping[str, Rarity]) -> Availability:
+    """What players can do with the card: what it says itself, or else its rarity."""
+    if card.availability is not None:
+        return card.availability
+    rarity = rarities.get(card.rarity)
+    return "normal" if rarity is None else rarity.availability
+
+
+def is_playable(card: Card, rarities: Mapping[str, Rarity]) -> bool:
+    """Whether players can play the card as their character."""
+    return card.kind == "character" and availability_of(card, rarities) == "normal"
+
+
 def is_equipable(card: Card) -> TypeIs[WeaponCard | TraitCard]:
-    """Whether the card goes into slot groups (a weapon or a trait, not a character)."""
+    """Whether the card goes into slot groups (a weapon or a trait, not a character). Whether
+    players may equip it is another question, see :func:`availability_of`."""
     return isinstance(card, EquipableCard)
 
 

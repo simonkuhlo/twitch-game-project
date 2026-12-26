@@ -1,10 +1,18 @@
 """The admin API of the tabs on a player."""
 
+import random
+from collections.abc import Callable
+
 import httpx2
+from fastapi import APIRouter
 
 from tg_contracts import Viewer
 from tg_feature_cards import CardsGame, store
+from tg_feature_cards.admin import admin_router
+from tg_feature_cards.domain import Availability
 from tg_runtime import FeatureStorage
+
+type Restrict = Callable[[CardsGame, dict[str, Availability]], CardsGame]
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")  # both exist, see conftest.py
 BOB = Viewer(id="2", login="bob_99", display_name="Bobby")
@@ -79,6 +87,8 @@ async def test_cards_no_longer_in_the_catalog_can_be_removed(
         "rarity": "?",
         "color": None,
         "size": None,
+        "restriction": None,
+        "obtainable": False,
         "owned": 1,
         "known": False,
     }
@@ -232,3 +242,37 @@ async def test_boss_fights_are_listed_and_deleted_per_player(
     assert (await client.delete(f"{URL}/boss_fights")).json()["boss_fights"] == []
     left = await storage.run(lambda db: db.execute("SELECT COUNT(*) FROM boss_fights").fetchone())
     assert left == (2,), "a fight without fighters is gone"
+
+
+async def test_restricted_cards(
+    storage: FeatureStorage,
+    settings: CardsGame,
+    restrict: Restrict,
+    serve: Callable[[APIRouter], httpx2.AsyncClient],
+):
+    await give(storage, settings, "longbow", "longbow", "sharpshooter")
+    changed = restrict(settings, {"longbow": "unobtainable", "sharpshooter": "trophy"})
+    client = serve(admin_router(changed, storage, random.Random(1)))
+    cards = {c["id"]: c for c in (await client.get(URL)).json()["cards"]}
+    assert (cards["longbow"]["restriction"], cards["longbow"]["obtainable"]) == (
+        "Unobtainable",
+        False,
+    )
+    assert (cards["sharpshooter"]["restriction"], cards["sharpshooter"]["obtainable"]) == (
+        "Trophy",
+        True,
+    )
+
+    more = await client.put(f"{URL}/cards/longbow", json={"count": 3})
+    assert more.status_code == 422
+    assert more.json()["detail"] == ["Longbow is unobtainable: players can't get it."]
+    assert (await client.put(f"{URL}/cards/longbow", json={"count": 1})).status_code == 200
+    assert (await client.put(f"{URL}/cards/bandit_king", json={"count": 1})).status_code == 422
+    assert (await client.put(f"{URL}/cards/sharpshooter", json={"count": 2})).status_code == 200
+
+    refused = await client.put(f"{URL}/character", json={"character": "sharpshooter"})
+    assert refused.json()["detail"] == ["Sharpshooter can't be played."]
+    refused = await client.put(
+        f"{URL}/loadout/gunslinger", json={"slots": {"weapons": ["longbow"]}}
+    )
+    assert refused.status_code == 422

@@ -9,8 +9,11 @@ from fastapi import FastAPI, Request, Response
 
 from tg_contracts import Viewer
 from tg_feature_cards import CardsGame, store
+from tg_feature_cards.domain import Availability
 from tg_feature_cards.player_api import player_router
 from tg_runtime import FeatureStorage
+
+type Restrict = Callable[[CardsGame, dict[str, Availability]], CardsGame]
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
 
@@ -93,7 +96,7 @@ async def test_missing_cards_tell_only_their_kind_and_rarity(
     response = await client.get("/api/player")
     missing = response.json()["missing"]
     assert all(set(m) == {"kind", "kind_name", "rarity", "count"} for m in missing)
-    assert sum(m["count"] for m in missing) == len(settings.cards) - 2
+    assert sum(m["count"] for m in missing) == len(settings.cards) - 3  # one is unobtainable
     order = list(settings.rarities)
     ranks = [order.index(m["rarity"]) for m in missing]
     assert ranks == sorted(ranks, reverse=True), "rarest first"
@@ -233,3 +236,42 @@ async def test_player_data_has_duel_stats_and_latest_duels(
     latest = duels["history"][0]
     assert (latest["opponent"], latest["character"]) == ("Bob", "Gunslinger")
     assert len(duels["history"]) <= settings.duels.page_history
+
+
+async def test_a_card_restricted_later_is_kept_but_not_used(
+    storage: FeatureStorage, settings: CardsGame, restrict: Restrict
+):
+    await give(storage, settings, "longbow", "sharpshooter")
+    await storage.run(
+        lambda db: (
+            store.replace_loadout(db, ALICE.id, "gunslinger", {"weapons": ["longbow"]}),
+            store.set_active_character(db, ALICE.id, "sharpshooter"),
+        )
+    )
+    changed = restrict(settings, {"longbow": "trophy", "sharpshooter": "unobtainable"})
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def log_in(  # pyright: ignore[reportUnusedFunction]
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request.state.viewer = ALICE
+        return await call_next(request)
+
+    app.include_router(player_router(changed, storage), prefix="/api")
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+        data = (await client.get("/api/player")).json()
+        shown = {c["id"]: (c["restriction"], c["equipable"]) for c in data["cards"]}
+        assert shown == {"longbow": ("Trophy", False), "sharpshooter": ("Unobtainable", False)}
+        assert data["active_character"] == "gunslinger"
+        assert "longbow" not in str(data["loadouts"])
+
+        slots = {"slots": {"weapons": ["longbow"]}}
+        refused = await client.put("/api/loadout/gunslinger", json=slots)
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == ["Longbow can't be equipped by players."]
+        refused = await client.put("/api/character", json={"character": "sharpshooter"})
+        assert refused.json()["detail"] == ["Sharpshooter can't be played."]
+        boss = await client.put("/api/character", json={"character": "bandit_king"})
+        assert boss.status_code == 422

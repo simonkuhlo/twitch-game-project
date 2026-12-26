@@ -195,7 +195,7 @@ while True:
 It gets the enabled features and a `ScenarioTable` (built from `scenarios.toml` by the manager, see `tg_game.scenarios`). On start:
 
 1. For each enabled feature, in `app.toml` order, it creates a `FeatureContext` (with `storage.data_dir` from `app.toml`) and calls the feature's `setup(ctx)`.
-2. It checks that every enabled action has a handler, and fails startup otherwise.
+2. It checks that every enabled action has a handler, and fails startup otherwise. Once all features are set up, it awaits what they registered with `ctx.on_start`.
 3. It subscribes to `ActionTriggered`, `SceneChanged`, `CurrentScenarioRequested` and `BroadcasterIdentified`.
 4. If the player page is enabled, it starts serving it (below), with what the features registered through `ctx.web(...)`, `ctx.admin(...)` and `ctx.guided_setup(...)`. Once it is served, it publishes a `FeatureSetupReported` for every guided setup.
 5. It activates the fallback scenario (or none), publishes `ScenarioChanged`, then publishes `CurrentSceneRequested` (and `BroadcasterRequested` if the player page is on).

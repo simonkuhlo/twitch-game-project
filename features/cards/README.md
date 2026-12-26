@@ -35,7 +35,7 @@ If someone gave you an exported collection, use **Import a collection** instead 
 ## Concepts
 
 - **Collection**: a self-contained set of cards and packs with their images, rarities, types and credits, see [Collections](#collections). The **catalog** is what all enabled collections contain together.
-- **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters are not equipable. Weapons and characters can have a [passive](#passives): an effect that comes with the card.
+- **Card**: a collectible with a `kind` and a **rarity**. `weapon` cards attack in combat, `trait` cards have an effect that activates on its own, `burn_trait` cards are traits that are used up when they activate, `character` cards are characters, `boss` cards are characters only [boss fights](#boss-fights) have. Weapons and traits are **equipable**: they go into slot groups and have a **size** (how much slot capacity they take). Characters and bosses are not equipable. Cards can be [restricted](#restricted-cards): trophies can't be used, unobtainable cards never reach a player. Weapons, characters and bosses can have a [passive](#passives): an effect that comes with the card.
 - **Pack**: decides how many cards a viewer gets, which cards can drop and how often each rarity drops. It draws only cards of its own collection. Every pack gets its own channel point reward.
 - **Character**: a card with base stats and **slot groups** (e.g. 3 weapon slots). A player can play the characters they own a copy of, and always the `default_character`. Every player has one active character, the `default_character` until they choose another one on the player page. If they lose the card of their chosen character, they play the default one again; the choice is kept, so getting the card back brings it back.
 - **Inventory**: the cards a player owns, a count per card. (A *collection* is always a set of cards, whoever owns them.)
@@ -123,6 +123,7 @@ A rarity, `[rarities.<key>]`:
 |-----|------|---------|
 | `name` | text | Shown to viewers, e.g. `"Epic"` |
 | `color` | `"#RRGGBB"` | Frame color of the card in the overlay |
+| `availability` | `"normal"` (default), `"trophy"` or `"unobtainable"` | What players can do with its cards, see [Restricted cards](#restricted-cards) |
 
 How often a rarity drops is set per pack, not here.
 
@@ -132,9 +133,10 @@ A card, `[[cards]]`. All cards:
 |-----|------|---------|---------|
 | `id` | text: lowercase letters, digits, `_` | required | Stable key stored in inventories and loadouts. Keep it when renaming the card, or players lose it |
 | `name` | text, 1–60 characters | required | Shown to viewers |
-| `kind` | `"weapon"`, `"trait"`, `"burn_trait"` or `"character"` | required | Decides the other fields and how the game uses the card |
+| `kind` | `"weapon"`, `"trait"`, `"burn_trait"`, `"character"` or `"boss"` | required | Decides the other fields and how the game uses the card |
 | `rarity` | rarity key | required | Must be one of the `rarities` |
 | `weight` | number > 0 | `1` | Relative chance among the cards of the same rarity in a pack |
+| `availability` | `"normal"`, `"trophy"` or `"unobtainable"`, or omit | what its rarity says | What players can do with this card, see [Restricted cards](#restricted-cards) |
 | `description` | text | `""` | Shown on the card in the overlay, e.g. what a trait does |
 | `image` | path, or omit | per kind, see `images` | Image, relative to the collection's folder, e.g. `"images/colt.png"`; it can't be outside of it. A character's image is also used in the duel replay |
 
@@ -161,7 +163,7 @@ and optionally a `passive`, see below.
 
 Trait cards (`kind = "trait"` or `"burn_trait"`) also have `rules` (list, default `[]`): what they do in combat, see [Traits](#traits). A trait without rules does nothing.
 
-Character cards (`kind = "character"`) have no `size` and also have, both required:
+Character cards (`kind = "character"`) and boss cards (`kind = "boss"`) have no `size` and also have, both required:
 
 | Key | Type | Meaning |
 |-----|------|---------|
@@ -211,6 +213,33 @@ A pack, `[[packs]]`:
 | `cards` | list of card ids | `[]` | Whitelist: these cards can drop |
 | `kinds` | list of card kinds | `[]` | Whitelist: cards of these kinds can drop, e.g. `["character"]` for a character pack. With `cards` empty too, every card of the collection can drop, characters included |
 | `image` | path, or omit | `images.pack` | Overlay image of the pack |
+
+#### Restricted cards
+
+`availability` says what players can do with a card. It is set on a rarity, for all its cards, and a card can differ from its rarity:
+
+| `availability` | Players can own it | Players can equip or play it |
+|----------------|--------------------|------------------------------|
+| `normal` | yes | yes |
+| `trophy` | yes | no |
+| `unobtainable` | no | no |
+
+```toml
+[rarities.relic]
+name = "Relic"
+color = "#B22222"
+availability = "unobtainable"  # the bosses' weapons
+```
+
+- **Unobtainable cards** never come out of a pack, even if its whitelist names them. They can't be starter cards, and admins can't give them to a player. A pack can't give a rarity of which it has only unobtainable cards. The player page doesn't count them as missing.
+- **Trophies** can be in packs and starter cards, and admins can give them. Auto-equip leaves them out, a loadout with one is refused, and a trophy character can't be played or be the `default_character`.
+- **Only players are restricted.** Bosses, their allies, [Balancing](#balancing) and the [Simulators](#simulators) can use every card (*Randomize* picks only what players can use).
+- **Cards players own already stay theirs** when they are restricted later, but no longer count in their loadouts. Lifting the restriction brings everything back.
+- What counts is the rarity in the card's own collection, also if another collection has one with the same key.
+
+Restricted cards have a label on their image, from `texts.restrictions`.
+
+A boss is a card like any other here: with a rarity players can get, a pack without a whitelist can give it away. Nobody can play it, so it would be a trophy. The [Card catalog page](#card-catalog-editor) creates bosses as unobtainable.
 
 ### Sharing collections
 
@@ -345,7 +374,7 @@ Default trigger: chat command **`!leaderboard`**.
 
 ### `cards.open_boss_fight`
 
-Opens the sign-up for a [boss fight](#boss-fights). Available while a `boss` is set and no boss fight is going on. A redemption is fulfilled at once.
+Opens the sign-up for a [boss fight](#boss-fights). Available while a [setup](#boss-fight-page) that works is saved and no boss fight is going on. A redemption is fulfilled at once.
 
 Usually you open it on the admin area's [Boss fight](#boss-fight-page) page instead. No default triggers: whoever can use a command or reward for this action can start a boss fight. Dev console: `open_boss_fight`.
 
@@ -364,19 +393,19 @@ A pack first rolls **how many cards** (`amounts`, a weight per count). Then each
 1. **Pick a rarity** by the pack's `rarities` weights.
 2. **Pick a card of that rarity** among the cards the pack allows, by the cards' `weight` (default `1`: all equally likely).
 
-Which cards a pack allows is its whitelist: a card is allowed if its `id` is in `cards` **or** its kind is in `kinds`. With both empty, every card of the pack's collection is allowed.
+Which cards a pack allows is its whitelist: a card is allowed if its `id` is in `cards` **or** its kind is in `kinds`. With both empty, every card of the pack's collection is allowed. [Unobtainable cards](#restricted-cards) never are.
 
 Example: a pack with `amounts = { 1 = 69, 2 = 29, 3 = 2 }` and `rarities = { common = 70, uncommon = 22, rare = 6, epic = 2 }` gives 1 card (69 %), 2 cards (29 %) or 3 cards (2 %); each card is Common (70 %), Uncommon (22 %), Rare (6 %) or Epic (2 %).
 
-A collection is refused with a clear message if a pack gives a rarity (weight above 0) that none of its allowed cards has, so the configured odds are always the real ones.
+A collection is refused with a clear message if a pack gives a rarity (weight above 0) that none of its allowed cards has (or only unobtainable ones), so the configured odds are always the real ones.
 
 ## Loadouts and auto-equip
 
-A slot group holds cards up to its `amount`: every equipped card takes up its `size`. A group accepts the card kinds listed in its `kinds` (empty: any equipable kind). Character cards never go into slots.
+A slot group holds cards up to its `amount`: every equipped card takes up its `size`. A group accepts the card kinds listed in its `kinds` (empty: any equipable kind). Characters and bosses never go into slots.
 
-With `auto_equip = true`, each new equipable card goes into the **first** slot group (in the character's order) that accepts its kind and still has room. If none has room, the card only goes to the inventory. A card is equipped at most as often as the player owns it.
+With `auto_equip = true`, each new equipable card (but no [trophy](#restricted-cards)) goes into the **first** slot group (in the character's order) that accepts its kind and still has room. If none has room, the card only goes to the inventory. A card is equipped at most as often as the player owns it.
 
-Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
+Loadouts are stored by card and slot group `id`. If the config changes (a card or group removed, a group made smaller, a card [restricted](#restricted-cards)), the parts of a loadout that no longer fit are ignored, not deleted: undoing the change brings them back.
 
 ## Duels
 
@@ -395,19 +424,29 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 
 ## Boss fights
 
-Viewers fight a boss together, in real time. The boss is a normal character card with cards in its slots, set in [`settings.boss_fight`](#settings). It fights by the same rules as everybody else, and doesn't get stronger with more fighters.
+Viewers fight a boss together, in real time. The boss is a card of the kind `boss` with cards in its slots. An admin chooses both on the [Boss fight page](#boss-fight-page), from all enabled collections, and can put allies on the viewers' side. The boss fights by the same rules as everybody else, and doesn't get stronger with more fighters.
 
 1. **Sign-up.** [`open_boss_fight`](#cardsopen_boss_fight) opens it for `sign_up_seconds`. Viewers join with the reward *Join boss fight*. There are [no duels](#duels) from now until the end. If duel replays are still playing when the time is up, the fight waits for them, and viewers can still sign up. If nobody can fight at the end, there is no fight.
 2. **Start.** Everybody who signed up fights with their active character and the loadout they have **at this moment**, so they can still change it during the sign-up. Who has no weapon equipped any more is left out and refunded, but may join again.
 3. **Joining late.** Until the end, others can join with the same reward. They enter at once, with full health and the loadout they have then ([details](#step-by-step)). There is room for `max_fighters` in total: those who died count too.
 4. **The fight** runs on the [combat engine](#combat), kept in step with the real clock. A loadout changed during the fight counts only for the next one.
-5. **The end.** The viewers win if the boss dies. The boss wins if all fighters are dead, or if it is still alive after `time_limit` seconds. If the boss and the last fighter die together, it is a draw. The fight is [stored](#data), and the burn traits that fired are used up, both or neither. The result is posted in chat and shown in the overlay for `overlay.outro_ms`. Only then are duels and the next boss fight possible.
+5. **The end.** The viewers win if the boss dies. The boss wins if all viewers are dead, or if it is still alive after `time_limit` seconds. If the boss and the last fighter die together, it is a draw. The fight is [stored](#data), and the burn traits that fired are used up, both or neither. The result is posted in chat and shown in the overlay for `overlay.outro_ms`. Only then are duels and the next boss fight possible.
 
 The overlay shows all of it, from the sign-up to the result, with the live cue [`cards.boss_fight`](#cardsboss_fight).
+
+**Allies** are fighters of the streamer, each with a name, a character or boss, and any cards, e.g. to help when few viewers are there. They fight from the start of the fight and count as nobody: they take none of the `max_fighters` places, a fight doesn't start with them alone, and it is lost when all viewers are dead, however many allies are left. Texts that count or name fighters mean the viewers. Allies are not stored with the fight. There can be up to `max_allies`; none is fine.
 
 The [admin area](#boss-fight-page) opens the sign-up, starts the fight before the time is up, pauses it and cancels it. During a **pause**, the time of the sign-up or the fight stands still, but viewers can still join. A **cancelled** fight has no result: everybody is refunded, no burn traits are used up, and nothing is stored.
 
 There is one boss fight at a time. It lives in memory: if the system stops, the fight is lost and everybody is refunded. A fight that doesn't reach its end is not stored and uses up no burn traits. The [admin area](#admin-area) shows the finished ones of each player.
+
+### Moving an old boss
+
+The settings `boss` and `loadout` of `[settings.boss_fight]` are gone; the config is refused while they are there. To move a boss:
+
+1. Remove both from `config/features/cards.toml`.
+2. In the boss's `collection.toml`, change its `kind` from `"character"` to `"boss"`. Keep its id: the fights already stored refer to it. Players who own a copy keep it, but can't play it any more. If it was the only card of its rarity in a character pack, add another one. If players should never get it or its cards, make them [unobtainable](#restricted-cards).
+3. Start the system, choose the boss and its cards on the [Boss fight page](#boss-fight-page) and save.
 
 ## Combat
 
@@ -419,7 +458,7 @@ Fights are **simulated instantly** on a virtual clock and produce a **timeline**
 2. **Combat start**: every `combat_start` rule (of traits and [passives](#passives)) fires, in initiative order. Then every fighter starts with their max health.
 3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#example-traits) speeds up revolvers). Everyone's first action comes after one wait.
 4. **Targets**: every attack goes to a random living enemy, see [Targets](#targets).
-5. **End**: as soon as only one side has living fighters, it wins (`victory`). If the last fighters of all sides die together, it is a draw (`no_survivors`). A fight still running after `time_limit` seconds ends then (`time_limit`), e.g. when nobody has a weapon: in a **draw**, or with the side `time_limit_winner` as the winner.
+5. **End**: as soon as only one side has living fighters, it wins (`victory`). Fighters with `support` (the allies of a [boss fight](#boss-fights)) fight like everybody else, but don't keep their side alive: it has lost when all others on it are dead. If the last fighters of all sides die together, it is a draw (`no_survivors`). A fight still running after `time_limit` seconds ends then (`time_limit`), e.g. when nobody has a weapon: in a **draw**, or with the side `time_limit_winner` as the winner.
 
 At the same moment, weapon timers and modifiers running out come before actions: a weapon that gets ready at 2.0 s can be used by an action at 2.0 s. A dead fighter doesn't act anymore.
 
@@ -737,13 +776,13 @@ The first line also has the version of the replay's data (`DATA_VERSION` in [`du
 
 The feature adds **Trading card game** (title: `page_title`) to the [player page](../../docs/guide/player-page.md), at `/f/cards/`, with a tab per topic: `/f/cards/loadout/<character>` (the characters the viewer may play and their loadouts), `/f/cards/inventory` (their cards, characters included, and how many are missing) and `/f/cards/duels` (stats and the latest `duels.page_history` duels). See the [guide](../../docs/guide/player-page.md#what-viewers-see) for what viewers see.
 
-Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
+Saving a loadout replaces the character's whole loadout. The server checks it against the same rules as everywhere: the player may play the character, each slot group exists and accepts the kinds put into it (never characters), none of the cards is a [trophy](#restricted-cards), the cards' sizes fit its `amount`, and no card is equipped more often than the player owns it (counted per character: only the active one fights). A loadout that breaks a rule is refused with every reason, and nothing is saved.
 
 API, under `/f/cards/api/` (needs a login; changes need the `X-Tgame` header):
 
 | Route | Body | Answer |
 |-------|------|--------|
-| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable`, `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `missing` (the enabled collections' cards the player doesn't own, as groups of `kind`, `kind_name`, `rarity` and `count`: which cards they are is never sent), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
+| `GET /player` | | Everything the page shows: `rarities` (most common first), `cards` the player owns (rarest first, with image URL, kind name, `equipable` (`false` for trophies too), `restriction` (the label of a [restricted card](#restricted-cards), or `null`), `size` (`null` for characters) `weapon` (stats, weapon and action type) and `character` (`stats` and `slots` of a character card); the other is `null`), `passive` (`name`, `description`, or `null`), `owned` (card id → copies), `missing` (the enabled collections' cards the player doesn't own but could get, as groups of `kind`, `kind_name`, `rarity` and `count`: which cards they are is never sent), `characters` the player may play (stats, slot groups and `passive`), `active_character`, `loadouts` (per playable character: slot group id → card ids, as the current rules allow), `duels` (`stats`: `wins`, `losses`, `draws`; `history`: the latest duels, latest first, each with `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`) |
 | `PUT /character` | `{"character": "<id>"}` | The new player data; `422` for an unknown character or one the player doesn't own |
 | `PUT /loadout/<character>` | `{"slots": {"<group>": ["<card id>", ...]}}` | The new player data; `422` with `{"detail": ["<problem>", ...]}` (also for a character the player doesn't own); `404` for an unknown character |
 
@@ -774,13 +813,15 @@ Every card is drawn the same way, on the player page (`pages/card.js`, `pages/ca
 
 On the player page the details have **pages** with tabs directly below the info bar, in this order: *Stats*, *Passive*, *Info* (the description). A card only has the pages it has something for; the tabs also show if that is just one, so all cards look alike. A long text scrolls. The overlay's detailed card has no pages, since nobody can click there: it shows the stats with the passive below, and no description for weapons and characters.
 
+A [restricted card](#restricted-cards) has a label on its image on the player page and in the admin area (*Trophy*).
+
 The details depend on the kind:
 
 | Kind | Details |
 |------|---------|
 | `weapon` | Table: weapon type, action type, damage, accuracy, cycle time, reload time, ammo, crit multiplier; the [passive](#passives)'s name and description, if it has one; on the player page also the description |
 | `trait`, `burn_trait` | The description |
-| `character` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right; the passive, if it has one; on the player page also the description |
+| `character`, `boss` | Two tables: stats (health, accuracy, crit chance, action rate) on the left, slot groups and their amounts on the right; the passive, if it has one; on the player page also the description |
 
 The overlay's compact card has one line under the name, in the theme's accent colour, also by kind:
 
@@ -788,7 +829,7 @@ The overlay's compact card has one line under the name, in the theme's accent co
 |------|------|
 | `weapon` | Damage and weapon type (*12 dmg · revolver*) |
 | `trait`, `burn_trait` | The kind's name (`texts.kinds`) |
-| `character` | Health (*100 HP*) |
+| `character`, `boss` | Health (*100 HP*) |
 
 The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag and drop belong to the page around it. To change a kind's details: on the player page its entry in `PAGES` (`card.js`), in the overlay `assets/cues/card-details/<kind>.html` (passives: `passivePages` in `card.js`, `card-details/passive.html`) (the compact line: `assets/cues/card-compact/<kind>.html`). Sizes: `--card-detailed-w/-h` and `--card-compact-w/-h` in `card.css`, `--cards-detailed-w/-h` and `--cards-compact-w/-h` in `card-style.html`.
 
@@ -808,19 +849,21 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown`, `boss_fights` (latest first: `id`, `fought_at`, `boss`, `outcome` `won`/`lost`/`time_up`/`draw` for the viewers, `duration`, `boss_health` at the end, `boss_max_health`, `fighters` (how many), and the player's `character`, `joined_at` (combat seconds) and `health` at the end), `boss_fights_shown` |
-| `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters; `restriction`: the label of a [restricted card](#restricted-cards) or `null`; `obtainable`: whether the player can be given copies), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown`, `boss_fights` (latest first: `id`, `fought_at`, `boss`, `outcome` `won`/`lost`/`time_up`/`draw` for the viewers, `duration`, `boss_health` at the end, `boss_max_health`, `fighters` (how many), and the player's `character`, `joined_at` (combat seconds) and `health` at the end), `boss_fights_shown` |
+| `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0, and an unobtainable one only be taken away (`422`) |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
-| `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |
+| `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character, a trophy, or one the player doesn't own |
 | `PUT /players/<id>/loadout/<character>` | `{"slots": {...}}` | Checked like the player page's; `422` with the problems |
 | `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels and boss fights stay |
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 | `DELETE /players/<id>/boss_fights/<fight>` | | Forgets that the player took part in this boss fight; the others keep theirs, and a fight nobody is left in is deleted (burned cards stay used up); `404` if they didn't take part |
 | `DELETE /players/<id>/boss_fights` | | The same for all of the player's boss fights |
-| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if none is set), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `places` |
+| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if there is no setup that works), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `allies` (the same), `places` |
+| `GET /boss_fight/setup` | | Who fights in the next boss fight: `setup` (`null` if none was saved; else `boss`: `character` and `loadout`, `allies`: a list with `name`, `character`, `loadout`), `problems` (why there can't be a fight with it), `max_allies` |
+| `PUT /boss_fight/setup` | the `setup` | Saves it; answers like `GET`. `422` with the problems if a card is unknown or doesn't fit. A fight that is open or running stays as it is |
 | `POST /boss_fight/<command>` | | `open`, `start`, `pause`, `resume` or `cancel`. Answers like `GET`; `409` with the reason if it isn't possible now |
-| `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups and the `kinds` each accepts), `rarities`, `cards` (the equipable ones, rarest first, with everything the player page shows about a card), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
+| `GET /catalog` | | For the balancing/simulator pages: `characters` (characters, then bosses, with their `kind`, slot groups and the `kinds` each accepts), `rarities`, `cards` (the equipable ones, rarest first, with everything the player page shows about a card), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
 | `POST /balance` | `{"contenders": [{"name", "character", "loadout": {group: [ids]}}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout breaks a rule (nobody has to own the cards) or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
 | `POST /simulate/duel` | `{"sides": [[fighters], [fighters]], "seed": n, "replay": {...}}` (`seed` and `replay` optional; a fighter is `{"name", "character", "loadout": {group: [ids]}}` like in `/balance`, names must differ; `replay` like `[settings.duels.replay]`, only for this replay) | Simulates one fight and enqueues the `duel` overlay replay (silent: no chat, no duel record, no burn). Returns `{"seed", "winners", "duration"}` (`winners`: names, empty for a draw). `409` when the replay arena is full, `422` for a bad loadout, side or replay setting |
@@ -834,7 +877,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 |-------|------|-----------------|
 | `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `author`, `license`, `version`, `enabled`, `cards` and `packs` (counts), `restart_needed`, `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
-| `GET /collections/<id>` | | `collection` (as in the file), `versions` (of its parts, for saving them: `cards` and `packs` by id, `rarities`, `details`), `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `default_images` (kind → URL for cards without one), `images` (paths of those there), `image_types`, `rule_options` (the `triggers`, `stats`, `targets` and `preferences` rules can name; `own_attacks` and `blockable`: triggers with special rules), `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
+| `GET /collections/<id>` | | `collection` (as in the file), `versions` (of its parts, for saving them: `cards` and `packs` by id, `rarities`, `details`), `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `restriction_names` (the labels of [restricted cards](#restricted-cards)), `default_images` (kind → URL for cards without one), `images` (paths of those there), `image_types`, `rule_options` (the `triggers`, `stats`, `targets` and `preferences` rules can name; `own_attacks` and `blockable`: triggers with special rules), `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
 | `PUT /collections/<id>/cards/<card>`, `PUT /collections/<id>/packs/<pack>` | `{"item": {...}, "version": "<from GET>"}`, `version` `null` to create it | Saves one card or pack; its `id` can't be changed afterwards. All saves of a part answer `outcome` (`saved`, `invalid`, `stale`: somebody else changed this part), `message` and `problems` (each `path` inside the part, e.g. `["stats", "accuracy"]`, or empty if it concerns something else too, and `message`). The whole collection is checked each time, also against the settings, e.g. whether a reward opens a deleted pack |
 | `DELETE /collections/<id>/cards/<card>?version=<v>`, `.../packs/<pack>?version=<v>` | | Deletes one, answers the same |
 | `PUT /collections/<id>/rarities` | `{"item": {"rarities", "weapon_types", "action_types"}, "version"}` | Saves the three lists |
@@ -853,16 +896,20 @@ Code: `admin/` (routes of the player tabs, Boss fight, Balancing and Simulators)
 
 ### Boss fight page
 
-The admin area's **Boss fight** page (title `boss_fight_title`) shows the current [boss fight](#boss-fights) and controls it. It has the phase, the time left, the boss's health, and everybody who takes part with their character and health, refreshed every second.
+The admin area's **Boss fight** page (title `boss_fight_title`) shows the current [boss fight](#boss-fights), controls it, and sets up the next one. It has the phase, the time left, the boss's health, and everybody who takes part, viewers and allies, with their character and health, refreshed every second.
 
 | Button | When | What it does |
 |--------|------|--------------|
-| *Open sign-up* | No boss fight, and a `boss` is set | Like the action [`open_boss_fight`](#cardsopen_boss_fight) |
+| *Open sign-up* | No boss fight, and there is a boss | Saves the setup if you changed it, then opens like the action [`open_boss_fight`](#cardsopen_boss_fight) |
 | *Start now* | Sign-up, once somebody has joined | Ends the sign-up. If duel replays are still playing, the fight waits for them. Goes on if it was paused |
 | *Pause*, *Continue* | Until the end | Stops the time, and lets it go on. The overlay shows `overlay.texts.paused` |
 | *Cancel fight* | Until the end | Asks first, then ends it without a result: points back, no burn traits used up |
 
 They take effect within `step_ms`. After the end or a cancellation, the page says *Over* until the overlay has shown it (`overlay.outro_ms`); then the next one can be opened.
+
+**Who fights** is below. Choose the boss among the `boss` cards of the enabled collections, and fill its slots as described in [Editing a fighter](#editing-a-fighter). *Add an ally* puts a random fighter on the viewers' side, to be named and changed like the boss. All cards can be used, also [unobtainable ones](#restricted-cards).
+
+*Save* keeps the setup in the [database](#data), for every fight until you change it, also for one opened by the action. It needs no restart. While a fight is going on, you can set up the next one. If a card of the saved setup is gone (its collection was disabled, or the card doesn't fit any more), the page says so and has left it out: check the setup and save it again. Until then, no boss fight can be opened.
 
 ### Balancing
 
@@ -890,9 +937,9 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). It lists them with their number of cards and packs and their state; below are **New collection** and **Import a collection**. Each collection, card and pack has a page of its own, so reload, Back and bookmarks work. A collection has four tabs:
 
-- **Cards**: a list to search, filter by kind and rarity, and sort. *New* creates a card, a name opens one, with *Duplicate* and *Delete*. Next to the form, the card is shown as players see it, updated as you type. Weapons get a damage-per-second estimate, characters their threat and whom they [prefer to attack](#targets), and a table of their slot groups (name, number, accepted kinds; the order is the order auto-equip fills them). A card's image is chosen from the collection's or uploaded.
+- **Cards** (weapons, traits, characters, bosses): a list to search, filter by kind and rarity, and sort. *New* creates a card, a name opens one, with *Duplicate* and *Delete*. Next to the form, the card is shown as players see it, updated as you type. *Players can* [restricts](#restricted-cards) the card. Weapons get a damage-per-second estimate, characters and bosses their threat and whom they [prefer to attack](#targets), and a table of their slot groups (name, number, accepted kinds; the order is the order auto-equip fills them). A card's image is chosen from the collection's or uploaded.
 - **Packs**: the list shows what opens each pack. A pack's page has the numbers of cards and the rarities with their weights and the resulting chances, which cards it contains, and its **reward**.
-- **Rarities & types**: rarities with name, color and order, and the weapon and action types, each with the number of cards using it.
+- **Rarities & types**: rarities with name, color, order and what [players can](#restricted-cards) do with their cards, and the weapon and action types, each with the number of cards using it.
 - **Details**: name and credits, and what concerns the whole collection: **Enable** / **Disable**, **Export** and **Remove collection** (see [Sharing collections](#sharing-collections)). Disabling and removing first say what is affected: copies players own, rewards, default character, starter cards.
 
 **The rule builder** edits what a trait, or the passive of a weapon or character, does: *When* (trigger) *with* (weapons) → (effect). A rule can have several effects, a card several rules. It writes the [rules](#traits) described above and offers only what works together, e.g. blocking only before a hit lands, and healing and damage only once the fight runs. Under *More* are a limit per fight, named stacks, and for a weapon's passive whether it concerns the fighter's other weapons too. Changing the trigger drops what no longer fits it.
@@ -910,7 +957,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `collections` | list of collection ids | `[]` | The enabled [collections](#collections), folders in `data/cards/collections/`. The first one's name and color count for a rarity several define |
-| `default_character` | id of a character card, or omit | the first character of the enabled collections | Every player can play it without owning it; the character of players who haven't chosen one. E.g. `"western/drifter"` |
+| `default_character` | id of a character card, or omit | the first character of the enabled collections that isn't [restricted](#restricted-cards) | Every player can play it without owning it; the character of players who haven't chosen one. E.g. `"western/drifter"` |
 | `new_collection` | table | Common, Uncommon, Rare, Epic and the types `rifle`, `revolver`, `pistol`, `shotgun`, `arrow`, `melee`; `single`, `double`, `triple` | The `rarities`, `weapon_types` and `action_types` a collection created on the Card catalog page starts with |
 | `new_reward` | table | `title = "Open {pack}"`, `cost = 300`, `prompt = ""` | The reward the Card catalog page suggests when a pack becomes redeemable. `{pack}` is the pack's name; a title is cut to 45 characters |
 | `collection_limits` | table | see below | How big imported collections and uploaded images may be |
@@ -919,7 +966,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_inventory` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
-| `boss_fight` | table | see below | The boss, sign-up, limits and texts of [boss fights](#boss-fights) |
+| `boss_fight` | table | see below | Sign-up, limits and texts of [boss fights](#boss-fights) |
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
@@ -1034,15 +1081,14 @@ What it looks like isn't a setting: see [Combat lab](#combat-lab).
 
 The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py) (class `DuelTexts`).
 
-`[settings.boss_fight]`:
+`[settings.boss_fight]` (who fights is set up on the [Boss fight page](#boss-fight-page)):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `boss` | not set | Id of the character card that is the boss, e.g. `"western/outlaw"`. Not set: there are no boss fights. If its collection isn't enabled, that is a warning and there are none either |
-| `loadout` | `{}` | The boss's cards: slot group `id` of its character → card ids in slot order, e.g. `{ weapons = ["western/colt"] }`. They have to fit into the slots; nobody has to own them |
 | `sign_up_seconds` | `60` | How long viewers can sign up before the fight starts. It starts later if duel replays are still playing |
 | `time_limit` | `300` | Seconds the fight may take. If the boss is still alive then, it has won. Replaces `time_limit` and `time_limit_winner` of `[settings.combat]`; `min_action_rate` applies as everywhere |
 | `max_fighters` | `30` | Most viewers in one fight, those who died included |
+| `max_allies` | `3` | Most allies the streamer can add. A saved setup with more has to be changed first |
 | `step_ms` | `200` | How often the running fight is brought up to the current time, in milliseconds (20–1000). It doesn't change the fight, only how soon its events are known. Keep it below the `buffer_ms` of the [live cue](#cardsboss_fight), or the overlay shows them late |
 | `admin_history` | `50` | Latest boss fights of a player the [admin area](#admin-area) lists (1–1000) |
 | `overlay` | see below | What the overlay shows |
@@ -1056,7 +1102,7 @@ The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py
 | `outro_ms` | `6000` | How long the result is shown, in milliseconds (at most `14000`: the overlay removes every live cue 15 seconds after its end) |
 | `texts` | see below | Texts in the overlay |
 
-`[settings.boss_fight.overlay.texts]`. All get `{boss}`, except `fighters`:
+`[settings.boss_fight.overlay.texts]`. All get `{boss}`, except `fighters` and `ally`:
 
 | Key | When |
 |-----|------|
@@ -1064,7 +1110,8 @@ The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py
 | `waiting` | The sign-up time is over, but duel replays are still playing |
 | `fight` | During the fight |
 | `paused` | While it is paused, instead of the one for the phase |
-| `fighters` | Always, next to the headline: `{fighters}` (how many) and `{places}` (`max_fighters`) |
+| `fighters` | Always, next to the headline: `{fighters}` (how many viewers) and `{places}` (`max_fighters`) |
+| `ally` | Before the names of allies |
 | `won`, `lost`, `time_up`, `draw` | The result, as for the chat texts below |
 | `nobody` | Nobody can fight |
 | `cancelled` | An admin cancelled the fight, or it failed because of an error |
@@ -1078,7 +1125,7 @@ The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py
 | `waiting_for_duels` | `{boss}` | The sign-up time is over, but duel replays are still playing |
 | `started` | `{boss}`, `{fighters}` (how many) | The fight starts |
 | `won` | `{boss}`, `{survivors}` (names), `{fighters}` | The boss is dead |
-| `lost` | `{boss}`, `{fighters}` | All fighters are dead |
+| `lost` | `{boss}`, `{fighters}` | All viewers are dead |
 | `time_up` | `{boss}`, `{fighters}` | The boss is alive after `time_limit` |
 | `draw` | `{boss}`, `{fighters}` | The boss and the last fighters died together |
 | `cancelled` | `{boss}` | An admin cancelled the fight, or it failed because of an error; everybody is refunded |
@@ -1097,7 +1144,7 @@ The defaults are in [`bosses/settings.py`](src/tg_feature_cards/bosses/settings.
 | `page_ms` | `6000` | How long each page is shown, in milliseconds. The cue lasts `page_ms` × number of pages |
 | `card_variant` | `"compact"` | [Card face](#card-face) the cue draws: `"compact"` (image, name, one line) or `"detailed"` (header, image, info bar, details) |
 
-`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `character` (`"images/character.svg"`, for character cards and the duel replay) and `pack` (`"images/pack.svg"`).
+`[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `trait` (`"images/trait.svg"`), `burn_trait` (`"images/burn_trait.svg"`), `character` (`"images/character.svg"`, for character cards and the duel replay), `boss` (`"images/boss.svg"`) and `pack` (`"images/pack.svg"`).
 
 `[settings.texts]`. `{placeholders}` are filled in; an unknown placeholder fails at startup.
 
@@ -1111,7 +1158,8 @@ The defaults are in [`bosses/settings.py`](src/tg_feature_cards/bosses/settings.
 | `slot` | `"{slot}: {cards}"` | One slot group: `{slot}` (its name), `{cards}` |
 | `slot_separator` | `" \| "` | Between slot groups |
 | `empty_slot` | `"-"` | Shown for a slot group without cards |
-| `kinds` | `weapon = "Weapon"`, `trait = "Trait"`, `burn_trait = "Burn trait"`, `character = "Character"` | Names of the card kinds, in texts and the overlay |
+| `kinds` | `weapon = "Weapon"`, `trait = "Trait"`, `burn_trait = "Burn trait"`, `character = "Character"`, `boss = "Boss"` | Names of the card kinds, in texts and the overlay |
+| `restrictions` | `trophy = "Trophy"`, `unobtainable = "Unobtainable"` | Labels on [restricted cards](#restricted-cards) |
 
 ## Cues
 
@@ -1184,7 +1232,7 @@ The template is one file, [`assets/cues/duel.html`](src/tg_feature_cards/assets/
 
 ### `cards.boss_fight`
 
-A [live cue](../../docs/guide/overlay.md#live-cues): shows a [boss fight](#boss-fights) from the opening of the sign-up to its result. The boss is on the left. Next to it are the first `detailed_fighters` who joined, with picture and health; everybody else is below them with name and health bar. If a detailed fighter dies, a living one gets the place after a moment. A shot flies from the attacker to the target (grey if it misses or is blocked, red if critical), and damage and healing appear as numbers over the boss and the detailed fighters. Damage within a short time is added up to one number. Who is dead turns grey. In the corner, the time left: until the fight starts, then until the time limit.
+A [live cue](../../docs/guide/overlay.md#live-cues): shows a [boss fight](#boss-fights) from the opening of the sign-up to its result. The boss is on the left. Next to it are the first `detailed_fighters` who joined, with picture and health; everybody else is below them with name and health bar. Allies are above the viewers, always with picture, an outline and the label `ally`. If a detailed fighter dies, a living one gets the place after a moment. A shot flies from the attacker to the target (grey if it misses or is blocked, red if critical), and damage and healing appear as numbers over the boss and the detailed fighters. Damage within a short time is added up to one number. Who is dead turns grey. In the corner, the time left: until the fight starts, then until the time limit.
 
 Sizes are made for a 1920x1080 browser source and scale to others. It stays readable with 100 fighters, but takes up more of the screen the more there are.
 
@@ -1205,11 +1253,12 @@ The state:
 | `until` | When the phase ends. Missing if nobody knows, and when `over` |
 | `boss` | A fighter, see below |
 | `fighters` | Key → fighter, in the order they joined. A key stays the same during the fight; it is no name to show |
+| `allies`, `ally_label` | Key (`ally:1`, ...) → fighter, for the allies, and the label for them |
 | `detailed_fighters`, `outro_ms` | From the settings |
 
 A fighter has `name` and `image` (below `assets`; the character's). From the start of the fight also `health`, `max_health` and `alive`.
 
-The events, each with `t` (when) and `type`. `fighter` is who it happens to: a key of `fighters`, or `boss`.
+The events, each with `t` (when) and `type`. `fighter` is who it happens to: a key of `fighters` or `allies`, or `boss`.
 
 | `type` | Also has |
 |--------|----------|
@@ -1252,7 +1301,7 @@ src/tg_feature_cards/
                   data of the `cards.duel` cue; history.py: fought duels for the pages
   bosses/         fight.py: a boss fight from sign-up to result; stage.py: what the overlay shows of
                   it, the data of the `cards.boss_fight` live cue; history.py: fought boss
-                  fights for the admin area; status.py: the current one for the admin area;
+                  fights for the admin area; setup.py: who fights in the next one; status.py: the current one for the admin area;
                   settings.py: settings and texts
   admin/          the rest of the admin area's API, one module per tool: players.py, boss_fight.py,
                   balancing.py, simulators.py (catalog.py: what they choose from)
@@ -1272,6 +1321,7 @@ src/tg_feature_cards/
 | `loadouts` | player id, character `id`, slot group `id`, position, card `id` |
 | `duels` | time (UTC), the engine's random seed, both player ids and character ids, winner's player id (empty: a draw), duration in combat seconds |
 | `boss_fights` | finished boss fights: time (UTC), the engine's random seed, the boss's character id, outcome for the viewers (`won`, `lost`, `time_up`, `draw`), duration in combat seconds, the boss's health at the end and its max health |
+| `boss_setup` | who fights in the next boss fight, as set up on the [Boss fight page](#boss-fight-page): one row with JSON |
 | `boss_fighters` | who took part: fight id, player id, character id, when they joined (combat seconds, `0`: from the start), health at the end (`0`: died) |
 
 Card and character ids are the prefixed ones (`western/colt`). Copies of cards that no enabled collection has are kept and ignored. A database from before collections is converted once, see [Moving an old card list](#moving-an-old-card-list).

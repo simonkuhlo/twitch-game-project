@@ -1,6 +1,7 @@
-"""The settings of boss fights: the boss, the limits and the chat texts."""
+"""The settings of boss fights: the limits and the texts. Who fights is set up in the admin area,
+see :mod:`.setup`."""
 
-from typing import Self
+from typing import Self, cast
 
 from pydantic import Field, model_validator
 
@@ -54,6 +55,9 @@ class BossFightOverlayTexts(StrictModel):
     fight: str = "Fight!"
     paused: str = "Paused"
     fighters: str = "{fighters} / {places} fighters"
+    """How many viewers fight. Allies don't count."""
+    ally: str = "Ally"
+    """Written on the allies the streamer has added."""
     won: str = "{boss} is defeated!"
     lost: str = "{boss} wins!"
     time_up: str = "Time is up: {boss} got away!"
@@ -82,20 +86,27 @@ class BossFightOverlaySettings(StrictModel):
 
 
 class BossFightSettings(StrictModel):
-    boss: str | None = None
-    """Id of the character card that is the boss (``western/outlaw``). ``None``: there are no
-    boss fights."""
-    loadout: dict[str, tuple[str, ...]] = Field(default_factory=dict[str, tuple[str, ...]])
-    """The boss's cards: slot group id of its character -> card ids, in slot order."""
     sign_up_seconds: int = Field(default=60, ge=1)
     """How long viewers can sign up before the fight starts."""
     time_limit: float = Field(default=300, gt=0)
     """Seconds the fight may take. If the boss is still alive then, it has won."""
     max_fighters: int = Field(default=30, ge=1)
     """Most viewers in one fight, those who died included."""
+    max_allies: int = Field(default=3, ge=0)
+    """Most allies the streamer can put on the viewers' side. They take no viewer's place."""
     step_ms: int = Field(default=200, ge=20, le=1000)
     """How often the running fight is brought up to the current time, in milliseconds."""
     admin_history: int = Field(default=50, ge=1, le=1000)
     """Latest boss fights of a player the admin area lists."""
     overlay: BossFightOverlaySettings = BossFightOverlaySettings()
     texts: BossFightTexts = BossFightTexts()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _who_fights_is_no_setting(cls, data: object) -> object:
+        if isinstance(data, dict) and (moved := [k for k in ("boss", "loadout") if k in data]):
+            raise ValueError(
+                f"{', '.join(moved)}: the boss is chosen on the Boss fight page of the admin area "
+                "now. Remove this, see 'Moving an old boss' in features/cards/README.md"
+            )
+        return cast(object, data)

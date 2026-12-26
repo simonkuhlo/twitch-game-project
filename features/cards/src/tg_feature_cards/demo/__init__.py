@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.collections.library import assemble_feature
-from tg_feature_cards.domain import roll_pack
 from tg_feature_cards.domain.combat import Combatant, combatant, simulate
 from tg_feature_cards.settings import CardsGame, CardsSettings
 from tg_runtime import ConfigError, FeatureContext, FeatureDemo
@@ -79,7 +78,7 @@ def _play(db: sqlite3.Connection, game: CardsGame, plan: DemoPlan, now: datetime
             store.set_active_character(db, viewer.id, player.character)
         for pack_id, count in player.packs.items():
             for _ in range(count):
-                cards = roll_pack(game.pack_by_id[pack_id], game.cards, rng)
+                cards = game.roll(game.pack_by_id[pack_id], rng)
                 store.receive_cards(db, game, viewer, cards, equip=game.auto_equip)
     for number in range(plan.duels, 0, -1):
         fought_at = now - timedelta(hours=number * plan.hours_between_duels)

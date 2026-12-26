@@ -32,11 +32,11 @@ card_ms = 800           # how long a flashing card is shown
 # What it looks like: the template cues/duel.html, made with the combat lab (see the README)
 
 [settings.boss_fight]
-# boss = "western/outlaw"  # the character card that is the boss; omitted: no boss fights
-# loadout = { weapons = ["western/colt"] }  # its cards, by slot group of that character
+# Who fights is set up on the admin area's Boss fight page.
 sign_up_seconds = 60
 time_limit = 300         # seconds; if the boss is still alive then, it has won
 max_fighters = 30        # viewers in one fight, those who died included
+max_allies = 3           # who the streamer can add on the viewers' side
 step_ms = 200            # how often the running fight is brought up to date
 admin_history = 50       # latest boss fights of a player listed in the admin area
 

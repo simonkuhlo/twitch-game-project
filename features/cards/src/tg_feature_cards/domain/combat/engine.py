@@ -21,9 +21,10 @@ How a fight runs:
    the first ready weapon in slot order; without one, the fighter does nothing and waits
    again. The wait after an attack counts modifiers filtered to the weapon just used. Every
    attack picks its target anew, see :mod:`.targeting`.
-4. The fight ends when only one side has living fighters (``victory``), when nobody is left
+4. The fight ends when only one side is still standing (``victory``), when nobody is left
    (``no_survivors``: a draw), or after ``time_limit`` seconds (``time_limit``: a draw, unless
-   the rules name a winner).
+   the rules name a winner). A side stands as long as one of its fighters lives who isn't just
+   there for support (:attr:`Combatant.support`).
 
 At the same moment, weapon timers and expiring modifiers come before actions, so a weapon
 that gets ready at 2.0 s can be used by an action at 2.0 s.
@@ -114,6 +115,9 @@ class Combatant:
     traits: tuple[TraitCard, ...] = ()
     id: str = ""
     """Tells the fighters of a fight apart, also in its timeline. Empty: the name."""
+    support: bool = False
+    """Fights along, but doesn't keep their side in the fight: when all others on it are dead,
+    it has lost."""
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -212,6 +216,7 @@ class _Fighter:
     rank: int = 0
     """Position in the initiative order."""
     health: float = 0
+    support: bool = False
     alive: bool = True
     falling: bool = False
     """Their ``lethal_damage`` rules are running, which decide whether they die."""
@@ -244,6 +249,7 @@ def _fighter(c: Combatant, side: int) -> _Fighter:
         character=c.character,
         weapons=weapons,
         sources=sources,
+        support=c.support,
     )
 
 
@@ -262,8 +268,10 @@ class Combat:
         self, sides: Sequence[Sequence[Combatant]], rules: CombatRules, rng: random.Random
     ) -> None:
         """Start a fight between ``sides``, each a list of fighters."""
-        if len(sides) < 2 or not all(sides):
-            raise ValueError("a fight needs at least two sides with at least one fighter each")
+        if len(sides) < 2 or any(all(fighter.support for fighter in side) for side in sides):
+            raise ValueError(
+                "a fight needs at least two sides, each with a fighter who isn't only support"
+            )
         ids = [fighter.id for side in sides for fighter in side]
         if len(set(ids)) != len(ids):
             raise ValueError(f"fighter ids must be unique: {ids}")
@@ -589,7 +597,7 @@ class Combat:
         lands: whoever is falling isn't dead yet, and may take the last enemy along."""
         if self.ended or self.reactions or self.landing:
             return
-        standing = {f.side for f in self.fighters if f.alive}
+        standing = {f.side for f in self.fighters if f.alive and not f.support}
         if not standing:
             self.end(None, "no_survivors")
         elif len(standing) == 1:

@@ -1,7 +1,8 @@
 // The Rarities & types tab of a collection: what its cards and packs refer to. Keys are fixed once
 // saved, since cards, packs and rules name them.
 
-import { html, useState } from "/static/player.js";
+import { html, useState, Choice } from "/static/player.js";
+import { AVAILABILITY } from "./availability.js";
 import { EditorHead, Refusal, slug, useDraft, useSave } from "./saving.js";
 
 export function Lists({ loaded, reload, onSaved }) {
@@ -40,12 +41,14 @@ export function Lists({ loaded, reload, onSaved }) {
       <${Refusal} result=${result} onReload=${async () => { discard(); clear(); await reload(); }} />
       <h3>Rarities, from most common to rarest</h3>
       <table class="compact">
-        <thead><tr><th>Name</th><th>Color</th><th>Key</th><th class="num">Cards</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Color</th><th>Players can</th><th>Key</th><th class="num">Cards</th><th></th></tr></thead>
         <tbody>
           ${draft.rarities.map((rarity, i) => html`
             <tr key=${i}>
               <td><input aria-label=${`Name of rarity ${i + 1}`} value=${rarity.name} onInput=${(e) => rename(i, e.target.value)} /></td>
               <td><input type="color" aria-label=${`Color of ${rarity.name}`} value=${rarity.color} onInput=${(e) => change(i, { color: e.target.value })} /></td>
+              <td><${Choice} label=${`What players can do with ${rarity.name} cards`} value=${rarity.availability || "normal"} options=${AVAILABILITY}
+                onChange=${(availability) => change(i, { availability })} /></td>
               <td><code>${rarity.key}</code></td>
               <td class="num">${used("rarity", rarity.key)}</td>
               <td class="num">
@@ -56,6 +59,8 @@ export function Lists({ loaded, reload, onSaved }) {
         </tbody>
       </table>
       <div class="row"><button class="ghost" onClick=${add}>Add a rarity</button></div>
+      <p class="muted small">Trophies can't be equipped or played, and unobtainable cards never reach a player. Bosses and their
+        allies can have all of them. A single card can differ from its rarity.</p>
       <${Types} title="Weapon types" hint="e.g. rifle" values=${draft.weapon_types} used=${(type) => used("weapon_type", type)}
         onChange=${(weapon_types) => setDraft({ ...draft, weapon_types })} />
       <${Types} title="Action types" hint="e.g. single" values=${draft.action_types} used=${(type) => used("action_type", type)}

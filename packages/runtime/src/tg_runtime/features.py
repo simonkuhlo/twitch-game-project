@@ -244,6 +244,7 @@ class FeatureContext[S: BaseModel]:
         self._subscriptions: list[Subscription] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._live_cues: set[LiveCue] = set()
+        self._on_start: list[Callable[[], Awaitable[None]]] = []
         self._storage: FeatureStorage | None = None
         self._web: WebContribution | None = None
         self._admin: AdminContribution | None = None
@@ -544,6 +545,18 @@ class FeatureContext[S: BaseModel]:
     def subscribe[M: Message](self, message_type: type[M], handler: Handler[M]) -> None:
         """Like ``EventBus.subscribe``, but cancelled automatically when the host stops."""
         self._subscriptions.append(self._bus.subscribe(message_type, handler))
+
+    def on_start(self, prepare: Callable[[], Awaitable[None]]) -> None:
+        """Have the host await ``prepare`` once, after the setup of all features and before
+        anything reaches them: for what ``setup`` can't do because it isn't ``async``, e.g.
+        reading the storage. If it fails, the game doesn't start. Call it in ``setup``.
+        """
+        self._on_start.append(prepare)
+
+    async def start(self) -> None:
+        """Called by the host once all features are set up. Features don't call this."""
+        for prepare in self._on_start:
+            await prepare()
 
     def spawn(self, coroutine: Coroutine[Any, Any, None], *, name: str) -> asyncio.Task[None]:
         """Run ``coroutine`` in the background, e.g. a loop that works through a queue.

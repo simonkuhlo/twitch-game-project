@@ -4,6 +4,7 @@ import { html, useState, navigate, useLocation, Choice } from "/static/player.js
 import { Card } from "../card.js";
 import { NumberField } from "../fields.js";
 import { PREFERENCES, PassiveEditor, RuleList, withText, withoutLimits } from "./rules.js";
+import { AVAILABILITY, availabilityOf } from "./availability.js";
 import { EditorHead, Refusal, clone, slug, useDraft, useSave } from "./saving.js";
 import { ImageField } from "./sharing.js";
 import { SlotTable } from "./slots.js";
@@ -23,6 +24,8 @@ const STAT_FIELDS = [
   ["action_rate", "Action rate (s)", "Seconds between two actions (> 0)"],
   ["threat", "Threat", "How likely enemies attack this character, compared to the others on its side", 1],
 ];
+
+const isFighter = (kind) => kind === "character" || kind === "boss";
 
 export function CardEditor({ id, kind, ...rest }) {
   const { params } = useLocation();
@@ -87,7 +90,7 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
   const number = (key, label, props = {}) => html`
     <${NumberField} aria-label=${label} value=${card[key]} onChange=${(value) => update({ [key]: value })} ...${props} />`;
   const weapon = card.kind === "weapon";
-  const character = card.kind === "character";
+  const character = isFighter(card.kind);
   const trait = !weapon && !character;
   const dps = weapon ? damagePerSecond(card) : null;
   const context = { kind: card.kind, weapon_types, action_types, options: loaded.rule_options };
@@ -107,6 +110,9 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
           <${Choice} label="Kind" value=${card.kind} options=${[["trait", kinds.trait], ["burn_trait", kinds.burn_trait]]} onChange=${switchKind} />`}
         <label>Rarity</label>
         <${Pick} label="Rarity" value=${card.rarity} options=${Object.entries(rarities).map(([key, r]) => [key, r.name])} onChange=${(rarity) => update({ rarity })} />
+        <label title="Bosses, their allies and the simulators can use every card">Players can</label>
+        <${Choice} label="Players can" value=${card.availability || ""} onChange=${(value) => update({ availability: value || undefined })}
+          options=${[["", `As the rarity: ${AVAILABILITY.find(([key]) => key === availabilityOf({ rarity: card.rarity }, rarities))[1]}`], ...AVAILABILITY]} />
         ${!character && html`<label>Size</label>${number("size", "Size", { min: 1, step: 1, value: card.size === undefined ? 1 : card.size })}
           <span class="hint">Slots it takes</span>`}
         <label>Weight</label>
@@ -180,12 +186,13 @@ function previewOf(card, loaded) {
   const filled = (table) => Object.fromEntries(Object.entries(table || {}).map(([key, value]) => [key, value ?? "–"]));
   return {
     id: card.id, name: card.name, kind: card.kind, kind_name: loaded.kind_names[card.kind], rarity: card.rarity,
-    size: card.kind === "character" ? null : card.size ?? 1,
+    size: isFighter(card.kind) ? null : card.size ?? 1,
     description: card.description || "",
     image: card.image ? `${loaded.assets}${card.image}` : loaded.default_images[card.kind],
     weapon: card.kind === "weapon" ? filled(card) : null,
-    character: card.kind === "character" ? { stats: filled(card.stats), slots: (card.slots || []).map(filled) } : null,
+    character: isFighter(card.kind) ? { stats: filled(card.stats), slots: (card.slots || []).map(filled) } : null,
     passive: card.passive || null,
+    restriction: loaded.restriction_names[availabilityOf(card, loaded.collection.rarities)],
   };
 }
 
@@ -201,9 +208,10 @@ function blank(kind, { cards = [], rarities = {}, weapon_types = [], action_type
     id: slug("New card", cards.map((c) => c.id)), name: "New card",
     rarity: Object.keys(rarities)[0] || "", weight: 1, description: "", image: null, kind,
   };
-  if (kind === "character") {
+  if (isFighter(kind)) {
     return {
-      ...base, stats: { max_health: 100, accuracy: 80, crit_chance: 10, action_rate: 1 },
+      // Players could do nothing with a boss, so it isn't in their packs unless somebody wants that.
+      ...base, ...(kind === "boss" && { availability: "unobtainable" }), stats: { max_health: kind === "boss" ? 1000 : 100, accuracy: 80, crit_chance: 10, action_rate: 1 },
       slots: [{ id: "weapons", name: "Weapons", amount: 3, kinds: ["weapon"] }],
     };
   }

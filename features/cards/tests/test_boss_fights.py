@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import closing
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import pytest
 from pydantic import ValidationError
@@ -26,9 +26,14 @@ from tg_contracts import (
     Viewer,
 )
 from tg_feature_cards import CardsSettings, feature, store
-from tg_feature_cards.bosses.fight import BossFightRefused, BossFights, setup_boss_fights
+from tg_feature_cards.bosses.fight import (
+    BossFightRefused,
+    BossFights,
+    BossSetupRefused,
+    setup_boss_fights,
+)
 from tg_feature_cards.bosses.settings import BossFightOverlayTexts, BossFightTexts
-from tg_feature_cards.collections.library import assemble_feature
+from tg_feature_cards.bosses.setup import AllyChoice, BossChoice, BossSetup
 from tg_feature_cards.duels.queue import ArenaFull, ReplayQueue
 from tg_feature_cards.replies import Replies
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, merge_patch
@@ -43,13 +48,23 @@ buffer_ms = 0
 [settings]
 starter_cards = { "demo/pocket_pistol" = 1 }
 [settings.boss_fight]
-boss = "demo/survivor"
 sign_up_seconds = 30
 overlay = { outro_ms = 0 }
 """
 """The boss has no weapon, so the viewers win. Every new player has one. The result isn't shown
 for any time, so the clock can stand still after the fight."""
-ARMED_BOSS = CONFIG + 'loadout = { weapons = ["demo/heirloom_rifle"] }\n'
+SETUP = BossSetup(boss=BossChoice(character="demo/bandit_king"))
+ARMED_BOSS = BossSetup(
+    boss=BossChoice(character="demo/bandit_king", loadout={"weapons": ["demo/heirloom_rifle"] * 3})
+)
+
+
+def ally(name: str, *weapons: str, character: str = "demo/survivor") -> AllyChoice:
+    return AllyChoice(name=name, character=character, loadout={"weapons": list(weapons)})
+
+
+def with_allies(*allies: AllyChoice, boss: BossChoice = SETUP.boss) -> BossSetup:
+    return BossSetup(boss=boss, allies=allies)
 
 
 class Clock:
@@ -154,16 +169,40 @@ class Lair:
         return found[0]
 
 
-type MakeLair = Callable[[str], Lair]
+@pytest.fixture
+def fights(monkeypatch: pytest.MonkeyPatch) -> Callable[[], BossFights]:
+    """The ``BossFights`` of the lair made last."""
+    made: list[BossFights] = []
+    init = BossFights.__init__
+
+    def remember(self: BossFights, *args: Any, **kwargs: Any) -> None:
+        init(self, *args, **kwargs)
+        made.append(self)
+
+    monkeypatch.setattr(BossFights, "__init__", remember)
+    return lambda: made[-1]
+
+
+type Fights = Callable[[], BossFights]
+
+
+class MakeLair(Protocol):
+    async def __call__(self, config: str, setup: BossSetup | None = SETUP) -> Lair:
+        """``setup``: saved before the start. ``None``: whatever is saved already."""
+        ...
 
 
 @pytest.fixture
 async def make_lair(
-    tmp_path: Path, data_dir: Path, environ: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    data_dir: Path,
+    environ: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    fights: Fights,
 ) -> AsyncGenerator[MakeLair]:
     lairs: list[Lair] = []
 
-    def make(config: str) -> Lair:
+    async def make(config: str, setup: BossSetup | None = SETUP) -> Lair:
         clock = Clock()
         monkeypatch.setattr(
             sys.modules["tg_feature_cards.feature"],  # the package has a `feature` too
@@ -173,6 +212,9 @@ async def make_lair(
         lair = Lair(tmp_path, environ, config)
         lair.clock = clock
         lairs.append(lair)
+        await lair.ctx.start()
+        if setup is not None:
+            await fights().save_setup(setup)
         return lair
 
     yield make
@@ -181,7 +223,7 @@ async def make_lair(
 
 
 async def test_a_fight_from_sign_up_to_result(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     assert lair.can("open_boss_fight")
     assert not lair.can("join_boss_fight")
 
@@ -198,14 +240,14 @@ async def test_a_fight_from_sign_up_to_result(make_lair: MakeLair):
     assert lair.can("join_boss_fight"), "joining late is possible"
     assert lair.completed == {"opening": "fulfilled"}, "held until the fight has ended"
     result = await lair.until_chat("defeated", passing=True)
-    assert result == "🏆 Survivor is defeated! Still standing: Alice, Bob."
+    assert result == "🏆 Bandit King is defeated! Still standing: Alice, Bob."
     await lair.until(lambda: lair.can("open_boss_fight"))
     assert lair.completed == {"opening": "fulfilled", "alice": "fulfilled", "bob": "fulfilled"}
     assert not lair.can("join_boss_fight")
 
 
 async def test_the_fight_goes_along_with_the_clock(make_lair: MakeLair):
-    lair = make_lair(CONFIG.replace("sign_up_seconds", "time_limit = 5\nsign_up_seconds"))
+    lair = await make_lair(CONFIG.replace("sign_up_seconds", "time_limit = 5\nsign_up_seconds"))
     await lair.start(ALICE)
     before = len(lair.chat)
     for _ in range(200):  # plenty of steps, but no time
@@ -213,20 +255,20 @@ async def test_the_fight_goes_along_with_the_clock(make_lair: MakeLair):
     await lair.pass_time(4)
     assert len(lair.chat) == before
     assert await lair.until_chat("Time is up", passing=True) == (
-        "⏳ Time is up: Survivor got away."
+        "⏳ Time is up: Bandit King got away."
     )
 
 
 async def test_the_boss_can_win(make_lair: MakeLair):
-    lair = make_lair(ARMED_BOSS)
+    lair = await make_lair(CONFIG, ARMED_BOSS)
     await lair.start(ALICE)
     text = await lair.until_chat("has defeated", passing=True)
-    assert text == "💀 Survivor has defeated all 1 fighters."
+    assert text == "💀 Bandit King has defeated all 1 fighters."
     await lair.until(lambda: lair.completed == {"alice": "fulfilled"})
 
 
 async def test_joining_late_once(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.start(ALICE)
     await lair.join(BOB)
     await lair.trigger("join_boss_fight", BOB, "again")
@@ -236,7 +278,7 @@ async def test_joining_late_once(make_lair: MakeLair):
 
 
 async def test_a_full_fight_offers_no_more_places(make_lair: MakeLair):
-    lair = make_lair(CONFIG + "max_fighters = 2\n")
+    lair = await make_lair(CONFIG + "max_fighters = 2\n")
     await lair.open()
     await asyncio.gather(*(lair.join(viewer) for viewer in (ALICE, BOB, CAROL)))
     assert list(lair.completed.values()) == ["canceled"]
@@ -245,15 +287,15 @@ async def test_a_full_fight_offers_no_more_places(make_lair: MakeLair):
 
 
 async def test_nobody_signs_up(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.open()
-    await lair.until_chat("Nobody dares to fight Survivor.", passing=True)
+    await lair.until_chat("Nobody dares to fight Bandit King.", passing=True)
     await lair.until(lambda: lair.can("open_boss_fight"))
     assert not lair.can("join_boss_fight")
 
 
 async def test_who_has_no_weapon_does_not_fight(make_lair: MakeLair):
-    lair = make_lair(CONFIG.replace('"demo/pocket_pistol" = 1', ""))
+    lair = await make_lair(CONFIG.replace('"demo/pocket_pistol" = 1', ""))
     await lair.open()
     await lair.join(ALICE)
     assert lair.completed == {"alice": "canceled"}
@@ -263,7 +305,7 @@ async def test_who_has_no_weapon_does_not_fight(make_lair: MakeLair):
 async def test_who_unequips_during_the_sign_up_is_refunded_and_may_come_back(
     make_lair: MakeLair,
 ):
-    lair = make_lair(CONFIG + "max_fighters = 2\n")
+    lair = await make_lair(CONFIG + "max_fighters = 2\n")
     await lair.open()
     await lair.join(ALICE)
     await lair.join(BOB)
@@ -282,14 +324,14 @@ async def test_who_unequips_during_the_sign_up_is_refunded_and_may_come_back(
 
 
 async def test_nobody_can_join_without_a_fight(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.join(ALICE)  # the reward was still visible
     assert lair.completed == {"alice": "canceled"}
     assert lair.chat == ["Alice, there is no boss fight you could join right now."]
 
 
 async def test_only_one_fight_at_a_time(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.trigger("open_boss_fight", ALICE, "first")
     await lair.trigger("open_boss_fight", BOB, "second")
     assert lair.completed == {"first": "fulfilled", "second": "canceled"}
@@ -297,7 +339,7 @@ async def test_only_one_fight_at_a_time(make_lair: MakeLair):
 
 @pytest.mark.parametrize("running", [False, True])
 async def test_joins_are_refunded_before_twitch_stops(make_lair: MakeLair, running: bool):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     if running:
         await lair.start(ALICE)
     else:
@@ -319,7 +361,7 @@ async def test_a_failed_fight_is_refunded(make_lair: MakeLair, monkeypatch: pyte
     def fail(*_: object) -> None:
         raise RuntimeError("broken")
 
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.start(ALICE)
     monkeypatch.setattr("tg_feature_cards.domain.combat.engine.Combat.advance", fail)
     await lair.until_chat("is cancelled", passing=True)
@@ -328,7 +370,7 @@ async def test_a_failed_fight_is_refunded(make_lair: MakeLair, monkeypatch: pyte
 
 
 async def test_the_fight_does_not_wait_for_twitch(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     stuck = asyncio.Event()
 
     async def slow_chat(message: Message) -> None:
@@ -348,7 +390,7 @@ DUEL_ACTIONS = ("duel", "accept_duel", "decline_duel")
 
 
 async def test_there_are_no_duels_from_sign_up_to_the_end(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.trigger("duel", ALICE, "duel")  # waits
     await lair.trigger("open_boss_fight", CAROL)
     assert lair.completed == {"duel": "canceled"}
@@ -366,14 +408,14 @@ async def test_there_are_no_duels_from_sign_up_to_the_end(make_lair: MakeLair):
 
 
 async def test_duels_come_back_if_nobody_signs_up(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.open()
     await lair.until_chat("Nobody dares", passing=True)
     await lair.until(lambda: all(lair.can(action) for action in DUEL_ACTIONS))
 
 
 async def test_who_asks_for_a_duel_while_the_sign_up_opens_is_refunded(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     asking = asyncio.create_task(lair.trigger("duel", ALICE, "duel"))
     await asyncio.sleep(0)  # still reading Alice's cards
     await lair.open()
@@ -383,7 +425,7 @@ async def test_who_asks_for_a_duel_while_the_sign_up_opens_is_refunded(make_lair
 
 
 async def test_the_fight_starts_after_the_last_duel_replay(make_lair: MakeLair):
-    lair = make_lair(
+    lair = await make_lair(
         CONFIG + "[settings.duels]\ncooldown = 0\n"
         "[settings.duels.replay]\nspeed = 1000\nintro_ms = 500\noutro_ms = 0"
     )
@@ -410,7 +452,7 @@ async def test_the_fight_starts_after_the_last_duel_replay(make_lair: MakeLair):
 async def test_a_broken_replay_does_not_keep_the_fight_from_starting(
     make_lair: MakeLair, monkeypatch: pytest.MonkeyPatch
 ):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
 
     async def fail(*_: object, **__: object) -> None:
         raise RuntimeError("broken")
@@ -434,7 +476,7 @@ async def test_no_previews_during_a_boss_fight():
 
 
 async def test_without_a_boss_nothing_is_offered(make_lair: MakeLair):
-    lair = make_lair("")
+    lair = await make_lair("", None)
     assert not lair.can("open_boss_fight")
     assert not lair.can("join_boss_fight")
     await lair.trigger("open_boss_fight", ALICE, "r-1")
@@ -449,34 +491,147 @@ async def test_nothing_is_offered_while_there_are_no_cards(tmp_path: Path):
     await ctx.close()
 
 
-def test_the_reward_ships_with_the_feature(make_lair: MakeLair):
-    [reward] = make_lair("").ctx.feature.triggers("join_boss_fight")
+async def test_the_reward_ships_with_the_feature(make_lair: MakeLair):
+    lair = await make_lair("", None)
+    [reward] = lair.ctx.feature.triggers("join_boss_fight")
     assert isinstance(reward, ChannelPointTrigger)
     assert reward.title == "Join boss fight"
 
 
+BOSS = "demo/bandit_king"
+
+
 @pytest.mark.parametrize(
-    ("config", "problem"),
+    ("boss", "problem"),
     [
-        ('boss = "demo/longbow"', "settings.boss_fight.boss is 'demo/longbow'"),
-        ('boss = "demo/survivor"\nloadout = { hats = [] }', "no slot group 'hats'"),
-        ('boss = "demo/survivor"\nloadout = { weapons = ["demo/hat"] }', "'demo/hat'"),
+        (BossChoice(character="demo/survivor"), "There is no boss 'demo/survivor'"),
+        (BossChoice(character="old/boss"), "There is no boss 'old/boss'"),
+        (BossChoice(character=BOSS, loadout={"hats": []}), "no slot group 'hats'"),
+        (BossChoice(character=BOSS, loadout={"weapons": ["demo/hat"]}), "'demo/hat'"),
         (
-            'boss = "demo/survivor"\nloadout = { traits = ["demo/longbow"] }',
-            "can't go into Traits",
+            BossChoice(character=BOSS, loadout={"weapons": ["demo/lucky_charm"]}),
+            "can't go into Weapons|no card",
         ),
     ],
 )
-def test_a_wrong_boss_is_refused(make_lair: MakeLair, config: str, problem: str):
-    with pytest.raises(ConfigError, match=problem):
-        make_lair(f"[settings.boss_fight]\n{config}\n")
+async def test_a_wrong_setup_is_refused(
+    make_lair: MakeLair, fights: Fights, boss: BossChoice, problem: str
+):
+    lair = await make_lair(CONFIG)
+    with pytest.raises(BossSetupRefused, match=problem):
+        await fights().save_setup(BossSetup(boss=boss))
+    assert fights().setup() == (SETUP, []), "the old one stays"
+    assert lair.can("open_boss_fight")
 
 
-def test_a_boss_of_a_disabled_collection_is_a_warning(make_lair: MakeLair):
-    assembled = assemble_feature(make_lair('[settings.boss_fight]\nboss = "old/boss"').ctx.feature)
-    assert assembled.game is not None
-    assert assembled.game.boss_fight.boss is None
-    assert any("settings.boss_fight.boss" in warning for warning in assembled.warnings)
+async def test_a_setup_is_kept_and_used_by_the_next_fight(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG, None)
+    assert not lair.can("open_boss_fight")
+    await fights().save_setup(ARMED_BOSS)
+    assert lair.can("open_boss_fight")
+    await lair.ctx.close()
+    again = await make_lair(CONFIG, None)
+    assert fights().setup() == (ARMED_BOSS, [])
+    assert again.can("open_boss_fight")
+
+
+async def test_a_new_setup_does_not_change_a_running_fight(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG)
+    await lair.open()
+    await lair.join(ALICE)
+    await fights().save_setup(ARMED_BOSS.model_copy(update={"allies": (ally("Rex"),)}))
+    assert not lair.can("open_boss_fight")
+    assert fights().status().allies == []
+    assert "Still standing: Alice" in await lair.until_chat("Still standing", passing=True)
+
+
+@pytest.mark.parametrize(
+    ("saved", "said"),
+    [
+        (SETUP.model_dump_json().replace("bandit_king", "gone"), "There is no boss 'demo/gone'."),
+        ('{"boss": 1}', "No boss fight is set up."),
+    ],
+)
+async def test_a_saved_setup_that_no_longer_works(
+    make_lair: MakeLair, fights: Fights, saved: str, said: str
+):
+    first = await make_lair(CONFIG)
+    with sqlite3.connect(first.db_path) as db:
+        db.execute("UPDATE boss_setup SET setup = ?", (saved,))
+    db.close()
+    lair = await make_lair(CONFIG, None)
+    assert not lair.can("open_boss_fight")
+    assert fights().status().boss is None
+    with pytest.raises(BossFightRefused, match=said):
+        await fights().open_now()
+
+
+@pytest.mark.parametrize("moved", ['boss = "demo/survivor"', "loadout = { weapons = [] }"])
+async def test_the_old_settings_say_where_they_went(make_lair: MakeLair, moved: str):
+    with pytest.raises(ConfigError, match="Boss fight page"):
+        await make_lair(f"[settings.boss_fight]\n{moved}\n")
+
+
+# --- Allies ------------------------------------------------------------------------------
+
+
+async def test_allies_fight_along(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG, with_allies(ally("Rex", "demo/heirloom_rifle")))
+    screen = Screen(lair)
+    await lair.open()
+    assert list(screen.state["allies"]) == ["ally:1"]
+    assert screen.state["ally_label"] == "Ally"
+    assert screen.state["count"] == "0 / 30 fighters"
+    await lair.join(ALICE)
+    assert [f.name for f in fights().status().fighters] == ["Alice"]
+    assert [f.name for f in fights().status().allies] == ["Rex"]
+    text = await lair.until_chat("Still standing", passing=True)
+    assert text.endswith("Still standing: Alice.")
+    await lair.until(lambda: screen.ended)
+    rex = screen.state["allies"]["ally:1"]
+    assert rex["name"] == "Rex"
+    assert rex["health"] > 0
+    assert screen.names() == ["Alice"]
+    assert "ally:1" in {e["by"] for e in screen.events if e["type"] == "attack"}
+    assert rows(lair, "SELECT player_id FROM boss_fighters") == [("1",)]
+    assert rows(lair, "SELECT id FROM players") == [("1",)]
+
+
+async def test_allies_alone_do_not_fight(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG, with_allies(ally("Rex")))
+    await lair.open()
+    with pytest.raises(BossFightRefused, match="Nobody has joined"):
+        fights().start()
+    await lair.until_chat("Nobody dares", passing=True)
+
+
+async def test_allies_take_no_place(make_lair: MakeLair):
+    config = CONFIG.replace("sign_up_seconds", "max_fighters = 1\nsign_up_seconds")
+    lair = await make_lair(config, with_allies(ally("Rex")))
+    await lair.start(ALICE)
+    await lair.join(BOB)
+    assert lair.completed == {"bob": "canceled"}
+
+
+async def test_the_fight_is_lost_without_viewers(make_lair: MakeLair):
+    """However many allies are left."""
+    allies = [ally(name, character=BOSS) for name in ("Rex", "Fido", "Bello")]
+    lair = await make_lair(CONFIG, with_allies(*allies, boss=ARMED_BOSS.boss))
+    screen = Screen(lair)
+    await lair.start(ALICE)
+    text = await lair.until_chat("has defeated", passing=True)
+    assert text == "💀 Bandit King has defeated all 1 fighters."
+    await lair.until(lambda: screen.ended)
+    assert screen.state["outcome"] == "lost"
+    assert any(shown["alive"] for shown in screen.state["allies"].values())
+
+
+async def test_too_many_allies_are_refused(make_lair: MakeLair, fights: Fights):
+    await make_lair(CONFIG.replace("sign_up_seconds", "max_allies = 1\nsign_up_seconds"))
+    with pytest.raises(BossSetupRefused, match="at most 1"):
+        await fights().save_setup(with_allies(ally("Rex"), ally("Fido")))
+    with pytest.raises(BossSetupRefused, match="Rex: There is no character"):
+        await fights().save_setup(with_allies(ally("Rex", character="demo/longbow")))
 
 
 def test_unknown_placeholders_are_refused():
@@ -519,8 +674,7 @@ class Screen:
 
 
 async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
-    rifles = ", ".join(['"demo/heirloom_rifle"'] * 3)
-    lair = make_lair(CONFIG + f"loadout = {{ weapons = [{rifles}] }}\n")
+    lair = await make_lair(CONFIG, ARMED_BOSS)
     screen = Screen(lair)
     await lair.open()
     assert screen.state["phase"] == "sign_up"
@@ -547,7 +701,7 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
     await lair.until_chat("has defeated", passing=True)
     await lair.until(lambda: screen.ended)
     assert (screen.state["phase"], screen.state["outcome"]) == ("over", "lost")
-    assert screen.state["headline"] == "Survivor wins!"
+    assert screen.state["headline"] == "Bandit King wins!"
     assert "until" not in screen.state
     assert not any(fighter["alive"] for fighter in screen.state["fighters"].values())
     assert screen.state["boss"]["alive"]
@@ -569,7 +723,7 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
     ],
 )
 async def test_how_it_ended_is_shown(make_lair: MakeLair, config: str, outcome: str):
-    lair = make_lair(config)
+    lair = await make_lair(config)
     screen = Screen(lair)
     await lair.start(ALICE)
     async with asyncio.timeout(10):
@@ -579,7 +733,7 @@ async def test_how_it_ended_is_shown(make_lair: MakeLair, config: str, outcome: 
 
 
 async def test_nobody_signing_up_is_shown(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     screen = Screen(lair)
     await lair.open()
     await lair.until_chat("Nobody dares", passing=True)
@@ -593,7 +747,7 @@ async def test_a_failed_fight_is_cancelled_in_the_overlay(
     def fail(*_: object) -> None:
         raise RuntimeError("broken")
 
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     screen = Screen(lair)
     await lair.start(ALICE)
     monkeypatch.setattr("tg_feature_cards.domain.combat.engine.Combat.advance", fail)
@@ -604,7 +758,7 @@ async def test_a_failed_fight_is_cancelled_in_the_overlay(
 
 async def test_duels_and_the_next_fight_wait_until_the_result_was_shown(make_lair: MakeLair):
     config = CONFIG.replace("outro_ms = 0", "outro_ms = 4000")
-    lair = make_lair(config.replace("buffer_ms = 0", "buffer_ms = 500"))
+    lair = await make_lair(config.replace("buffer_ms = 0", "buffer_ms = 500"))
     await lair.start(ALICE)
     await lair.until_chat("Still standing", passing=True)
     await lair.until(lambda: lair.completed == {"alice": "fulfilled"})
@@ -616,7 +770,7 @@ async def test_duels_and_the_next_fight_wait_until_the_result_was_shown(make_lai
 
 
 async def test_who_drops_out_disappears_from_the_overlay(make_lair: MakeLair):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     screen = Screen(lair)
     await lair.open()
     await lair.join(ALICE)
@@ -653,7 +807,7 @@ def cards_of(lair: Lair, viewer: Viewer) -> set[str]:
 
 
 async def test_a_finished_fight_is_stored_and_uses_up_burn_traits(make_lair: MakeLair):
-    lair = make_lair(BURNING)
+    lair = await make_lair(BURNING)
     await lair.start(ALICE)
     await lair.pass_time(1)
     await lair.join(BOB)
@@ -664,7 +818,7 @@ async def test_a_finished_fight_is_stored_and_uses_up_burn_traits(make_lair: Mak
     [(boss, outcome, duration, left, most)] = rows(
         lair, "SELECT boss, outcome, duration, boss_health, boss_max_health FROM boss_fights"
     )
-    assert (boss, outcome, left) == ("demo/survivor", "won", 0)
+    assert (boss, outcome, left) == ("demo/bandit_king", "won", 0)
     assert duration > 1
     assert most > 0
     alice, bob = rows(
@@ -686,7 +840,7 @@ async def test_a_failed_fight_is_not_stored_and_costs_nothing(
     def fail(*_: object) -> None:
         raise RuntimeError("broken")
 
-    lair = make_lair(BURNING)
+    lair = await make_lair(BURNING)
     await lair.start(ALICE, BOB)
     # The very last step fails, when Alice's card is used up already: that is undone.
     use_up = store.consume_cards
@@ -711,27 +865,10 @@ async def test_a_failed_fight_is_not_stored_and_costs_nothing(
 # --- Controlled by an admin ----------------------------------------------------------------
 
 
-@pytest.fixture
-def fights(monkeypatch: pytest.MonkeyPatch) -> Callable[[], BossFights]:
-    """The ``BossFights`` of the lair made last."""
-    made: list[BossFights] = []
-    init = BossFights.__init__
-
-    def remember(self: BossFights, *args: Any, **kwargs: Any) -> None:
-        init(self, *args, **kwargs)
-        made.append(self)
-
-    monkeypatch.setattr(BossFights, "__init__", remember)
-    return lambda: made[-1]
-
-
-type Fights = Callable[[], BossFights]
-
-
 async def test_an_admin_opens_and_starts_a_fight(make_lair: MakeLair, fights: Fights):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     control = fights()
-    assert (control.status().boss, control.status().phase) == ("Survivor", "none")
+    assert (control.status().boss, control.status().phase) == ("Bandit King", "none")
     await control.open_now()
     with pytest.raises(BossFightRefused, match="already"):
         await control.open_now()
@@ -758,7 +895,7 @@ async def test_an_admin_opens_and_starts_a_fight(make_lair: MakeLair, fights: Fi
 
 
 async def test_a_paused_fight_stands_still(make_lair: MakeLair, fights: Fights):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     screen = Screen(lair)
     await lair.start(ALICE)
     await lair.pass_time(1)
@@ -784,7 +921,7 @@ async def test_a_paused_fight_stands_still(make_lair: MakeLair, fights: Fights):
 
 
 async def test_a_paused_sign_up_waits(make_lair: MakeLair, fights: Fights):
-    lair = make_lair(CONFIG)
+    lair = await make_lair(CONFIG)
     await lair.open()
     await lair.join(ALICE)
     await lair.pass_time(10)
@@ -803,7 +940,7 @@ async def test_a_paused_sign_up_waits(make_lair: MakeLair, fights: Fights):
 
 @pytest.mark.parametrize("phase", ["sign_up", "fight", "paused"])
 async def test_a_cancelled_fight_costs_nothing(make_lair: MakeLair, fights: Fights, phase: str):
-    lair = make_lair(BURNING)
+    lair = await make_lair(BURNING)
     screen = Screen(lair)
     if phase == "sign_up":
         await lair.open()
@@ -834,7 +971,7 @@ async def test_a_cancelled_fight_costs_nothing(make_lair: MakeLair, fights: Figh
 
 
 async def test_a_fight_waiting_for_duels_can_be_cancelled(make_lair: MakeLair, fights: Fights):
-    lair = make_lair(CONFIG + "[settings.duels.replay]\nintro_ms = 60000")
+    lair = await make_lair(CONFIG + "[settings.duels.replay]\nintro_ms = 60000")
     await lair.trigger("duel", ALICE)
     await lair.trigger("duel", BOB)
     await lair.open()
@@ -851,7 +988,7 @@ async def test_a_fight_waiting_for_duels_can_be_cancelled(make_lair: MakeLair, f
 
 
 async def test_without_a_boss_there_is_nothing_to_open(make_lair: MakeLair, fights: Fights):
-    make_lair("")
+    await make_lair("", None)
     assert fights().status().boss is None
-    with pytest.raises(BossFightRefused, match="No boss is set"):
+    with pytest.raises(BossFightRefused, match="No boss fight is set up"):
         await fights().open_now()

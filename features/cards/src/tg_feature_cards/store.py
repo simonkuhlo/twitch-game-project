@@ -5,7 +5,8 @@ These functions take a ``sqlite3.Connection`` and run on the storage thread, via
 
 Cards, characters and slot groups are stored by id only. The collections say what
 they are, so renaming a card changes it everywhere. Rows that refer to something no longer
-in the catalog are kept, but ignored (see :func:`~tg_feature_cards.domain.clean_loadout`).
+in the catalog, or to a card players can't use any more, are kept, but ignored (see
+:meth:`~tg_feature_cards.domain.Catalog.player_loadout`).
 """
 
 import logging
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from tg_contracts import Viewer
-from tg_feature_cards.domain import Card, Catalog, Loadout, auto_equip, clean_loadout
+from tg_feature_cards.domain import Card, Catalog, Loadout
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,13 @@ MIGRATIONS = [
         PRIMARY KEY (fight_id, player_id)
     );
     CREATE INDEX boss_fighters_by_player ON boss_fighters (player_id);
+    """,
+    # 4: who the next boss fight is set up with.
+    """
+    CREATE TABLE boss_setup (
+        id INTEGER PRIMARY KEY CHECK (id = 1),  -- there is only one
+        setup TEXT NOT NULL  -- JSON, see bosses/setup.py
+    );
     """,
 ]
 
@@ -162,10 +170,8 @@ def ensure_player(db: sqlite3.Connection, catalog: Catalog, viewer: Viewer, *, e
     if equip:
         owned = inventory_of(db, viewer.id)
         character = catalog.active_character(active_character_id(db, viewer.id), owned)
-        loadout = clean_loadout(
-            character, loadout_of(db, viewer.id, character.id), catalog.card_by_id
-        )
-        for slot, card_id in auto_equip(character, loadout, owned, cards, catalog.card_by_id):
+        loadout = catalog.player_loadout(character, loadout_of(db, viewer.id, character.id))
+        for slot, card_id in catalog.equip_new(character, loadout, owned, cards):
             append_to_loadout(db, viewer.id, character.id, slot, card_id)
     return True
 
@@ -263,9 +269,8 @@ def receive_cards(
         return []
     owned = inventory_of(db, viewer.id)
     character = catalog.active_character(active_character_id(db, viewer.id), owned)
-    stored = loadout_of(db, viewer.id, character.id)
-    loadout = clean_loadout(character, stored, catalog.card_by_id)
-    added = auto_equip(character, loadout, owned, cards, catalog.card_by_id)
+    loadout = catalog.player_loadout(character, loadout_of(db, viewer.id, character.id))
+    added = catalog.equip_new(character, loadout, owned, cards)
     for slot, card_id in added:
         append_to_loadout(db, viewer.id, character.id, slot, card_id)
     return added
@@ -280,7 +285,7 @@ def player_view(
     :meth:`~tg_feature_cards.domain.Catalog.active_character`), else the default."""
     owned = inventory_of(db, player_id)
     character = catalog.active_character(active_character_id(db, player_id), owned)
-    loadout = clean_loadout(character, loadout_of(db, player_id, character.id), catalog.card_by_id)
+    loadout = catalog.player_loadout(character, loadout_of(db, player_id, character.id))
     return owned, character.id, loadout
 
 
@@ -438,6 +443,16 @@ class BossFightRecord:
     boss_health: float
     boss_max_health: float
     fighters: tuple[BossFighterRecord, ...]
+
+
+def boss_setup(db: sqlite3.Connection) -> str | None:
+    """Who the next boss fight is set up with, as saved (JSON). ``None``: nobody yet."""
+    row: tuple[str] | None = db.execute("SELECT setup FROM boss_setup").fetchone()
+    return None if row is None else row[0]
+
+
+def save_boss_setup(db: sqlite3.Connection, setup: str) -> None:
+    db.execute("INSERT OR REPLACE INTO boss_setup (id, setup) VALUES (1, ?)", (setup,))
 
 
 def record_boss_fight(db: sqlite3.Connection, fight: BossFightRecord) -> None:

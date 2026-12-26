@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from tg_feature_cards.domain import Loadout, is_equipable
+from tg_feature_cards.domain.cards import FighterKind
 from tg_feature_cards.player_api import (
     CardInfo,
     RarityInfo,
@@ -30,6 +31,7 @@ class ContenderRequest(BaseModel):
 class CatalogCharacter(BaseModel):
     id: str
     name: str
+    kind: FighterKind
     slots: list[SlotInfo]
 
 
@@ -44,6 +46,7 @@ class CatalogCard(BaseModel):
 
 class CatalogSummary(BaseModel):
     characters: list[CatalogCharacter]
+    """Whoever can fight: characters first, then bosses."""
     rarities: list[RarityInfo]
     """From most common to rarest."""
     cards: list[CardInfo]
@@ -66,9 +69,10 @@ def add_catalog_routes(router: APIRouter, settings: CardsGame) -> None:
                 CatalogCharacter(
                     id=c.id,
                     name=c.name,
+                    kind=c.kind,
                     slots=slot_infos(c),
                 )
-                for c in settings.characters
+                for c in settings.fighters
             ],
             rarities=[
                 RarityInfo(key=key, name=rarity.name, color=rarity.color)

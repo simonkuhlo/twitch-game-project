@@ -12,7 +12,7 @@ from tg_contracts import TriggerSpec
 from tg_feature_cards import store
 from tg_feature_cards.collections.library import CollectionLibrary, assemble
 from tg_feature_cards.collections.rewards import OPEN_PACK, check_packs_left, trigger_name
-from tg_feature_cards.domain import Collection, collection_of
+from tg_feature_cards.domain import Collection, collection_of, is_playable
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
 from tg_feature_cards.settings import CardsSettings
 from tg_runtime import ConfigError, FeatureStorage, NoReplyError
@@ -116,7 +116,7 @@ class CollectionAdmin:
             used_by=used_by,
             needed=collection_id in settings.collections
             and not any(
-                card.kind == "character"
+                is_playable(card, others[other].rarities)
                 for other in settings.collections
                 if other in others
                 for card in others[other].cards

@@ -1,5 +1,8 @@
 """Boss fights: sign-up, the fight in real time, and its result.
 
+0. An admin has set up who fights: the boss and, if they like, allies (:mod:`.setup`). They
+   fight from the start and never decide anything: without viewers, there is no fight, and when
+   all viewers are dead, it is lost.
 1. ``open_boss_fight`` opens the sign-up. From then on until the end, ``join_boss_fight`` is
    available, and there are no duels.
 2. After ``sign_up_seconds``, and once the last duel replay has played, the fight starts with
@@ -34,9 +37,16 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 
+from pydantic import ValidationError
+
 from tg_contracts import ActionTriggered, ServiceStateChanged, Viewer
 from tg_feature_cards import store
-from tg_feature_cards.bosses.settings import BossFightSettings
+from tg_feature_cards.bosses.setup import (
+    BossFighters,
+    BossSetup,
+    boss_fighters,
+    setup_problems,
+)
 from tg_feature_cards.bosses.stage import LIVE_CUE, BossFightStage, Outcome
 from tg_feature_cards.bosses.status import BossFighterStatus, BossFightStatus
 from tg_feature_cards.domain.combat import (
@@ -44,7 +54,6 @@ from tg_feature_cards.domain.combat import (
     Combatant,
     CombatEnded,
     CombatResult,
-    combatant,
 )
 from tg_feature_cards.duels.stream import Duels
 from tg_feature_cards.fighters import read_fighter, read_viewer
@@ -64,6 +73,14 @@ BOSS = 1
 
 class BossFightRefused(Exception):
     """What an admin wants isn't possible now. The text says why."""
+
+
+class BossSetupRefused(Exception):
+    """There can't be a fight with this setup."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__(" ".join(problems))
+        self.problems = problems
 
 
 class _Cancelled(Exception):
@@ -89,6 +106,7 @@ class _Running:
 @dataclass(eq=False, kw_only=True)
 class _BossFight:
     boss: Combatant
+    allies: tuple[Combatant, ...]
     watch: Stopwatch
     """Runs from the opening of the sign-up, except while the fight is paused."""
     stage: BossFightStage
@@ -107,6 +125,7 @@ class _BossFight:
 
     @property
     def team(self) -> list[Combatant]:
+        """The viewers."""
         return [entry.fighter for entry in self.entries.values()]
 
     def check(self) -> None:
@@ -140,7 +159,10 @@ class BossFights:
         self._duels = duels
         self._settings = game.boss_fight
         self._texts = game.boss_fight.texts
-        self._boss = _boss(game, game.boss_fight)
+        self._setup: BossSetup | None = None
+        """For the next fight, as saved. The running one keeps the fighters it began with."""
+        self._next: BossFighters | None = None
+        """The fighters of the setup; ``None``: there is none, or it doesn't work any more."""
         self._rules = game.combat.model_copy(
             update={"time_limit": game.boss_fight.time_limit, "time_limit_winner": BOSS}
         )
@@ -154,10 +176,50 @@ class BossFights:
     def switch_actions(self) -> None:
         """Offer viewers what they can do now."""
         fight = self._fight
-        self._ctx.switch_action(OPEN, on=self._boss is not None and fight is None)
+        self._ctx.switch_action(OPEN, on=self._next is not None and fight is None)
         self._ctx.switch_action(
             JOIN, on=fight is not None and not fight.over and not self._is_full(fight)
         )
+
+    # --- Who fights ---
+
+    async def load_setup(self) -> None:
+        """Read the saved setup. Until then, it is as if there were none."""
+        saved = await self._storage.run(store.boss_setup)
+        if saved is None:
+            return
+        try:
+            setup = BossSetup.model_validate_json(saved)
+        except ValidationError as error:  # written by another version
+            logger.warning("The saved boss fight can't be read, set it up again: %s", error)
+            return
+        if problems := setup_problems(self._game, setup):
+            logger.warning(
+                "There can't be a boss fight until it is set up again on the %s page: %s",
+                self._game.boss_fight_title,
+                " ".join(problems),
+            )
+        self._use(setup)
+
+    async def save_setup(self, setup: BossSetup) -> None:
+        """Set up the next fight. Raises :class:`BossSetupRefused`."""
+        if problems := setup_problems(self._game, setup):
+            raise BossSetupRefused(problems)
+        await self._storage.run(partial(store.save_boss_setup, setup=setup.model_dump_json()))
+        self._use(setup)
+
+    def setup(self) -> tuple[BossSetup | None, list[str]]:
+        """The saved setup, and why there can't be a fight with it."""
+        problems = [] if self._setup is None else setup_problems(self._game, self._setup)
+        return self._setup, problems
+
+    def _use(self, setup: BossSetup) -> None:
+        self._setup = setup
+        works = not setup_problems(self._game, setup)
+        self._next = boss_fighters(self._game, setup) if works else None
+        self.switch_actions()
+
+    # --- Opening ---
 
     async def open(self, event: ActionTriggered) -> None:
         """Open the sign-up."""
@@ -171,13 +233,15 @@ class BossFights:
     async def open_now(self) -> None:
         """Open the sign-up. Like the other methods for admins, this may raise
         :class:`BossFightRefused`."""
-        if self._boss is None:
-            raise BossFightRefused("No boss is set.")
         if self._fight is not None:
             raise BossFightRefused("There is a boss fight already.")
+        if self._next is None:
+            _, problems = self.setup()
+            raise BossFightRefused(" ".join(["No boss fight is set up.", *problems]))
+        boss, allies = self._next.boss, self._next.allies
         watch = Stopwatch(self._now)
-        stage = BossFightStage(self._ctx, self._game, self._boss, watch)
-        fight = self._fight = _BossFight(boss=self._boss, watch=watch, stage=stage)
+        stage = BossFightStage(self._ctx, self._game, boss, allies, watch)
+        fight = self._fight = _BossFight(boss=boss, allies=allies, watch=watch, stage=stage)
         self.switch_actions()
         await self._duels.pause()
         logger.info("Sign-up for the fight against %s is open", fight.boss.name)
@@ -208,9 +272,10 @@ class BossFights:
     # --- Admins ---
 
     def status(self) -> BossFightStatus:
-        boss, fight = self._boss, self._fight
+        fight = self._fight
+        shown = fight or self._next
         status = BossFightStatus(
-            boss=boss and boss.name, phase="none", places=self._settings.max_fighters
+            boss=shown and shown.boss.name, phase="none", places=self._settings.max_fighters
         )
         if fight is None:
             return status
@@ -231,17 +296,19 @@ class BossFights:
         status.paused = not fight.watch.running and not fight.over
         if until is not None:
             status.seconds_left = max(until - fight.watch.time, 0)
-        for fighter in fight.team:
+
+        def shown_fighter(fighter: Combatant) -> BossFighterStatus:
             now, most = health.get(fighter.id, (None, None))
-            status.fighters.append(
-                BossFighterStatus(
-                    id=fighter.id,
-                    name=fighter.name,
-                    character=fighter.character.name,
-                    health=now,
-                    max_health=most,
-                )
+            return BossFighterStatus(
+                id=fighter.id,
+                name=fighter.name,
+                character=fighter.character.name,
+                health=now,
+                max_health=most,
             )
+
+        status.fighters = [shown_fighter(fighter) for fighter in fight.team]
+        status.allies = [shown_fighter(ally) for ally in fight.allies]
         return status
 
     def start(self) -> None:
@@ -412,7 +479,9 @@ class BossFights:
         team = fight.team
         if team:
             seed = self._rng.randrange(2**31)
-            combat = Combat([team, [fight.boss]], self._rules, random.Random(seed))
+            combat = Combat(
+                [[*team, *fight.allies], [fight.boss]], self._rules, random.Random(seed)
+            )
             fight.running = _Running(combat=combat, seed=seed, started=fight.watch.time)
             self.switch_actions()
             logger.info(
@@ -513,16 +582,6 @@ def _outcome(result: CombatResult) -> store.BossFightOutcome:
     return "time_up" if is_late else "lost"
 
 
-def _boss(game: CardsGame, settings: BossFightSettings) -> Combatant | None:
-    if settings.boss is None:
-        return None
-    character = game.character_by_id[settings.boss]
-    # Not a possible viewer id, so it can't be mixed up with a fighter.
-    return combatant(
-        character.name, character, settings.loadout, game.card_by_id, id=f"boss:{character.id}"
-    )
-
-
 def setup_boss_fights(
     ctx: FeatureContext[CardsSettings],
     storage: FeatureStorage,
@@ -536,6 +595,7 @@ def setup_boss_fights(
     """Register the boss fight's actions. ``rng``, ``now`` and ``sleep`` can be replaced in
     tests."""
     fights = BossFights(ctx, storage, game, duels, rng=rng or random.Random(), now=now, sleep=sleep)
+    ctx.on_start(fights.load_setup)
     ctx.subscribe(ServiceStateChanged, fights.on_service_state)
     ctx.action(OPEN, fights.open)
     ctx.action(JOIN, fights.join)

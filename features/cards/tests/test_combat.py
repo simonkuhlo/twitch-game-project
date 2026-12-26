@@ -1362,3 +1362,15 @@ def test_heal_and_damage_in_the_printed_timeline():
     hurt = DamageDealt(t=1, fighter="A", source="B", card="x", damage=5, health=45)
     assert format_event(healed, {}) == "   1.00s  A: healed 5 to 50 by B's x"
     assert format_event(hurt, {}) == "   1.00s  A: 5 damage, at 45, by B's x"
+
+
+def test_a_side_with_only_support_left_has_lost():
+    gun = (weapon(damage=60, accuracy=100, max_loaded_ammo=0),)
+    helper = replace(fighter("Helper"), support=True)
+    combat = Combat([[fighter("Foe", gun)], [fighter("Hero"), helper]], RULES, _rng())
+    combat.advance(1000)
+    result = combat.result()
+    assert result.winner == 0
+    assert "Hero" in {e.fighter for e in of_type(result, Died)}
+    with pytest.raises(ValueError, match="only support"):
+        Combat([[fighter("Foe", gun)], [helper]], RULES, _rng())

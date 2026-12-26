@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
 from tg_feature_cards.admin.catalog import ContenderRequest
-from tg_feature_cards.domain import Card, Loadout, Pack, roll_pack
+from tg_feature_cards.domain import Card, Loadout, Pack
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
 from tg_feature_cards.duels.queue import ArenaFull
@@ -101,7 +101,7 @@ def add_simulator_routes(
                 raise HTTPException(422, [f"Unknown card id {card_id!r}." for card_id in unknown])
             cards = [settings.card_by_id[card_id] for card_id in body.cards]
         else:
-            cards = roll_pack(pack, settings.cards, rng)
+            cards = settings.roll(pack, rng)
         await preview_pack(viewer=body.viewer, pack=pack, cards=cards)
         logger.info(
             "Admin %s previewed pack %s (%d cards)",
@@ -152,7 +152,8 @@ def add_simulator_routes(
     async def random_fighters(  # pyright: ignore[reportUnusedFunction]
         count: Annotated[int, Query(ge=1, le=100)] = 1,
     ) -> list[RandomFighter]:
-        """Random characters with random cards that fit them."""
+        """Random characters with random cards that fit them. No bosses, and nothing players
+        can't use."""
         picked = [random_loadout(settings, rng) for _ in range(count)]
         return [RandomFighter(character=c, loadout=loadout) for c, loadout in picked]
 

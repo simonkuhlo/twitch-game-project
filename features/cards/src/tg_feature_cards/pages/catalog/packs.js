@@ -4,11 +4,14 @@
 import { html, useState, navigate, Choice, DataTable, SearchBox } from "/static/player.js";
 import { NumberField } from "../fields.js";
 import { RewardEditor, useRewards } from "./reward.js";
+import { availabilityOf } from "./availability.js";
 import { EditorHead, Refusal, slug, useDraft, useSave } from "./saving.js";
 import { ImageField } from "./sharing.js";
 
-const drops = (pack, card) => (!pack.cards?.length && !pack.kinds?.length)
-  || (pack.cards || []).includes(card.id) || (pack.kinds || []).includes(card.kind);
+const isObtainable = (card, rarities) => availabilityOf(card, rarities) !== "unobtainable";
+
+const drops = (pack, card, rarities) => isObtainable(card, rarities) && ((!pack.cards?.length && !pack.kinds?.length)
+  || (pack.cards || []).includes(card.id) || (pack.kinds || []).includes(card.kind));
 
 const percent = (weight, weights) => {
   const total = Object.values(weights).reduce((sum, w) => sum + (w || 0), 0);
@@ -17,7 +20,7 @@ const percent = (weight, weights) => {
 
 export function PackList({ base, loaded }) {
   const { data, error } = useRewards(loaded);
-  const { packs = [], cards = [] } = loaded.collection;
+  const { packs = [], cards = [], rarities } = loaded.collection;
   const price = (pack) => {
     const info = data?.packs.find((p) => p.id === `${loaded.id}/${pack.id}`);
     if (!info) return "";
@@ -26,7 +29,7 @@ export function PackList({ base, loaded }) {
   };
   const columns = [
     { key: "name", title: "Name", cell: (p) => html`<a href=${`${base}/packs/${p.id}`}>${p.name}</a>` },
-    { key: "cards", title: "Different cards", numeric: true, cell: (p) => cards.filter((c) => drops(p, c) && p.rarities?.[c.rarity] > 0).length },
+    { key: "cards", title: "Different cards", numeric: true, cell: (p) => cards.filter((c) => drops(p, c, rarities) && p.rarities?.[c.rarity] > 0).length },
     { key: "price", title: "Opened with", cell: price },
   ];
   return html`
@@ -100,7 +103,7 @@ function Editor({ initial, version, base, loaded, setImages, reload, onSaved }) 
         </div>
         <${Amounts} amounts=${pack.amounts} onChange=${(amounts) => update({ amounts })} />
         <${Chances} pack=${pack} cards=${cards} rarities=${rarities} onChange=${(next) => update({ rarities: next })} />
-        <${Contents} pack=${pack} cards=${cards} kinds=${loaded.kind_names} update=${update} />
+        <${Contents} pack=${pack} cards=${cards} rarities=${rarities} kinds=${loaded.kind_names} update=${update} />
       </div>
     </section>`;
 }
@@ -145,7 +148,7 @@ function Chances({ pack, cards, rarities, onChange }) {
       <tbody>
         ${keys.map((key) => {
           const name = rarities[key]?.name || key;
-          const there = cards.filter((c) => c.rarity === key && drops(pack, c)).length;
+          const there = cards.filter((c) => c.rarity === key && drops(pack, c, rarities)).length;
           return html`
             <tr key=${key}>
               <td><span class="dot" style=${{ background: rarities[key]?.color || "#888" }}></span> ${name}</td>
@@ -158,14 +161,14 @@ function Chances({ pack, cards, rarities, onChange }) {
     </table>`;
 }
 
-function Contents({ pack, cards, kinds, update }) {
+function Contents({ pack, cards, rarities, kinds, update }) {
   const listed = pack.cards || [];
   const listedKinds = pack.kinds || [];
   const [chosen, setChosen] = useState(false); // "only some", but none ticked yet
   const [query, setQuery] = useState("");
   const some = chosen || listed.length > 0 || listedKinds.length > 0;
   const toggle = (key, now, value, on) => { setChosen(true); update({ [key]: on ? [...now, value] : now.filter((v) => v !== value) }); };
-  const shown = cards.filter((c) => `${c.name} ${c.id}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = cards.filter((c) => (isObtainable(c, rarities) || listed.includes(c.id)) && `${c.name} ${c.id}`.toLowerCase().includes(query.trim().toLowerCase()));
   return html`
     <h3>Which cards</h3>
     <div class="row">
@@ -178,20 +181,20 @@ function Contents({ pack, cards, kinds, update }) {
     ${some && html`
       <div class="row">
         <${SearchBox} value=${query} placeholder="Search cards" onSearch=${setQuery} />
-        <span class="muted">${listed.length + listedKinds.length === 0 ? "None ticked: every card" : `${cards.filter((c) => drops(pack, c)).length} cards`}</span>
+        <span class="muted">${listed.length + listedKinds.length === 0 ? "None ticked: every card" : `${cards.filter((c) => drops(pack, c, rarities)).length} cards`}</span>
       </div>
       <div class="pick-cards">
         ${shown.map((card) => {
           const byKind = listedKinds.includes(card.kind);
           return html`
             <label class="check" key=${card.id}><input type="checkbox" checked=${byKind || listed.includes(card.id)} disabled=${byKind && !listed.includes(card.id)}
-              onChange=${(e) => toggle("cards", listed, card.id, e.target.checked)} /> ${card.name}</label>`;
+              onChange=${(e) => toggle("cards", listed, card.id, e.target.checked)} /> ${card.name}${!isObtainable(card, rarities) && html` <span class="muted small">(unobtainable)</span>`}</label>`;
         })}
       </div>`}`;
 }
 
 function blank({ packs = [], cards = [], rarities = {} }) {
-  const used = Object.keys(rarities).filter((key) => cards.some((c) => c.rarity === key));
+  const used = Object.keys(rarities).filter((key) => cards.some((c) => c.rarity === key && isObtainable(c, rarities)));
   return {
     id: slug("New pack", packs.map((p) => p.id)), name: "New pack", amounts: { 1: 1 },
     rarities: Object.fromEntries(used.map((key) => [key, 1])), image: null,

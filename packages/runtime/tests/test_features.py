@@ -306,3 +306,18 @@ async def test_context_page_url(tmp_path: Path, config_dir: Path):
         loaded, InMemoryBus(), page_url=lambda: "http://localhost:9999/f/demo/"
     )
     assert with_url.page_url() == "http://localhost:9999/f/demo/"
+
+
+async def test_a_feature_prepares_before_the_game_starts(tmp_path: Path, config_dir: Path):
+    ctx = FeatureContext(
+        make_feature(tmp_path).load(ConfigStore(config_dir, environ={})), InMemoryBus()
+    )
+    done: list[str] = []
+
+    async def prepare() -> None:
+        done.append("prepared")
+
+    ctx.on_start(prepare)
+    assert done == []
+    await ctx.start()
+    assert done == ["prepared"]

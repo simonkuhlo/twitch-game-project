@@ -17,7 +17,8 @@ class BossFighterStatus(BaseModel):
 
 class BossFightStatus(BaseModel):
     boss: str | None
-    """Name of the boss; ``None``: none is set, so there can't be a boss fight."""
+    """Name of the boss, now or in the next fight; ``None``: there is no setup that works, so
+    there can't be a boss fight."""
     phase: Literal["none", "sign_up", "waiting", "fight", "over"]
     """``waiting``: for the last duel replays. ``over``: the result is shown, or it is just being
     cancelled; the next fight is possible once this is ``none``."""
@@ -27,6 +28,8 @@ class BossFightStatus(BaseModel):
     boss_health: float | None = None
     boss_max_health: float | None = None
     fighters: list[BossFighterStatus] = []
-    """In the order they joined."""
+    """The viewers, in the order they joined."""
+    allies: list[BossFighterStatus] = []
+    """Who else fights on their side."""
     places: int
     """``max_fighters``."""

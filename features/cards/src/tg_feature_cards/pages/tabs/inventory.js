@@ -64,6 +64,7 @@ function Silhouette({ group, rarity }) {
 
 // Which characters have the card equipped, with a way there.
 function UsedBy({ card, data }) {
+  if (card.restriction) return html`<p class="muted small">To keep, not to fight with</p>`;
   if (card.kind === "character") {
     return html`<a href=${`/f/cards/loadout/${encodeURIComponent(card.id)}`}>${card.name}'s loadout</a>`;
   }

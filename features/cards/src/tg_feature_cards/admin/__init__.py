@@ -17,6 +17,8 @@ player, by id (``404`` if the feature has never seen them); changes answer with 
 - ``DELETE /players/{id}/boss_fights/{fight}`` forget that they took part in this boss fight
 - ``DELETE /players/{id}/boss_fights``         the same for all of them
 - ``GET    /boss_fight``                       the boss fight as it is now
+- ``GET    /boss_fight/setup``                 who fights in the next one
+- ``PUT    /boss_fight/setup``                 change that
 - ``POST   /boss_fight/{command}``             ``open``, ``start``, ``pause``, ``resume`` or
   ``cancel`` it (``409`` if that isn't possible now)
 - ``GET    /catalog``                          characters and equipable cards, for loadouts
@@ -68,7 +70,7 @@ def admin_router(
         access=access,
     )
     if boss_fights is not None:
-        add_boss_fight_routes(router, boss_fights)
+        add_boss_fight_routes(router, boss_fights, max_allies=settings.boss_fight.max_allies)
     return router
 
 

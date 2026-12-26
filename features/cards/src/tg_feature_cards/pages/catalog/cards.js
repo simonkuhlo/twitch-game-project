@@ -1,6 +1,9 @@
 // The Cards tab of a collection: a list to search, filter and sort. Each card has its own page.
 
 import { html, Choice, DataTable, SearchBox, useQueryState } from "/static/player.js";
+import { availabilityOf } from "./availability.js";
+
+const isFighter = (card) => card.kind === "character" || card.kind === "boss";
 
 export function CardList({ base, loaded }) {
   const [{ q, kind, rarity, sort }, set] = useQueryState({ q: "", kind: "", rarity: "", sort: "name" });
@@ -12,7 +15,7 @@ export function CardList({ base, loaded }) {
     name: (c) => c.name.toLowerCase(),
     kind: (c) => kinds[c.kind] || c.kind,
     rarity: (c) => ranks.indexOf(c.rarity),
-    size: (c) => (c.kind === "character" ? 0 : c.size ?? 1),
+    size: (c) => (isFighter(c) ? 0 : c.size ?? 1),
     owned: (c) => owned[c.id] || 0,
   };
   const down = sort.startsWith("-");
@@ -24,10 +27,11 @@ export function CardList({ base, loaded }) {
     && (!needle || `${c.name} ${c.id}`.toLowerCase().includes(needle))).sort(order);
   const columns = [
     { key: "name", title: "Name", cell: (c) => html`
-      <span class="dot" style=${{ background: rarities[c.rarity]?.color || "#888" }}></span> <a href=${`${base}/cards/${c.id}`}>${c.name}</a>` },
+      <span class="dot" style=${{ background: rarities[c.rarity]?.color || "#888" }}></span> <a href=${`${base}/cards/${c.id}`}>${c.name}</a>
+      ${availabilityOf(c, rarities) !== "normal" && html` <span class="muted small">${loaded.restriction_names[availabilityOf(c, rarities)]}</span>`}` },
     { key: "kind", title: "Kind", cell: (c) => kinds[c.kind] || c.kind },
     { key: "rarity", title: "Rarity", cell: (c) => rarities[c.rarity]?.name || c.rarity },
-    { key: "size", title: "Size", numeric: true, cell: (c) => (c.kind === "character" ? "" : c.size ?? 1) },
+    { key: "size", title: "Size", numeric: true, cell: (c) => (isFighter(c) ? "" : c.size ?? 1) },
     { key: "owned", title: "Owned", numeric: true, cell: (c) => owned[c.id] || 0 },
   ];
   return html`
