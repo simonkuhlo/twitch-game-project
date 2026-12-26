@@ -30,6 +30,7 @@ type Stat = Literal[
     "accuracy",
     "crit_chance",
     "action_rate",
+    "threat",
     # Each weapon card's (``weapon_accuracy`` is the card's ``accuracy``):
     "damage",
     "weapon_accuracy",
@@ -59,8 +60,13 @@ type Trigger = Literal[
   fires for critical hits too).
 - ``incoming_hit`` / ``incoming_crit``: the owner is about to be hit, normally or critically
   (never both), before any damage. Effects can stop it (``block``).
-- ``damage_taken``: the owner was hit and survived.
-- ``lethal_damage``: a hit would kill the owner. Effects can still save them (``set_health``).
+- ``damage_taken``: the owner was hit, or damaged by a ``damage`` effect, and survived.
+- ``lethal_damage``: that would kill the owner. Effects can still save them (``set_health``,
+  ``heal``).
+
+What a ``damage_taken`` or ``lethal_damage`` rule causes is a reaction. It can't go on forever:
+damage dealt by a reaction fires no ``damage_taken``, and ``lethal_damage`` fires once per
+fighter until everything that followed from the first damage is over.
 """
 
 OWN_ATTACK_TRIGGERS: frozenset[Trigger] = frozenset(
@@ -71,12 +77,38 @@ OWN_ATTACK_TRIGGERS: frozenset[Trigger] = frozenset(
 BLOCKABLE_TRIGGERS: frozenset[Trigger] = frozenset({"incoming_hit", "incoming_crit"})
 """The triggers before a hit lands, which an effect can still stop."""
 
-type Target = Literal["self", "enemies", "all"]
-"""Who an effect applies to: the trait's owner, every living enemy, or every living fighter."""
+REACTION_TRIGGERS: frozenset[Trigger] = frozenset({"damage_taken", "lethal_damage"})
+"""The triggers about damage the owner took."""
+
+type Target = Literal["self", "allies", "enemies", "all"]
+"""Who an effect applies to: the trait's owner, every other living fighter of their side, every
+living enemy, or every living fighter."""
 
 STATS: tuple[Stat, ...] = get_args(Stat.__value__)
 TRIGGERS: tuple[Trigger, ...] = get_args(Trigger.__value__)
 TARGETS: tuple[Target, ...] = get_args(Target.__value__)
+
+type Preference = Literal["none", "lowest_health", "highest_health", "last_target", "most_damage"]
+"""Which enemies a fighter prefers to attack:
+
+- ``none``: nobody in particular.
+- ``lowest_health`` / ``highest_health``: who has the least or most of their max health left.
+- ``last_target``: whom they attacked last.
+- ``most_damage``: who has dealt them the most damage.
+
+What each one does is in :mod:`tg_feature_cards.domain.combat.targeting`.
+"""
+
+PREFERENCES: tuple[Preference, ...] = get_args(Preference.__value__)
+
+
+class Targeting(StrictModel):
+    """How a fighter picks whom to attack: a random living enemy, weighted by ``threat``."""
+
+    prefer: Preference = "none"
+    """The threat of these enemies is multiplied by ``strength``."""
+    strength: float = Field(default=5, ge=1)
+    """How much more likely a preferred enemy is attacked. 1: no more than the others."""
 
 
 class WeaponFilter(StrictModel):
@@ -125,12 +157,14 @@ class ModifyEffect(WeaponFilter):
     """With ``stack``: at most this many at once; one more replaces the oldest."""
     any_weapon: bool = False
     """Only in a weapon's passive: the modifier isn't limited to that weapon. Needed to change
-    ``max_health`` or other fighters."""
+    ``max_health``, ``threat`` or other fighters."""
 
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
         if self.add == 0 and self.multiply == 1:
             raise ValueError("a modify effect needs `add` or `multiply`")
+        if self.stat == "threat" and self.filters_weapons:
+            raise ValueError("`threat` involves no weapon, so it can't filter weapons")
         return self
 
 
@@ -151,6 +185,22 @@ class SetHealthEffect(StrictModel):
     """At most the owner's max health."""
 
 
+class HealEffect(StrictModel):
+    """Gives health back, up to the max health. It doesn't bring back the dead."""
+
+    type: Literal["heal"] = "heal"
+    amount: float = Field(gt=0)
+    target: Target = "self"
+
+
+class DamageEffect(StrictModel):
+    """Takes health without an attack: it always hits, never critically, and can't be blocked."""
+
+    type: Literal["damage"] = "damage"
+    amount: float = Field(gt=0)
+    target: Target = "self"
+
+
 class BlockEffect(StrictModel):
     """Stops the hit that fired an ``incoming_hit`` / ``incoming_crit`` rule: no damage, and
     no further rules of either fighter react to it as a hit."""
@@ -158,8 +208,24 @@ class BlockEffect(StrictModel):
     type: Literal["block"] = "block"
 
 
+class SetTargetingEffect(Targeting):
+    """Changes how the owner picks whom to attack. The newest one counts; when it runs out,
+    the one before it does again, and in the end the character's own ``targeting``."""
+
+    type: Literal["set_targeting"] = "set_targeting"
+    duration: float | None = Field(default=None, gt=0)
+    """Seconds of combat time. Omitted: until the fight ends."""
+
+
 type Effect = Annotated[
-    ModifyEffect | ResetEffect | SetHealthEffect | BlockEffect, Field(discriminator="type")
+    ModifyEffect
+    | ResetEffect
+    | SetHealthEffect
+    | HealEffect
+    | DamageEffect
+    | BlockEffect
+    | SetTargetingEffect,
+    Field(discriminator="type"),
 ]
 
 
@@ -193,6 +259,13 @@ class TraitRule(WeaponFilter):
             isinstance(effect, BlockEffect) for effect in self.effects
         ):
             raise ValueError("`block` only works with `incoming_hit` or `incoming_crit`")
+        if self.on == "combat_start" and any(
+            isinstance(effect, HealEffect | DamageEffect) for effect in self.effects
+        ):
+            raise ValueError(
+                "`heal` and `damage` don't work with `combat_start`: everybody starts with "
+                "full health"
+            )
         return self
 
 
@@ -231,10 +304,10 @@ def check_weapon_passive(passive: Passive, weapon_type: str, action_type: str) -
         for effect in rule.effects:
             if not isinstance(effect, ModifyEffect) or effect.any_weapon:
                 continue
-            if effect.stat == "max_health" or effect.target != "self":
+            if effect.stat in ("max_health", "threat") or effect.target != "self":
                 raise ValueError(
-                    "a weapon's passive changes only that weapon; `max_health` and other "
-                    "targets need `any_weapon = true` on the effect"
+                    "a weapon's passive changes only that weapon; `max_health`, `threat` "
+                    "and other targets need `any_weapon = true` on the effect"
                 )
             if not effect.matches(weapon_type, action_type):
                 raise ValueError(

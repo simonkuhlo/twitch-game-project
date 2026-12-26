@@ -287,6 +287,35 @@ def test_replay_times_follow_combat_time_and_speed():
     ]
 
 
+def test_replay_shows_healing_and_damage_without_an_attack():
+    card = TraitCard.model_validate(
+        {
+            "id": "brawler",
+            "name": "Brawler",
+            "kind": "trait",
+            "rarity": "common",
+            "rules": [
+                {
+                    "on": "damage_taken",
+                    "effects": [
+                        {"type": "heal", "amount": 15},
+                        {"type": "damage", "amount": 7, "target": "enemies"},
+                    ],
+                }
+            ],
+        }
+    )
+    a = Combatant(name="Alice", character=character(), weapons=(GUN,))
+    b = Combatant(name="Bob", character=character(), traits=(card,))
+    result = simulate([[a], [b]], CombatRules(time_limit=1.5), random.Random(1))
+    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
+    alice, bob = data["fighters"]
+    assert times(bob["numbers"], "text", "heal") == [(1000, "-40", False), (1000, "+15", True)]
+    assert times(bob["health"], "value") == [(1000, 60), (1000, 75)]
+    assert times(alice["numbers"], "text", "heal") == [(1000, "-7", False)]
+    assert times(alice["health"], "value") == [(1000, 93)]
+
+
 def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=1).ms_per_second(100) == 1000
     assert ReplaySettings(speed=1, max_seconds=20).ms_per_second(10) == 1000

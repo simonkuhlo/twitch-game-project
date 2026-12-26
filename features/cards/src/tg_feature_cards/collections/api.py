@@ -30,9 +30,11 @@ from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, 
 from tg_feature_cards.domain.traits import (
     BLOCKABLE_TRIGGERS,
     OWN_ATTACK_TRIGGERS,
+    PREFERENCES,
     STATS,
     TARGETS,
     TRIGGERS,
+    Preference,
     Stat,
     Target,
     Trigger,
@@ -81,6 +83,7 @@ class RuleOptions(BaseModel):
     triggers: list[Trigger] = list(TRIGGERS)
     stats: list[Stat] = list(STATS)
     targets: list[Target] = list(TARGETS)
+    preferences: list[Preference] = list(PREFERENCES)
     own_attacks: list[Trigger] = [t for t in TRIGGERS if t in OWN_ATTACK_TRIGGERS]
     """Those about the owner's own attacks."""
     blockable: list[Trigger] = [t for t in TRIGGERS if t in BLOCKABLE_TRIGGERS]

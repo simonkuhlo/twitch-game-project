@@ -257,6 +257,7 @@
 /* Neighbours in time get other places. */
 .duel-numbers > b:nth-child(3n + 2) { --spread: 0; }
 .duel-numbers > b:nth-child(3n) { --spread: 1; }
+.duel-numbers > b[data-heal="true"] { color: var(--duel-saved); }
 .duel-numbers > b[data-crit="true"] { color: var(--duel-crit); font-size: 50px; }
 
 .duel-effect { position: absolute; inset: -4px; opacity: 0; }

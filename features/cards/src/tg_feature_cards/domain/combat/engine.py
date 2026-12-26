@@ -19,9 +19,11 @@ How a fight runs:
    their max health.
 3. Every fighter loops: wait for the action rate, then act. The action is *Use weapon* with
    the first ready weapon in slot order; without one, the fighter does nothing and waits
-   again. The wait after an attack counts modifiers filtered to the weapon just used.
-4. The fight ends when only one side has living fighters (``victory``), or after
-   ``time_limit`` seconds (``time_limit``: a draw, unless the rules name a winner).
+   again. The wait after an attack counts modifiers filtered to the weapon just used. Every
+   attack picks its target anew, see :mod:`.targeting`.
+4. The fight ends when only one side has living fighters (``victory``), when nobody is left
+   (``no_survivors``: a draw), or after ``time_limit`` seconds (``time_limit``: a draw, unless
+   the rules name a winner).
 
 At the same moment, weapon timers and expiring modifiers come before actions, so a weapon
 that gets ready at 2.0 s can be used by an action at 2.0 s.
@@ -44,6 +46,7 @@ from tg_feature_cards.domain.base import StrictModel
 from tg_feature_cards.domain.cards import Card, Character, TraitCard, WeaponCard, rules_of
 from tg_feature_cards.domain.characters import clean_loadout
 from tg_feature_cards.domain.combat.stats import Modifier, base_value, evaluate
+from tg_feature_cards.domain.combat.targeting import Candidate, target_weights
 from tg_feature_cards.domain.combat.timeline import (
     Attack,
     CardBurned,
@@ -51,28 +54,38 @@ from tg_feature_cards.domain.combat.timeline import (
     CombatResult,
     CombatStarted,
     Cycling,
+    DamageDealt,
     Died,
+    EndReason,
     FighterInfo,
     FighterJoined,
+    Healed,
     HealthSet,
     Idled,
     ModifierAdded,
     ModifierEnded,
     Reloaded,
     Reloading,
+    TargetingEnded,
+    TargetingSet,
     TimelineEvent,
     TraitFired,
     Waiting,
 )
 from tg_feature_cards.domain.traits import (
     OWN_ATTACK_TRIGGERS,
+    REACTION_TRIGGERS,
     BlockEffect,
+    DamageEffect,
     Effect,
+    HealEffect,
     ModifyEffect,
     ResetEffect,
     SetHealthEffect,
+    SetTargetingEffect,
     Stat,
     Target,
+    Targeting,
     TraitRule,
     Trigger,
     WeaponFilter,
@@ -200,10 +213,18 @@ class _Fighter:
     """Position in the initiative order."""
     health: float = 0
     alive: bool = True
+    falling: bool = False
+    """Their ``lethal_damage`` rules are running, which decide whether they die."""
     blocking: bool = False
     """A ``block`` effect stops the hit being resolved right now."""
     modifiers: list[Modifier] = field(default_factory=list[Modifier])
     burned: list[str] = field(default_factory=list[str])
+    targeting: list[SetTargetingEffect] = field(default_factory=list[SetTargetingEffect])
+    """Active ``set_targeting`` effects; the last one counts."""
+    last_target: str | None = None
+    """Id of the fighter they attacked last."""
+    damage_from: dict[str, float] = field(default_factory=dict[str, float])
+    """Fighter id → health they took from this fighter."""
 
 
 def _fighter(c: Combatant, side: int) -> _Fighter:
@@ -260,6 +281,12 @@ class Combat:
         self.sequence = 0
         self.winner: int | None = None
         self.ended = False
+        self.reactions = 0
+        """How many rules about damage are running, one inside the other."""
+        self.landing = False
+        """A shot is about to land, and does whatever happens before it."""
+        self.fallen: set[str] = set()
+        """Whose ``lethal_damage`` rules have fired since the first of these reactions."""
         self.fighters = [
             _fighter(c, side_index) for side_index, side in enumerate(sides) for c in side
         ]
@@ -360,7 +387,7 @@ class Combat:
             timeline=tuple(self.events),
         )
 
-    def end(self, winner: int | None, reason: Literal["victory", "time_limit"]) -> None:
+    def end(self, winner: int | None, reason: EndReason) -> None:
         self.ended = True
         self.winner = winner
         self.emit(CombatEnded(t=self.now, winner=winner, reason=reason))
@@ -440,17 +467,16 @@ class Combat:
 
     def use_weapon(self, fighter: _Fighter, weapon: _Weapon) -> None:
         """The steps of *Use weapon* from the design doc."""
-        target = next(
-            (f for f in self.fighters if f.alive and f.side != fighter.side), None
-        )  # simplest targeting: the first living enemy
-        if target is None:
-            return
         card = weapon.card
         self.fire(fighter, "before_attack", weapon)
+        target = self.pick_target(fighter) if fighter.alive and not self.ended else None
+        if target is None:
+            return
         # 1. Check prerequisites: no ammo → straight to the end (reload).
         if weapon.ammo is not None and weapon.ammo <= 0:
             self.end_action(fighter, weapon)
             return
+        fighter.last_target = target.id
         # 2. Use one ammo, unless infinite.
         if weapon.ammo is not None:
             weapon.ammo -= 1
@@ -469,7 +495,14 @@ class Combat:
                 damage *= self.stat(fighter, "crit_multiplier", weapon)
             # The target's traits may block the hit.
             target.blocking = False
+            self.landing = True
             self.fire(target, "incoming_crit" if crit else "incoming_hit", weapon)
+            self.landing = False
+            if not target.alive:  # by their own rules: nobody left to hit
+                self.check_end()
+                if fighter.alive and not self.ended:
+                    self.end_action(fighter, weapon)
+                return
         blocked = hit and target.blocking
         if blocked:
             damage = 0.0
@@ -490,37 +523,73 @@ class Combat:
             )
         )
         if blocked:
-            pass  # neither a hit nor a miss for anybody's traits
+            self.check_end()  # neither a hit nor a miss for anybody's traits
         elif hit:
             # 6. Apply damage.
-            self.damage(target, damage, weapon=weapon)
-            if self.ended:
-                return
+            self.hurt(target, damage, by=fighter, weapon=weapon)
+            self.check_end()
             self.fire(fighter, "hit", weapon)
             if crit:
                 self.fire(fighter, "crit", weapon)
         else:
             self.fire(fighter, "miss", weapon)
+        if self.ended or not fighter.alive:
+            return
         # 7. End action: cycle, or reload when out of ammo.
         self.end_action(fighter, weapon)
         self.fire(fighter, "after_attack", weapon)
 
-    def damage(self, target: _Fighter, amount: float, *, weapon: _Weapon) -> None:
-        target.health -= amount
-        if target.health > 0:
-            self.fire(target, "damage_taken", weapon)
-            return
-        target.health = 0
-        self.fire(target, "lethal_damage", weapon)
-        if target.health <= 0:
-            self.die(target)
+    def pick_target(self, attacker: _Fighter) -> _Fighter | None:
+        """A random living enemy, see :mod:`.targeting`. ``None``: there is none."""
+        enemies = self.targets(attacker, "enemies")
+        if len(enemies) <= 1:  # nothing to roll
+            return next(iter(enemies), None)
+        candidates = [
+            Candidate(
+                threat=self.stat(enemy, "threat"),
+                health=enemy.health / self.stat(enemy, "max_health"),
+                damage_dealt=attacker.damage_from.get(enemy.id, 0),
+                last_target=enemy.id == attacker.last_target,
+            )
+            for enemy in enemies
+        ]
+        targeting: Targeting = attacker.character.targeting
+        if attacker.targeting:
+            targeting = attacker.targeting[-1]
+        return self.rng.choices(enemies, target_weights(candidates, targeting))[0]
 
-    def die(self, fighter: _Fighter) -> None:
-        fighter.alive = False
-        self.emit(Died(t=self.now, fighter=fighter.id))
+    def hurt(
+        self, target: _Fighter, amount: float, *, by: _Fighter, weapon: _Weapon | None = None
+    ) -> None:
+        """Take health and run what follows from it. ``weapon``: only for an attack. Call
+        :meth:`check_end` once everybody hit at the same time has been hurt."""
+        dealt = min(amount, target.health)
+        target.damage_from[by.id] = target.damage_from.get(by.id, 0) + dealt
+        target.health -= dealt
+        if target.health > 0:
+            if not self.reactions:
+                self.fire(target, "damage_taken", weapon)
+            return
+        if target.falling:
+            return  # hit again by what their own fall caused: decided when that is over
+        if target.id not in self.fallen:
+            target.falling = True
+            self.fire(target, "lethal_damage", weapon)
+            target.falling = False
+        if target.health <= 0:
+            target.alive = False
+            self.emit(Died(t=self.now, fighter=target.id))
+
+    def check_end(self) -> None:
+        """End the fight if at most one side is left. Not during a reaction or before a shot
+        lands: whoever is falling isn't dead yet, and may take the last enemy along."""
+        if self.ended or self.reactions or self.landing:
+            return
         standing = {f.side for f in self.fighters if f.alive}
-        if len(standing) <= 1:
-            self.end(next(iter(standing), None), "victory")
+        if not standing:
+            self.end(None, "no_survivors")
+        elif len(standing) == 1:
+            self.end(standing.pop(), "victory")
 
     # --- Weapon states: ready → cycling → ready, or ready → reloading → cycling → ready ---
 
@@ -572,6 +641,18 @@ class Combat:
     def fire(self, owner: _Fighter, trigger: Trigger, weapon: _Weapon | None = None) -> None:
         """Run the owner's rules for ``trigger``, in the order of ``owner.sources``.
         ``weapon``: the one attacking, the owner's or the one the owner is attacked with."""
+        if trigger not in REACTION_TRIGGERS:
+            self.run_rules(owner, trigger, weapon)
+            return
+        if trigger == "lethal_damage":
+            self.fallen.add(owner.id)
+        self.reactions += 1
+        self.run_rules(owner, trigger, weapon)
+        self.reactions -= 1
+        if not self.reactions:
+            self.fallen.clear()
+
+    def run_rules(self, owner: _Fighter, trigger: Trigger, weapon: _Weapon | None) -> None:
         weapon_type = weapon.card.weapon_type if weapon else None
         action_type = weapon.card.action_type if weapon else None
         for source in owner.sources:
@@ -589,6 +670,8 @@ class Combat:
                 and weapon is not source.weapon
             )
             for index, rule in enumerate(source.rules):
+                if self.ended or not owner.alive:  # through an effect of an earlier rule
+                    return
                 if rule.on != trigger or not rule.matches(weapon_type, action_type):
                     continue
                 if other_weapon and not rule.any_weapon:
@@ -601,18 +684,25 @@ class Combat:
                     continue
                 source.fires[index] += 1
                 self.emit(TraitFired(t=self.now, fighter=owner.id, card=card.id, trigger=trigger))
-                for effect in rule.effects:
-                    self.apply(owner, source, effect)
-                if card.kind == "burn_trait":
+                burns = card.kind == "burn_trait"
+                if burns:
                     source.burned = True
                     owner.burned.append(card.id)
                     self.emit(CardBurned(t=self.now, fighter=owner.id, card=card.id))
+                for effect in rule.effects:
+                    if not self.ended:
+                        self.apply(owner, source, effect)
+                if burns:
                     break
 
     def targets(self, owner: _Fighter, target: Target) -> list[_Fighter]:
         match target:
             case "self":
-                return [owner]
+                return [owner] if owner.alive else []
+            case "allies":
+                return [
+                    f for f in self.fighters if f.alive and f.side == owner.side and f is not owner
+                ]
             case "enemies":
                 return [f for f in self.fighters if f.alive and f.side != owner.side]
             case "all":
@@ -645,13 +735,86 @@ class Combat:
                         )
             case BlockEffect():
                 owner.blocking = True
+            case HealEffect():
+                for target in self.targets(owner, effect.target):
+                    self.heal(target, effect.amount, owner, source)
+            case DamageEffect():
+                for target in self.targets(owner, effect.target):
+                    if not target.alive:  # died from what an earlier one's damage caused
+                        continue
+                    self.emit(
+                        DamageDealt(
+                            t=self.now,
+                            fighter=target.id,
+                            source=owner.id,
+                            card=source.card.id,
+                            damage=effect.amount,
+                            health=max(target.health - effect.amount, 0),
+                        )
+                    )
+                    self.hurt(target, effect.amount, by=owner)
+                self.check_end()
+            case SetTargetingEffect():
+                self.set_targeting(owner, source, effect)
             case SetHealthEffect():
+                if not owner.alive:
+                    return
                 owner.health = min(effect.health, self.stat(owner, "max_health"))
                 self.emit(
                     HealthSet(
                         t=self.now, fighter=owner.id, card=source.card.id, health=owner.health
                     )
                 )
+
+    def heal(self, target: _Fighter, amount: float, owner: _Fighter, source: _Source) -> None:
+        missing = self.stat(target, "max_health") - target.health
+        if not target.alive or missing <= 0:
+            return
+        healed = min(amount, missing)
+        target.health += healed
+        self.emit(
+            Healed(
+                t=self.now,
+                fighter=target.id,
+                source=owner.id,
+                card=source.card.id,
+                amount=healed,
+                health=target.health,
+            )
+        )
+
+    def set_targeting(self, owner: _Fighter, source: _Source, effect: SetTargetingEffect) -> None:
+        # A copy: the same effect can be active twice, and each has to end on its own.
+        active = effect.model_copy()
+        if effect.duration is None:
+            owner.targeting.clear()  # those before it can't count again
+        owner.targeting.append(active)
+        until = None if effect.duration is None else round(self.now + effect.duration, 6)
+        self.emit(
+            TargetingSet(
+                t=self.now,
+                fighter=owner.id,
+                card=source.card.id,
+                prefer=effect.prefer,
+                strength=effect.strength,
+                until=until,
+            )
+        )
+        if effect.duration is None:
+            return
+
+        def expire() -> None:
+            left = [t for t in owner.targeting if t is not active]
+            if len(left) == len(owner.targeting):
+                return  # replaced meanwhile
+            owner.targeting = left
+            self.emit(
+                TargetingEnded(
+                    t=self.now, fighter=owner.id, card=source.card.id, prefer=effect.prefer
+                )
+            )
+
+        self.schedule(effect.duration, _TIMERS, owner, expire)
 
     def add_modifier(
         self, owner: _Fighter, target: _Fighter, source: _Source, effect: ModifyEffect

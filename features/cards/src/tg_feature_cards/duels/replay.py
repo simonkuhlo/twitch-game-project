@@ -23,8 +23,10 @@ from tg_feature_cards.domain.combat import (
     CombatResult,
     CombatStarted,
     Cycling,
+    DamageDealt,
     Died,
     FighterInfo,
+    Healed,
     HealthSet,
     Idled,
     Reloading,
@@ -41,7 +43,9 @@ class ReplayTexts(StrictModel):
     """Texts shown in the replay. ``{placeholders}`` are filled in."""
 
     hit: str = "-{damage}"
-    """The number over a fighter who takes damage, the only text there."""
+    """The number over a fighter who takes damage."""
+    heal: str = "+{amount}"
+    """The number over a fighter who is healed."""
     win: str = "{winner} wins!"
     win_together: str = "{winners} win!"
     """If the winning side has several fighters."""
@@ -51,6 +55,7 @@ class ReplayTexts(StrictModel):
     def _placeholders_are_known(self) -> Self:
         try:
             self.hit.format(damage=1)
+            self.heal.format(amount=1)
             self.win.format(winner="w")
             self.win_together.format(winners="w, w")
             self.draw.format()
@@ -222,6 +227,9 @@ def _fighter_data(
         pct = 100 * value / info.max_health if info.max_health else 0
         health.append({"at_ms": clock.at(t), "pct": round(pct, 1), "value": round(value)})
 
+    def number(t: float, text: str, *, crit: bool = False, heal: bool = False) -> None:
+        numbers.append({"at_ms": clock.at(t), "text": text, "crit": crit, "heal": heal})
+
     def flash(card: Card, t: float, label: str, lane: int) -> None:
         flashes.append({**face(card), "at_ms": clock.at(t), "label": label, "lane": lane})
 
@@ -237,13 +245,14 @@ def _fighter_data(
                     effects.append({"at_ms": clock.at(event.t), "effect": "blocked"})
                 if event.damage > 0:
                     set_health(event.t, event.target_health)
-                    numbers.append(
-                        {
-                            "at_ms": clock.at(event.t),
-                            "text": replay.texts.hit.format(damage=f"{event.damage:.0f}"),
-                            "crit": event.crit,
-                        }
-                    )
+                    text = replay.texts.hit.format(damage=f"{event.damage:.0f}")
+                    number(event.t, text, crit=event.crit)
+            case DamageDealt() if event.fighter == info.id:
+                set_health(event.t, event.health)
+                number(event.t, replay.texts.hit.format(damage=f"{event.damage:.0f}"))
+            case Healed() if event.fighter == info.id:
+                set_health(event.t, event.health)
+                number(event.t, replay.texts.heal.format(amount=f"{event.amount:.0f}"), heal=True)
             case Attack() if event.fighter == info.id:
                 actions.append((event.t, "attack"))
                 uses.setdefault(event.slot, []).append(event.t)

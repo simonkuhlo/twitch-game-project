@@ -61,7 +61,7 @@ export function EditorHead({ title, changed, isNew = false, onSave, onDiscard, s
 }
 
 const ONE_OF = { rules: "rule", effects: "effect", slots: "slot group" };
-const SKIPPED = ["modify", "reset", "set_health", "block"]; // which effect model was used
+const SKIPPED = ["modify", "reset", "set_health", "heal", "damage", "set_targeting", "block"]; // which effect model was used
 
 /** `["passive", "rules", 0, "effects", 1, "modify", "add"]` -> "passive, rule 1, effect 2, add". */
 export function placeOf(path) {

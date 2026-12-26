@@ -650,6 +650,24 @@ def test_the_rule_builder_writes_every_effect(live: LiveSystem, page: Page):
     first.get_by_role("button", name="Add an effect").click()
     first.get_by_label("Kind of effect 3 of rule 1").select_option("set_health")
     first.get_by_label("Health of effect 3 of rule 1").fill("7")
+    first.get_by_role("button", name="Add an effect").click()
+    first.get_by_label("Kind of effect 4 of rule 1").select_option("set_targeting")
+    first.get_by_label("Preference of effect 4 of rule 1").select_option("most_damage")
+    first.get_by_label("Strength of effect 4 of rule 1").fill("8")
+    first.get_by_label("Duration of effect 4 of rule 1").select_option("seconds")
+    first.get_by_label("Seconds of effect 4 of rule 1").fill("6")
+    first.get_by_role("button", name="Add an effect").click()
+    filtered = first.get_by_label("Weapons of effect 5 of rule 1", exact=True)
+    expect(filtered).to_be_visible()
+    first.get_by_label("Stat of effect 5 of rule 1").select_option("threat")
+    expect(filtered).to_have_count(0)
+    first.get_by_label("Target of effect 5 of rule 1").select_option("allies")
+    first.get_by_role("button", name="Add an effect").click()
+    first.get_by_label("Kind of effect 6 of rule 1").select_option("heal")
+    first.get_by_label("Amount of effect 6 of rule 1").fill("15")
+    first.get_by_role("button", name="Add an effect").click()
+    first.get_by_label("Kind of effect 7 of rule 1").select_option("damage")
+    expect(first.get_by_label("Target of effect 7 of rule 1")).to_have_value("enemies")
 
     page.get_by_role("button", name="Add a rule").click()
     second = page.get_by_role("region", name="Rule 2")
@@ -676,6 +694,15 @@ def test_the_rule_builder_writes_every_effect(live: LiveSystem, page: Page):
                 },
                 {"type": "reset", "stack": "anger"},
                 {"type": "set_health", "health": 7},
+                {
+                    "type": "set_targeting",
+                    "prefer": "most_damage",
+                    "strength": 8,
+                    "duration": 6,
+                },
+                {"type": "modify", "stat": "threat", "add": 1, "target": "allies"},
+                {"type": "heal", "amount": 15},
+                {"type": "damage", "amount": 10, "target": "enemies"},
             ],
         },
         {"on": "incoming_crit", "max_fires": 2, "effects": [{"type": "block"}]},
@@ -688,6 +715,11 @@ def test_the_rule_builder_writes_every_effect(live: LiveSystem, page: Page):
     rules = saved_card(live, "everything")["rules"]
     assert "health_below" not in rules[0]
     assert rules[1]["effects"] == [{"type": "modify", "stat": "crit_chance", "add": 1}]
+    first.get_by_label("Trigger of rule 1").select_option("combat_start")
+    save(page, "Everything was saved.")
+    expect(page.get_by_text("Unsaved changes", exact=True)).to_have_count(0)
+    left = [e["type"] for e in saved_card(live, "everything")["rules"][0]["effects"]]
+    assert left == ["modify", "reset", "set_health", "set_targeting", "modify"]
 
 
 def test_a_weapons_passive_and_a_characters_slots(live: LiveSystem, page: Page):
@@ -721,9 +753,17 @@ def test_a_weapons_passive_and_a_characters_slots(live: LiveSystem, page: Page):
     page.get_by_label("Side arms accepts Weapon").check()
     page.get_by_label("Slots of Side arms").fill("2")
     page.get_by_label("Name of slot group 1").fill("Guns")
+    expect(page.get_by_label("Threat")).to_have_value("1")
+    page.get_by_label("Threat").fill("2.5")
+    expect(page.get_by_label("Preference strength")).to_have_count(0)
+    page.get_by_label("Prefers to attack").select_option("last_target")
+    page.get_by_label("Preference strength").fill("8")
     page.get_by_title("Move Side arms up").click()
     save(page, "Gunslinger was saved.")
-    slots = saved_card(live, "gunslinger")["slots"]
+    gunslinger = saved_card(live, "gunslinger")
+    assert gunslinger["stats"]["threat"] == 2.5
+    assert gunslinger["targeting"] == {"prefer": "last_target", "strength": 8}
+    slots = gunslinger["slots"]
     assert [slot["id"] for slot in slots] == [
         "weapons",
         "traits",
@@ -733,6 +773,10 @@ def test_a_weapons_passive_and_a_characters_slots(live: LiveSystem, page: Page):
     ]
     assert slots[0]["name"] == "Guns"
     assert slots[3] == {"id": "side_arms", "name": "Side arms", "amount": 2, "kinds": ["weapon"]}
+    page.get_by_label("Prefers to attack").select_option("none")
+    save(page, "Gunslinger was saved.")
+    expect(page.get_by_text("Unsaved changes", exact=True)).to_have_count(0)
+    assert "targeting" not in saved_card(live, "gunslinger")
 
 
 def test_leaving_an_edited_card_asks_first(live: LiveSystem, page: Page):
