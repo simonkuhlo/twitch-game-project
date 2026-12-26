@@ -1,4 +1,4 @@
-"""The combat engine: stats, weapon states, Use weapon, the character loop and traits."""
+"""The combat engine: stats, weapon states, Use weapon, the character loop and passives."""
 
 import itertools
 import random
@@ -12,7 +12,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from tg_feature_cards import CardsGame
-from tg_feature_cards.domain import Character, TraitCard, WeaponCard
+from tg_feature_cards.domain import Character, RuleCard, WeaponCard
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import (
     Attack,
@@ -35,14 +35,14 @@ from tg_feature_cards.domain.combat import (
     ModifierEnded,
     Reloaded,
     Reloading,
+    RuleFired,
     TimelineEvent,
-    TraitFired,
     Waiting,
     combatant,
     evaluate,
     simulate,
 )
-from tg_feature_cards.domain.traits import TraitRule, WeaponFilter
+from tg_feature_cards.domain.rules import Rule, WeaponFilter
 from tg_feature_cards.simulate import format_event, main, parse_fighter
 
 RULES = CombatRules(time_limit=30)
@@ -68,7 +68,7 @@ def weapon(card_id: str = "gun", **fields: Any) -> WeaponCard:
             "name": card_id.title(),
             "rarity": "common",
             "weapon_type": "rifle",
-            "action_type": "single",
+            "fire_mode": "single",
             "damage": 10,
             "accuracy": 100,
             "cycle_time": 0.5,
@@ -80,8 +80,8 @@ def weapon(card_id: str = "gun", **fields: Any) -> WeaponCard:
     )
 
 
-def trait(card_id: str, *rules: dict[str, Any], kind: str = "trait") -> TraitCard:
-    return TraitCard.model_validate(
+def passive_card(card_id: str, *rules: dict[str, Any], kind: str = "passive") -> RuleCard:
+    return RuleCard.model_validate(
         {"id": card_id, "name": card_id.title(), "kind": kind, "rarity": "common", "rules": rules}
     )
 
@@ -89,10 +89,12 @@ def trait(card_id: str, *rules: dict[str, Any], kind: str = "trait") -> TraitCar
 def fighter(
     name: str,
     weapons: tuple[WeaponCard, ...] = (),
-    traits: tuple[TraitCard, ...] = (),
+    passives: tuple[RuleCard, ...] = (),
     **stats: float,
 ) -> Combatant:
-    return Combatant(name=name, character=character(**stats), weapons=weapons, traits=traits)
+    return Combatant(
+        name=name, character=character(**stats), action_cards=weapons, passives=passives
+    )
 
 
 def target(**stats: float) -> Combatant:
@@ -117,9 +119,9 @@ def shipped(demo_game: CardsGame) -> CardsGame:
     return demo_game
 
 
-def shipped_trait(settings: CardsGame, card_id: str) -> TraitCard:
+def shipped_passive(settings: CardsGame, card_id: str) -> RuleCard:
     card = settings.card_by_id[card_id]
-    assert isinstance(card, TraitCard)
+    assert isinstance(card, RuleCard)
     return card
 
 
@@ -144,9 +146,9 @@ def test_values_stay_within_their_limits():
 
 
 def test_weapon_filtered_modifiers_only_count_for_matching_weapons():
-    revolver = weapon("revolver", weapon_type="revolver", action_type="double")
+    revolver = weapon("revolver", weapon_type="revolver", fire_mode="double")
     rifle = weapon("rifle")
-    only = WeaponFilter(weapon_types=("revolver",), action_types=("double",))
+    only = WeaponFilter(weapon_types=("revolver",), fire_modes=("double",))
     modifiers = [Modifier(stat="accuracy", add=-20, only=only)]
 
     assert evaluate("accuracy", 80, modifiers, revolver) == 60
@@ -263,7 +265,7 @@ def test_initiative_decides_simultaneous_actions_and_the_dead_dont_act():
 
 
 def test_allies_are_the_living_teammates_without_the_owner():
-    cheer = trait(
+    cheer = passive_card(
         "cheer",
         {"on": "hit", "effects": [modify("damage", add=1, target="allies", stack="x")]},
         {"on": "miss", "effects": [{"type": "reset", "stack": "x", "target": "allies"}]},
@@ -283,11 +285,11 @@ def test_allies_are_the_living_teammates_without_the_owner():
 
 
 def test_an_effect_for_allies_does_nothing_in_a_duel():
-    cheer = trait(
+    cheer = passive_card(
         "cheer", {"on": "combat_start", "effects": [modify("damage", add=1, target="allies")]}
     )
     result = duel(fighter("Hero", (weapon(),), (cheer,)), target())
-    assert len(of_type(result, TraitFired)) == 1
+    assert len(of_type(result, RuleFired)) == 1
     assert of_type(result, ModifierAdded) == []
 
 
@@ -322,11 +324,11 @@ def test_combatant_takes_cards_from_a_loadout_in_slot_order():
             ],
         }
     )
-    cards = {"a": weapon("a"), "b": weapon("b"), "lucky": trait("lucky")}
+    cards = {"a": weapon("a"), "b": weapon("b"), "lucky": passive_card("lucky")}
     loadout = {"any": ["lucky", "b"], "weapons": ["a"], "gone": ["a"]}
     result = combatant("Hero", hero, loadout, cards)
-    assert [card.id for card in result.weapons] == ["a", "b"]
-    assert [card.id for card in result.traits] == ["lucky"]
+    assert [card.id for card in result.action_cards] == ["a", "b"]
+    assert [card.id for card in result.passives] == ["lucky"]
 
 
 def test_the_timeline_tells_when_fighters_act_and_weapons_are_ready():
@@ -345,12 +347,14 @@ def test_a_wait_tells_what_the_action_rate_usually_is():
         return {"on": "combat_start", "effects": [effect]}
 
     hero = fighter(
-        "Hero", (), (trait("always", faster(0.5)), trait("brief", faster(0.5, duration=1)))
+        "Hero",
+        (),
+        (passive_card("always", faster(0.5)), passive_card("brief", faster(0.5, duration=1))),
     )
     waits = [event for event in of_type(duel(hero, target()), Waiting) if event.fighter == "Hero"]
     assert {wait.base_rate for wait in waits} == {1}
     assert {wait.lasting_rate for wait in waits} == {0.5}
-    assert waits[0].until - waits[0].t == 0.25  # both traits
+    assert waits[0].until - waits[0].t == 0.25  # both passives
     assert waits[-1].until - waits[-1].t == 0.5  # the brief one is over
 
 
@@ -362,17 +366,17 @@ def test_the_timeline_is_json_for_the_overlay():
     assert restored == result.timeline
 
 
-# --- Trait building blocks ---------------------------------------------------------------
+# --- Passive building blocks ---------------------------------------------------------------
 
 
-def test_burn_traits_fire_once_and_are_reported_as_used_up():
-    lucky = trait(
+def test_consumables_fire_once_and_are_reported_as_used_up():
+    lucky = passive_card(
         "lucky",
         {"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]},
-        kind="burn_trait",
+        kind="consumable",
     )
     result = duel(fighter("Hero", (weapon(),), (lucky,)), target())
-    assert len(of_type(result, TraitFired)) == 1
+    assert len(of_type(result, RuleFired)) == 1
     assert of_type(result, CardBurned) == [CardBurned(t=1.0, fighter="Hero", card="lucky")]
     assert result.burned == {"Hero": ("lucky",), "Dummy": ()}
 
@@ -385,18 +389,18 @@ def test_trigger_weapon_filters_limit_rules_to_attacks_with_those_weapons():
     }
     revolver = weapon("revolver", weapon_type="revolver", cycle_time=1.5, max_loaded_ammo=0)
     rifle = weapon("rifle", cycle_time=1.5, max_loaded_ammo=0)
-    result = duel(fighter("Hero", (revolver, rifle), (trait("t", rule),)), target())
-    fired_at = [event.t for event in of_type(result, TraitFired)]
+    result = duel(fighter("Hero", (revolver, rifle), (passive_card("t", rule),)), target())
+    fired_at = [event.t for event in of_type(result, RuleFired)]
     revolver_at = [shot.t for shot in attacks(result) if shot.weapon == "revolver"]
     assert fired_at == revolver_at
 
 
 def test_damage_taken_fires_for_the_target():
-    hurt = trait(
+    hurt = passive_card(
         "hurt", {"on": "damage_taken", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}
     )
-    result = duel(fighter("Hero", (weapon(),)), fighter("Dummy", traits=(hurt,), max_health=50))
-    assert [event.fighter for event in of_type(result, TraitFired)] == ["Dummy"] * 4
+    result = duel(fighter("Hero", (weapon(),)), fighter("Dummy", passives=(hurt,), max_health=50))
+    assert [event.fighter for event in of_type(result, RuleFired)] == ["Dummy"] * 4
 
 
 BLOCK = {"type": "block"}
@@ -404,63 +408,65 @@ BLOCK = {"type": "block"}
 
 @pytest.mark.parametrize(("trigger", "crit_chance"), [("incoming_hit", 0), ("incoming_crit", 100)])
 def test_a_block_stops_one_hit_of_its_kind(trigger: str, crit_chance: float):
-    armor = trait("armor", {"on": trigger, "effects": [BLOCK]}, kind="burn_trait")
-    on_hit = trait("eager", {"on": "hit", "effects": [{"type": "set_health", "health": 1}]})
-    on_miss = trait("sorry", {"on": "miss", "effects": [{"type": "set_health", "health": 1}]})
+    armor = passive_card("armor", {"on": trigger, "effects": [BLOCK]}, kind="consumable")
+    on_hit = passive_card("eager", {"on": "hit", "effects": [{"type": "set_health", "health": 1}]})
+    on_miss = passive_card(
+        "sorry", {"on": "miss", "effects": [{"type": "set_health", "health": 1}]}
+    )
     hero = fighter("Hero", (weapon(),), (on_hit, on_miss), crit_chance=crit_chance)
     # Two copies: only one is used up per hit.
-    result = duel(hero, fighter("Dummy", traits=(armor, armor), max_health=1000))
+    result = duel(hero, fighter("Dummy", passives=(armor, armor), max_health=1000))
     shots = attacks(result)
     assert [shot.blocked for shot in shots[:3]] == [True, True, False]
     assert [shot.damage > 0 for shot in shots[:3]] == [False, False, True]
     assert shots[1].target_health == 1000
     assert [event.t for event in of_type(result, CardBurned)] == [shots[0].t, shots[1].t]
-    # A blocked hit is neither a hit nor a miss for the attacker's traits.
-    assert min(e.t for e in of_type(result, TraitFired) if e.fighter == "Hero") == shots[2].t
+    # A blocked hit is neither a hit nor a miss for the attacker's passives.
+    assert min(e.t for e in of_type(result, RuleFired) if e.fighter == "Hero") == shots[2].t
 
 
 @pytest.mark.parametrize(("trigger", "crit_chance"), [("incoming_hit", 100), ("incoming_crit", 0)])
 def test_a_block_ignores_the_other_kind_of_hit(trigger: str, crit_chance: float):
-    armor = trait("armor", {"on": trigger, "effects": [BLOCK]}, kind="burn_trait")
+    armor = passive_card("armor", {"on": trigger, "effects": [BLOCK]}, kind="consumable")
     hero = fighter("Hero", (weapon(),), crit_chance=crit_chance)
-    result = duel(hero, fighter("Dummy", traits=(armor,), max_health=50))
-    assert not of_type(result, TraitFired)
+    result = duel(hero, fighter("Dummy", passives=(armor,), max_health=50))
+    assert not of_type(result, RuleFired)
     assert not any(shot.blocked for shot in attacks(result))
 
 
-def test_a_block_does_not_use_up_lethal_damage_traits():
-    armor = trait("armor", {"on": "incoming_hit", "effects": [BLOCK]}, kind="burn_trait")
-    saved = trait(
+def test_a_block_does_not_use_up_lethal_damage_passives():
+    armor = passive_card("armor", {"on": "incoming_hit", "effects": [BLOCK]}, kind="consumable")
+    saved = passive_card(
         "saved",
         {"on": "lethal_damage", "effects": [{"type": "set_health", "health": 1}]},
-        kind="burn_trait",
+        kind="consumable",
     )
     hero = fighter("Hero", (weapon(damage=500),))
-    result = duel(hero, fighter("Dummy", traits=(armor, saved)))
+    result = duel(hero, fighter("Dummy", passives=(armor, saved)))
     burned = [(event.card, event.t) for event in of_type(result, CardBurned)]
     assert burned == [("armor", 1.0), ("saved", 2.0)]
 
 
 def test_health_below_waits_until_health_is_low():
-    rush = trait(
+    rush = passive_card(
         "rush",
         {
             "on": "damage_taken",
             "health_below": 30,
             "effects": [{"type": "modify", "stat": "action_rate", "multiply": 0.5}],
         },
-        kind="burn_trait",
+        kind="consumable",
     )
-    result = duel(fighter("Hero", (weapon(damage=35),)), fighter("Dummy", traits=(rush,)))
+    result = duel(fighter("Hero", (weapon(damage=35),)), fighter("Dummy", passives=(rush,)))
     # 100 -> 65 -> 30 (not below 30 %) -> dead: never fires.
-    assert not of_type(result, TraitFired)
-    result = duel(fighter("Hero", (weapon(damage=36),)), fighter("Dummy", traits=(rush,)))
-    assert [event.t for event in of_type(result, TraitFired)] == [attacks(result)[1].t]
+    assert not of_type(result, RuleFired)
+    result = duel(fighter("Hero", (weapon(damage=36),)), fighter("Dummy", passives=(rush,)))
+    assert [event.t for event in of_type(result, RuleFired)] == [attacks(result)[1].t]
 
 
 def test_a_stack_set_on_hit_and_reset_on_miss_only_speeds_up_reloads_after_a_hit():
     """The pattern of the Excited card."""
-    excited = trait(
+    excited = passive_card(
         "excited",
         {
             "on": "hit",
@@ -478,11 +484,11 @@ def test_a_stack_set_on_hit_and_reset_on_miss_only_speeds_up_reloads_after_a_hit
 
 def test_rules_are_validated():
     with pytest.raises(ValidationError, match="`block` only works"):
-        TraitRule.model_validate({"on": "hit", "effects": [BLOCK]})
+        Rule.model_validate({"on": "hit", "effects": [BLOCK]})
     with pytest.raises(ValidationError, match="`health_below` only works"):
-        TraitRule.model_validate({"on": "incoming_hit", "health_below": 30, "effects": [BLOCK]})
+        Rule.model_validate({"on": "incoming_hit", "health_below": 30, "effects": [BLOCK]})
     with pytest.raises(ValidationError, match="combat_start"):
-        TraitRule.model_validate(
+        Rule.model_validate(
             {
                 "on": "combat_start",
                 "weapon_types": ["rifle"],
@@ -490,19 +496,19 @@ def test_rules_are_validated():
             }
         )
     with pytest.raises(ValidationError, match="`add` or `multiply`"):
-        TraitRule.model_validate({"on": "hit", "effects": [{"type": "modify", "stat": "damage"}]})
+        Rule.model_validate({"on": "hit", "effects": [{"type": "modify", "stat": "damage"}]})
     with pytest.raises(ValidationError):
-        TraitRule.model_validate({"on": "sneeze", "effects": [{"type": "set_health", "health": 1}]})
+        Rule.model_validate({"on": "sneeze", "effects": [{"type": "set_health", "health": 1}]})
 
 
-def test_catalog_checks_weapon_types_in_trait_filters(shipped: CardsGame):
+def test_catalog_checks_weapon_types_in_rules(shipped: CardsGame):
     raw = shipped.model_dump()
     raw["cards"] = [
         *raw["cards"],
         {
             "id": "bad",
             "name": "Bad",
-            "kind": "trait",
+            "kind": "passive",
             "rarity": "common",
             "rules": [
                 {
@@ -518,17 +524,17 @@ def test_catalog_checks_weapon_types_in_trait_filters(shipped: CardsGame):
         CardsGame.model_validate(raw)
 
 
-# --- The shipped example traits ----------------------------------------------------------
+# --- The shipped example passives ----------------------------------------------------------
 
 
 def test_quick_hand_makes_the_action_rate_faster(shipped: CardsGame):
-    quick = shipped_trait(shipped, "quick_hand")
+    quick = shipped_passive(shipped, "quick_hand")
     result = duel(fighter("Hero", (weapon(max_loaded_ammo=0),), (quick,)), target())
     assert [shot.t for shot in attacks(result)[:3]] == [0.8, 1.6, 2.4]
 
 
 def test_scoped_weapon_helps_rifles_and_slows_the_action_rate(shipped: CardsGame):
-    scoped = shipped_trait(shipped, "scoped_weapon")
+    scoped = shipped_passive(shipped, "scoped_weapon")
     rifle = weapon("rifle", cycle_time=0, max_loaded_ammo=0, accuracy=50)
     pistol = weapon("pistol", weapon_type="pistol", cycle_time=0, max_loaded_ammo=0, accuracy=50)
     stats = {"accuracy": 80.0, "crit_chance": 10.0}
@@ -545,9 +551,9 @@ def test_scoped_weapon_helps_rifles_and_slows_the_action_rate(shipped: CardsGame
 def test_fanning_speeds_up_double_action_revolvers_but_makes_them_less_accurate(
     shipped: CardsGame,
 ):
-    fanning = shipped_trait(shipped, "fanning")
+    fanning = shipped_passive(shipped, "fanning")
     revolver = weapon(
-        "revolver", weapon_type="revolver", action_type="double", cycle_time=0.6, max_loaded_ammo=0
+        "revolver", weapon_type="revolver", fire_mode="double", cycle_time=0.6, max_loaded_ammo=0
     )
     rifle = weapon("rifle", cycle_time=0.6, max_loaded_ammo=0)
     fanned = attacks(duel(fighter("Hero", (revolver,), (fanning,)), target()))
@@ -561,7 +567,7 @@ def test_fanning_speeds_up_double_action_revolvers_but_makes_them_less_accurate(
 
 
 def test_unnamed_stacks_crit_chance_on_hits_and_resets_on_a_miss(shipped: CardsGame):
-    unnamed = shipped_trait(shipped, "unnamed")
+    unnamed = shipped_passive(shipped, "unnamed")
     result = duel(
         fighter("Hero", (weapon(accuracy=70, max_loaded_ammo=0),), (unnamed,)),
         target(),
@@ -581,14 +587,14 @@ def test_unnamed_stacks_crit_chance_on_hits_and_resets_on_a_miss(shipped: CardsG
 
 
 def test_unnamed_stops_at_max_stacks(shipped: CardsGame):
-    unnamed = shipped_trait(shipped, "unnamed")
+    unnamed = shipped_passive(shipped, "unnamed")
     result = duel(fighter("Hero", (weapon(max_loaded_ammo=0),), (unnamed,)), target())
     stacks = [event.stacks for event in of_type(result, ModifierAdded)]
     assert stacks[:12] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10]
 
 
 def test_smoke_bomb_lowers_the_enemies_accuracy_for_3_seconds(shipped: CardsGame):
-    smoke = shipped_trait(shipped, "smoke_bomb")
+    smoke = shipped_passive(shipped, "smoke_bomb")
     hero = fighter("Hero", (weapon(max_loaded_ammo=0),), (smoke,))
     foe = fighter("Foe", (weapon(max_loaded_ammo=0, damage=0),), max_health=10_000)
     result = duel(hero, foe)
@@ -606,9 +612,9 @@ def test_smoke_bomb_lowers_the_enemies_accuracy_for_3_seconds(shipped: CardsGame
 
 
 def test_resilience_survives_one_killing_blow(shipped: CardsGame):
-    resilience = shipped_trait(shipped, "resilience")
+    resilience = shipped_passive(shipped, "resilience")
     hero = fighter("Hero", (weapon(damage=60, max_loaded_ammo=0),))
-    foe = fighter("Foe", traits=(resilience, resilience), max_health=100)
+    foe = fighter("Foe", passives=(resilience, resilience), max_health=100)
     result = duel(hero, foe)
 
     assert [shot.target_health for shot in attacks(result)] == [40, 0, 0, 0]
@@ -627,9 +633,9 @@ def test_resilience_survives_one_killing_blow(shipped: CardsGame):
 
 
 def test_resilience_burns_only_one_copy_per_killing_blow(shipped: CardsGame):
-    resilience = shipped_trait(shipped, "resilience")
+    resilience = shipped_passive(shipped, "resilience")
     hero = fighter("Hero", (weapon(damage=60, max_loaded_ammo=0),), action_rate=1)
-    foe = fighter("Foe", traits=(resilience, resilience), max_health=100)
+    foe = fighter("Foe", passives=(resilience, resilience), max_health=100)
     result = duel(hero, foe, rules=CombatRules(time_limit=2.5))
     assert result.burned["Foe"] == ("resilience",)
     assert result.health["Foe"] == 1
@@ -711,7 +717,7 @@ def test_copies_of_a_weapon_have_their_own_stacks_and_limits():
     once = passive({"on": "hit", "max_fires": 1, "effects": [modify("damage", add=5)]})
     gun = weapon("gun", passive=once, cycle_time=1.5)
     result = duel(fighter("Hero", (gun, gun)), target(), rules=CombatRules(time_limit=6))
-    assert len(of_type(result, TraitFired)) == 2
+    assert len(of_type(result, RuleFired)) == 2
     assert [shot.damage for shot in attacks(result)] == [10, 10, 15, 15, 15, 15]
 
 
@@ -730,39 +736,40 @@ def test_max_fires_limits_a_characters_passive_per_fight():
     assert again == result
 
 
-def test_max_fires_counts_each_rule_and_each_copy_of_a_trait():
-    skull = trait(
+def test_max_fires_counts_each_rule_and_each_copy_of_a_passive():
+    skull = passive_card(
         "skull",
         {"on": "incoming_hit", "max_fires": 1, "effects": [{"type": "block"}]},
         {"on": "damage_taken", "effects": [modify("damage", add=1)]},
     )
     result = duel(
         fighter("Hero", (weapon(max_loaded_ammo=0),)),
-        fighter("Foe", traits=(skull, skull)),
+        fighter("Foe", passives=(skull, skull)),
         rules=CombatRules(time_limit=4),
     )
     assert [shot.blocked for shot in attacks(result)] == [True, True, False, False]
     assert result.burned["Foe"] == ()
 
 
-def test_rules_fire_in_the_order_character_weapons_traits():
+def test_rules_fire_in_the_order_character_weapons_passives():
     start = {"on": "combat_start", "effects": [modify("crit_chance", add=1)]}
     hero = with_passive(
         fighter(
             "Hero",
             (weapon("one", passive=passive(start)), weapon("two", passive=passive(start))),
-            (trait("last", start),),
+            (passive_card("last", start),),
         ),
         start,
     )
-    fired = of_type(duel(hero, target()), TraitFired)
+    fired = of_type(duel(hero, target()), RuleFired)
     assert [event.card for event in fired] == ["hero", "one", "two", "last"]
 
 
-def test_a_saving_passive_spares_the_burn_trait():
+def test_a_saving_passive_spares_the_consumable():
     save = {"on": "lethal_damage", "effects": [{"type": "set_health", "health": 1}]}
     foe = with_passive(
-        fighter("Foe", traits=(trait("burn", save, kind="burn_trait"),)), save | {"max_fires": 1}
+        fighter("Foe", passives=(passive_card("burn", save, kind="consumable"),)),
+        save | {"max_fires": 1},
     )
     hero = fighter("Hero", (weapon(damage=500),))
     assert duel(hero, foe, rules=CombatRules(time_limit=1)).burned["Foe"] == ()
@@ -796,17 +803,17 @@ def test_weapon_passives_that_could_never_work_are_refused(rule: dict[str, Any],
     ],
 )
 def test_any_weapon_is_only_for_weapon_passives(rule: dict[str, Any]):
-    with pytest.raises(ValidationError, match="only works in the passive of a weapon"):
-        trait("t", rule)
-    with pytest.raises(ValidationError, match="only works in the passive of a weapon"):
+    with pytest.raises(ValidationError, match="only works in the passive of an action card"):
+        passive_card("t", rule)
+    with pytest.raises(ValidationError, match="only works in the passive of an action card"):
         with_passive(fighter("Hero"), rule)
 
 
-def test_burn_traits_cant_have_max_fires():
+def test_consumables_cant_have_max_fires():
     rule = {"on": "hit", "max_fires": 1, "effects": [modify("damage", add=5)]}
-    trait("fine", rule)
+    passive_card("fine", rule)
     with pytest.raises(ValidationError, match="fires only once"):
-        trait("burn", rule, kind="burn_trait")
+        passive_card("burn", rule, kind="consumable")
 
 
 @pytest.mark.parametrize("card_id", ["parade_sabre", "survivor"])
@@ -863,16 +870,16 @@ def test_not_today_saves_once_and_adrenaline_rush_follows_crits(shipped: CardsGa
     assert result.winner == 0
 
     duelist = shipped.character_by_id["duelist"]
-    hero = Combatant(name="Hero", character=duelist, weapons=(weapon(max_loaded_ammo=0),))
+    hero = Combatant(name="Hero", character=duelist, action_cards=(weapon(max_loaded_ammo=0),))
     result = duel(hero, target(), rules=CombatRules(time_limit=60))
     crits = [shot.t for shot in attacks(result) if shot.crit]
     assert crits
-    assert [event.t for event in of_type(result, TraitFired)] == crits
+    assert [event.t for event in of_type(result, RuleFired)] == crits
 
 
 def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsGame):
     hero = fighter("Hero", (weapon(max_loaded_ammo=0),), crit_chance=100)
-    foe = fighter("Foe", traits=(shipped_trait(shipped, "thick_skull"),))
+    foe = fighter("Foe", passives=(shipped_passive(shipped, "thick_skull"),))
     result = duel(hero, foe, rules=CombatRules(time_limit=3))
     assert [shot.blocked for shot in attacks(result)] == [True, False, False]
     assert result.burned["Foe"] == ()
@@ -883,8 +890,8 @@ def test_thick_skull_blocks_one_critical_hit_and_is_kept(shipped: CardsGame):
 
 def test_parse_fighter_equips_like_auto_equip(shipped: CardsGame):
     hero = parse_fighter("gunslinger:rusty_revolver,fanning,resilience", "G", shipped)
-    assert [card.id for card in hero.weapons] == ["rusty_revolver"]
-    assert [card.id for card in hero.traits] == ["fanning", "resilience"]
+    assert [card.id for card in hero.action_cards] == ["rusty_revolver"]
+    assert [card.id for card in hero.passives] == ["fanning", "resilience"]
     with pytest.raises(ValueError, match="no character"):
         parse_fighter("wizard:", "W", shipped)
     with pytest.raises(ValueError, match="unknown cards: laser"):
@@ -895,13 +902,13 @@ def test_parse_fighter_equips_like_auto_equip(shipped: CardsGame):
 
 def test_every_event_has_a_readable_line(shipped: CardsGame):
     smoke, resilience, unnamed = (
-        shipped_trait(shipped, card) for card in ("smoke_bomb", "resilience", "unnamed")
+        shipped_passive(shipped, card) for card in ("smoke_bomb", "resilience", "unnamed")
     )
     hero = fighter("Hero", (weapon(accuracy=60, max_loaded_ammo=2),), (unnamed, smoke))
     foe = fighter("Foe", (weapon(damage=1),), (resilience,), max_health=30)
     result = duel(hero, foe, seed=2, rules=CombatRules(time_limit=60))
     types = {event.type for event in result.timeline}
-    assert types >= {"attack", "cycling", "reloading", "reloaded", "trait_fired", "modifier_added"}
+    assert types >= {"attack", "cycling", "reloading", "reloaded", "rule_fired", "modifier_added"}
     assert types >= {"waiting", "idled"}
     for event in result.timeline:
         assert format_event(event, shipped.card_by_id)
@@ -1041,7 +1048,7 @@ def _rng() -> random.Random:
 
 
 def test_a_late_fighter_takes_part_from_then_on():
-    vest = trait(
+    vest = passive_card(
         "vest",
         {"on": "combat_start", "effects": [{"type": "modify", "stat": "max_health", "add": 50}]},
     )
@@ -1055,7 +1062,7 @@ def test_a_late_fighter_takes_part_from_then_on():
     assert isinstance(joined, FighterJoined)
     assert (joined.t, joined.fighter.id, joined.fighter.side) == (1.5, "Late", 0)
     assert joined.fighter.max_health == 150
-    assert isinstance(fired, TraitFired)
+    assert isinstance(fired, RuleFired)
     assert combat.inputs[0].t == 1.5
 
     combat.advance(RULES.time_limit)
@@ -1068,7 +1075,7 @@ def test_a_late_fighter_takes_part_from_then_on():
 
 
 def test_combat_start_rules_of_the_others_dont_fire_again_for_a_late_fighter():
-    fog = trait(
+    fog = passive_card(
         "fog",
         {
             "on": "combat_start",
@@ -1076,7 +1083,7 @@ def test_combat_start_rules_of_the_others_dont_fire_again_for_a_late_fighter():
         },
     )
     combat = Combat(
-        [[fighter("Hero", (weapon(),))], [replace(target(), traits=(fog,))]], RULES, _rng()
+        [[fighter("Hero", (weapon(),))], [replace(target(), passives=(fog,))]], RULES, _rng()
     )
     combat.join(fighter("Late", (weapon(),), (fog,)), 0)
     combat.advance(1)
@@ -1115,7 +1122,9 @@ def test_who_cant_join():
 
 
 def test_fighters_with_the_same_name_are_told_apart_by_id():
-    burn = trait("burn", {"on": "incoming_hit", "effects": [{"type": "block"}]}, kind="burn_trait")
+    burn = passive_card(
+        "burn", {"on": "incoming_hit", "effects": [{"type": "block"}]}, kind="consumable"
+    )
     a = replace(fighter("Bob", (weapon(damage=60),)), id="1")
     b = replace(fighter("Bob", (), (burn,)), id="2")
     result = duel(a, b)
@@ -1172,7 +1181,7 @@ def team_fight(*sides: list[Combatant], seed: int = 1) -> CombatResult:
 
 
 def test_healing_stops_at_max_health():
-    medic = trait("medic", rule("damage_taken", heal(25)))
+    medic = passive_card("medic", rule("damage_taken", heal(25)))
     result = duel(fighter("Hero", (endless(damage=40),)), fighter("Foe", (), (medic,)))
     healed = [(e.t, e.amount, e.health) for e in of_type(result, Healed)]
     assert healed == [(1, 25, 85), (2, 25, 70), (3, 25, 55), (4, 25, 40)]
@@ -1183,7 +1192,7 @@ def test_healing_stops_at_max_health():
 
 
 def test_healing_allies_reaches_only_who_needs_it_and_lives():
-    medic = trait("medic", rule("hit", heal(30, "allies")))
+    medic = passive_card("medic", rule("hit", heal(30, "allies")))
     hero = fighter("Hero", (endless(damage=1),), (medic,))
     team = [hero, fighter("Hurt"), fighter("Healthy"), fighter("Dead")]
     combat = Combat([team, [target()]], RULES, _rng())
@@ -1199,15 +1208,15 @@ def test_healing_allies_reaches_only_who_needs_it_and_lives():
 
 
 def test_healing_can_save_from_death():
-    phoenix = trait("phoenix", rule("lethal_damage", heal(20)), kind="burn_trait")
+    phoenix = passive_card("phoenix", rule("lethal_damage", heal(20)), kind="consumable")
     result = duel(fighter("Hero", (endless(damage=60),)), fighter("Foe", (), (phoenix,)))
     assert [(e.t, e.health) for e in of_type(result, Healed)] == [(2, 20)]
     assert [e.t for e in of_type(result, Died)] == [3]
 
 
 def test_a_damage_effect_hits_everybody_it_is_for_and_cant_be_blocked():
-    bomb = trait("bomb", rule("hit", harm(30)))
-    shield = trait("shield", rule("incoming_hit", {"type": "block"}, max_fires=1))
+    bomb = passive_card("bomb", rule("hit", harm(30)))
+    shield = passive_card("shield", rule("incoming_hit", {"type": "block"}, max_fires=1))
     hero = fighter("Hero", (endless(damage=0),), (bomb,))
     result = team_fight([hero], [fighter("A", (), ()), fighter("B", (), ())])
     first = [e for e in of_type(result, DamageDealt) if e.t == 1]
@@ -1218,20 +1227,22 @@ def test_a_damage_effect_hits_everybody_it_is_for_and_cant_be_blocked():
     assert dead(result) == ["A", "B"]
     assert result.winner == 0
     # The shield stops the shot and with it the "hit", but not damage without an attack.
-    aura = trait("aura", rule("after_attack", harm(30)))
+    aura = passive_card("aura", rule("after_attack", harm(30)))
     blocked = duel(fighter("Hero", (endless(),), (aura,)), fighter("Foe", (), (shield,)))
     assert attacks(blocked)[0].blocked
     assert of_type(blocked, DamageDealt)[0].health == 70
 
 
 def test_damage_effects_fire_the_rules_about_taken_damage():
-    aura = trait("aura", rule("after_attack", harm(60)))
+    aura = passive_card("aura", rule("after_attack", harm(60)))
     hero = fighter("Hero", (endless(accuracy=0),), (aura,))
-    any_damage = trait("any", rule("damage_taken", modify("accuracy", add=1)))
-    of_rifles = trait("rifles", rule("damage_taken", heal(100), weapon_types=["rifle"]))
-    lucky = trait("lucky", rule("lethal_damage", {"type": "set_health", "health": 1}, max_fires=1))
+    any_damage = passive_card("any", rule("damage_taken", modify("accuracy", add=1)))
+    of_rifles = passive_card("rifles", rule("damage_taken", heal(100), weapon_types=["rifle"]))
+    lucky = passive_card(
+        "lucky", rule("lethal_damage", {"type": "set_health", "health": 1}, max_fires=1)
+    )
     result = duel(hero, fighter("Foe", (), (any_damage, of_rifles, lucky)))
-    assert [(e.t, e.card) for e in of_type(result, TraitFired) if e.fighter == "Foe"] == [
+    assert [(e.t, e.card) for e in of_type(result, RuleFired) if e.fighter == "Foe"] == [
         (1, "any"),
         (2, "lucky"),
     ]
@@ -1239,7 +1250,7 @@ def test_damage_effects_fire_the_rules_about_taken_damage():
 
 
 def test_hitting_back_doesnt_go_on_forever():
-    thorns = trait("thorns", rule("damage_taken", harm(5)))
+    thorns = passive_card("thorns", rule("damage_taken", harm(5)))
     hero = fighter("Hero", (endless(damage=10),), (thorns,), max_health=1000)
     foe = fighter("Foe", (), (thorns,), max_health=1000)
     combat = Combat([[hero], [foe]], RULES, _rng())
@@ -1249,24 +1260,24 @@ def test_hitting_back_doesnt_go_on_forever():
 
 
 def test_a_chain_of_explosions_reaches_everybody_once():
-    bomb = trait("bomb", rule("lethal_damage", harm(100, "allies")))
+    bomb = passive_card("bomb", rule("lethal_damage", harm(100, "allies")))
     team = [fighter(name, (), (bomb,)) for name in "ABCDE"]
     result = team_fight([fighter("Hero", (endless(damage=100),))], team)
     assert sorted(dead(result)) == list("ABCDE")
-    assert len(of_type(result, TraitFired)) == 5
+    assert len(of_type(result, RuleFired)) == 5
     assert result.duration == 1
     assert result.winner == 0
 
 
 def test_who_takes_the_last_enemy_along_gets_a_draw():
-    revenge = trait("revenge", rule("lethal_damage", harm(100)))
+    revenge = passive_card("revenge", rule("lethal_damage", harm(100)))
     result = duel(fighter("Hero", (endless(damage=100),)), fighter("Foe", (), (revenge,)))
     assert sorted(dead(result)) == ["Foe", "Hero"]
     assert result.timeline[-1] == CombatEnded(t=1, winner=None, reason="no_survivors")
 
 
 def test_who_is_saved_after_taking_the_last_enemy_along_wins():
-    revenge = trait("revenge", rule("lethal_damage", harm(100), heal(10)))
+    revenge = passive_card("revenge", rule("lethal_damage", harm(100), heal(10)))
     result = duel(fighter("Hero", (endless(damage=100),)), fighter("Foe", (), (revenge,)))
     assert dead(result) == ["Hero"]
     assert result.winner == 1
@@ -1274,7 +1285,7 @@ def test_who_is_saved_after_taking_the_last_enemy_along_wins():
 
 
 def test_everybody_hit_by_the_same_effect_is_hit_before_the_fight_ends():
-    doom = trait("doom", rule("before_attack", harm(100, "all")))
+    doom = passive_card("doom", rule("before_attack", harm(100, "all")))
     result = duel(fighter("Hero", (endless(),), (doom,)), fighter("Foe"))
     assert sorted(dead(result)) == ["Foe", "Hero"]
     assert attacks(result) == [], "killed before the shot"
@@ -1282,7 +1293,7 @@ def test_everybody_hit_by_the_same_effect_is_hit_before_the_fight_ends():
 
 
 def test_a_weapon_goes_on_when_its_target_dies_before_the_hit():
-    unstable = trait("unstable", rule("incoming_hit", harm(100, "self")))
+    unstable = passive_card("unstable", rule("incoming_hit", harm(100, "self")))
     hero = fighter("Hero", (endless(),))
     result = team_fight([hero], [fighter("A", (), (unstable,)), fighter("B", (), (unstable,))])
     assert [e.t for e in of_type(result, Died)] == [1, 2]
@@ -1290,17 +1301,17 @@ def test_a_weapon_goes_on_when_its_target_dies_before_the_hit():
 
 
 def test_a_shot_still_lands_when_the_shooter_dies_before_it_does():
-    quick = trait("quick", rule("incoming_hit", harm(100)))
-    trophy = trait("trophy", rule("hit", heal(1)))
+    quick = passive_card("quick", rule("incoming_hit", harm(100)))
+    trophy = passive_card("trophy", rule("hit", heal(1)))
     hero = fighter("Hero", (endless(damage=30),), (trophy,))
     result = team_fight([hero, fighter("Friend", max_health=1000)], [fighter("Foe", (), (quick,))])
     assert dead(result) == ["Hero"]
     assert [shot.target_health for shot in attacks(result)] == [70]
-    assert {e.card for e in of_type(result, TraitFired)} == {"quick"}, "the dead fire no rules"
+    assert {e.card for e in of_type(result, RuleFired)} == {"quick"}, "the dead fire no rules"
 
 
 def test_the_last_shot_of_a_dead_shooter_can_still_make_it_a_draw():
-    quick = trait("quick", rule("incoming_hit", harm(100)))
+    quick = passive_card("quick", rule("incoming_hit", harm(100)))
     foe = fighter("Foe", (), (quick,))
     drawn = duel(fighter("Hero", (endless(damage=100),)), foe)
     assert dead(drawn) == ["Hero", "Foe"]
@@ -1312,7 +1323,7 @@ def test_the_last_shot_of_a_dead_shooter_can_still_make_it_a_draw():
 @pytest.mark.parametrize("effect", [heal(5), harm(5)])
 def test_health_cant_change_before_the_fight(effect: dict[str, Any]):
     with pytest.raises(ValidationError, match="combat_start"):
-        trait("early", rule("combat_start", effect))
+        passive_card("early", rule("combat_start", effect))
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -1322,7 +1333,7 @@ def test_wild_effects_never_break_a_fight(seed: int):
     triggers += ["incoming_crit", "damage_taken", "lethal_damage"]
 
     def wild(name: str) -> Combatant:
-        cards: list[TraitCard] = []
+        cards: list[RuleCard] = []
         for number in range(4):
             effects = [
                 rng.choice([heal, harm])(
@@ -1330,8 +1341,10 @@ def test_wild_effects_never_break_a_fight(seed: int):
                 )
                 for _ in range(2)
             ]
-            kind = rng.choice(["trait", "burn_trait"])
-            cards.append(trait(f"{name}{number}", rule(rng.choice(triggers), *effects), kind=kind))
+            kind = rng.choice(["passive", "consumable"])
+            cards.append(
+                passive_card(f"{name}{number}", rule(rng.choice(triggers), *effects), kind=kind)
+            )
         guns = (weapon(accuracy=70),)
         return fighter(name, guns, tuple(cards), crit_chance=30, max_health=300)
 
@@ -1343,7 +1356,7 @@ def test_wild_effects_never_break_a_fight(seed: int):
         if isinstance(event, Died):
             assert event.fighter not in died, "nobody dies twice"
             died.add(event.fighter)
-        elif isinstance(event, TraitFired | Healed | DamageDealt):
+        elif isinstance(event, RuleFired | Healed | DamageDealt):
             assert event.fighter not in died, "the dead do nothing and nothing happens to them"
         elif isinstance(event, Attack):
             assert event.target not in died

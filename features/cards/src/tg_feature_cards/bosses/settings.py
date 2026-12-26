@@ -28,7 +28,7 @@ class BossFightTexts(StrictModel):
     no_fight: str = "{viewer}, there is no boss fight you could join right now."
     already_joined: str = "{viewer}, you can join a boss fight only once."
     full: str = "{viewer}, this boss fight is full."
-    no_weapon: str = "{viewer}, you need a weapon equipped to fight."
+    no_weapon: str = "{viewer}, you need a weapon or another action card equipped to fight."
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:

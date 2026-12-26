@@ -183,8 +183,8 @@ function Setup({ title, catalog, draft, setDraft, maxAllies, problems, changed, 
     const { name } = catalog.characters.find((c) => c.id === ally.character);
     setAllies((now) => (now.length < maxAllies ? [...now, { name, ...ally }] : now));
   };
-  const weapons = new Set(catalog.cards.filter((card) => card.kind === "weapon").map((card) => card.id));
-  const armed = Object.values(boss.loadout).some((ids) => ids.some((id) => weapons.has(id)));
+  const actions = new Set(catalog.cards.filter((card) => card.action).map((card) => card.id));
+  const acts = Object.values(boss.loadout).some((ids) => ids.some((id) => actions.has(id)));
   const named = allies.every((ally) => ally.name.trim());
   return html`
     <section class="card">
@@ -211,7 +211,7 @@ function Setup({ title, catalog, draft, setDraft, maxAllies, problems, changed, 
           <div class="row"><h3>Boss</h3></div>
           <${ContenderEditor} label="Boss" contender=${boss} catalog=${catalog.bosses} ...${pickerOf("boss")}
             onChange=${(change) => setDraft((now) => ({ ...now, boss: { ...now.boss, ...change } }))} />
-          ${!armed && html`<p class="notice">Without a weapon, the boss doesn't attack.</p>`}
+          ${!acts && html`<p class="notice">Without a weapon or another action card, the boss does nothing.</p>`}
         </div>
       </div>
     </section>`;

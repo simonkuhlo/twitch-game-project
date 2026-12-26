@@ -5,7 +5,7 @@ import { html } from "/static/player.js";
 import { NumberField } from "../fields.js";
 import { slug } from "./saving.js";
 
-const EQUIPABLE = ["weapon", "trait", "burn_trait"];
+const EQUIPABLE = ["weapon", "action", "passive", "consumable"];
 
 export function SlotTable({ slots, saved, kinds, onChange }) {
   const change = (index, values) => onChange(slots.map((s, i) => (i === index ? { ...s, ...values } : s)));

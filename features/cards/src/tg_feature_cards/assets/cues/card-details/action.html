@@ -1,0 +1,8 @@
+<!-- Details of an action card that is no weapon (in card-detailed.html): what it does, its
+     cooldown and conditions, then its passive. -->
+<p class="cards-text">{{ description }}</p>
+<table class="cards-stats">
+  <tr><th>Cycle</th><td>{{ action.cycle_time }}s</td></tr>
+</table>
+{{> cues/card-conditions.html }}
+{{> cues/card-passive.html }}

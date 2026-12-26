@@ -31,7 +31,7 @@ class DuelTexts(StrictModel):
     won: str = "🏆 {winner} defeats {loser}!{burned}"
     draw: str = "{a} and {b} fight to a draw.{burned}"
     burned: str = " {player} used up {cards}."
-    """Appended to ``won`` / ``draw`` once per player who used up burn traits."""
+    """Appended to ``won`` / ``draw`` once per player who used up consumables."""
     stats: str = "{player}: {wins} wins, {losses} losses, {draws} draws."
     leaderboard: str = "🏆 Top duelists: {entries}"
     leaderboard_entry: str = "{rank}. {player} ({wins}W/{losses}L)"

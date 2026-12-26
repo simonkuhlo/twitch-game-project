@@ -39,7 +39,7 @@ class Lists(StrictModel):
     rarities: dict[str, dict[str, JsonValue]]
     """From most common to rarest."""
     weapon_types: list[str]
-    action_types: list[str]
+    fire_modes: list[str]
 
 
 class Details(StrictModel):
@@ -251,7 +251,7 @@ def _plain(value: object) -> object:
 def _lists_version(raw: Raw) -> str:
     rarities: object = raw.get("rarities", {})
     ordered = list(cast(Raw, rarities).items()) if isinstance(rarities, dict) else rarities
-    return _version([ordered, raw.get("weapon_types", []), raw.get("action_types", [])])
+    return _version([ordered, raw.get("weapon_types", []), raw.get("fire_modes", [])])
 
 
 def _details_version(raw: Raw) -> str:

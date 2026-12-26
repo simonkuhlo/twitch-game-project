@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from tg_contracts import TriggerSpec
 from tg_feature_cards.collections.rewards import OPEN_PACK
 from tg_feature_cards.collections.sharing import COLLECTION_FILE, allowed_image, collection_toml
+from tg_feature_cards.collections.upgrade import upgrade
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
 from tg_feature_cards.domain.cards import is_playable
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
@@ -64,8 +65,8 @@ class CollectionLibrary:
         )
 
     def raw(self, collection_id: str) -> RawConfig:
-        """The file as written, not validated."""
-        return read_toml(self.file(collection_id))
+        """The file as written but with today's names (:mod:`.upgrade`), not validated."""
+        return upgrade(read_toml(self.file(collection_id)))
 
     def load(self, collection_id: str) -> Collection:
         """Raises :class:`ConfigError` naming the file and the keys if it is invalid."""

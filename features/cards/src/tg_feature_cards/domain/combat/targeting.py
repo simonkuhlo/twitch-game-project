@@ -1,7 +1,7 @@
 """Targeting: which enemy an attack goes to.
 
 It is random, weighted by the enemies' ``threat``. A fighter can prefer some of them
-(:class:`~tg_feature_cards.domain.traits.Targeting`): their threat is multiplied, so a
+(:class:`~tg_feature_cards.domain.rules.Targeting`): their threat is multiplied, so a
 preference and cards that draw attacks work together.
 
 A new preference is a name in ``Preference`` and a score in ``_SCORES``.
@@ -10,7 +10,7 @@ A new preference is a name in ``Preference`` and a score in ``_SCORES``.
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from tg_feature_cards.domain.traits import Preference, Targeting
+from tg_feature_cards.domain.rules import Preference, Targeting
 
 
 @dataclass(frozen=True, kw_only=True)

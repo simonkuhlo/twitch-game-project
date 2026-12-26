@@ -8,6 +8,8 @@ from tg_feature_cards.domain.base import ID_PATTERN, StrictModel, collection_of,
 from tg_feature_cards.domain.cards import (
     CARD_KINDS,
     EQUIPABLE_KINDS,
+    AbilityCard,
+    ActionCard,
     Availability,
     BaseStats,
     Card,
@@ -16,8 +18,8 @@ from tg_feature_cards.domain.cards import (
     EquipableCard,
     EquipableKind,
     Rarity,
+    RuleCard,
     SlotGroup,
-    TraitCard,
     WeaponCard,
     effect_name,
     is_equipable,
@@ -32,13 +34,15 @@ from tg_feature_cards.domain.characters import (
 )
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection
 from tg_feature_cards.domain.packs import Pack, roll_pack
-from tg_feature_cards.domain.traits import Passive
+from tg_feature_cards.domain.rules import Passive
 
 __all__ = [
     "CARD_KINDS",
     "COLLECTIONS_FOLDER",
     "EQUIPABLE_KINDS",
     "ID_PATTERN",
+    "AbilityCard",
+    "ActionCard",
     "Availability",
     "BaseStats",
     "Card",
@@ -52,9 +56,9 @@ __all__ = [
     "Pack",
     "Passive",
     "Rarity",
+    "RuleCard",
     "SlotGroup",
     "StrictModel",
-    "TraitCard",
     "WeaponCard",
     "auto_equip",
     "clean_loadout",

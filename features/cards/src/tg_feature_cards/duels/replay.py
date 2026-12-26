@@ -17,6 +17,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from tg_feature_cards.domain import Card, StrictModel, WeaponCard, effect_name, known_placeholders
 from tg_feature_cards.domain.combat import (
+    ActionUsed,
     Attack,
     CardBurned,
     Combatant,
@@ -30,11 +31,12 @@ from tg_feature_cards.domain.combat import (
     HealthSet,
     Idled,
     Reloading,
-    TraitFired,
+    RuleFired,
+    UsedUp,
     Waiting,
 )
 
-DATA_VERSION = 1
+DATA_VERSION = 2
 """Version of the ``duel`` cue's data. Raise it when something is renamed, removed or means
 something else: looks exported from the combat lab before then need a new export."""
 
@@ -76,7 +78,7 @@ class ReplaySettings(StrictModel):
     """Shown after the fight (the winner)."""
     usual_rate: Literal["card", "lasting"] = "card"
     """An action rate counts as fast or slow (green or red) if it is faster or slower than
-    usual. Usual is what the character ``card`` says, or the ``lasting`` rate: with traits,
+    usual. Usual is what the character ``card`` says, or the ``lasting`` rate: with cards,
     but without temporary effects."""
     busy_below_ms: int = Field(default=500, ge=0)
     """Progress that starts over again and again faster than this stays full and shimmers
@@ -199,7 +201,9 @@ def _fighter_data(
     offset: float,
 ) -> dict[str, JsonValue]:
     """Everything the template shows of one fighter."""
-    cards = {card.id: card for card in (fighter.character, *fighter.weapons, *fighter.traits)}
+    cards = {
+        card.id: card for card in (fighter.character, *fighter.action_cards, *fighter.passives)
+    }
     died_at = next(
         (e.t for e in result.timeline if isinstance(e, Died) and e.fighter == info.id), None
     )
@@ -217,9 +221,10 @@ def _fighter_data(
     cycles: dict[int, list[_Refill]] = {}
     reloads: dict[int, list[_Refill]] = {}
     uses: dict[int, list[float]] = {}
+    used_up: dict[int, float] = {}
     fired: dict[str, list[float]] = {}
     burned: dict[str, list[float]] = {}
-    lanes: list[int] = []  # until when each place for a flashing trait is taken
+    lanes: list[int] = []  # until when each place for a flashing rule is taken
 
     def set_health(t: float, value: float) -> None:
         pct = 100 * value / info.max_health if info.max_health else 0
@@ -234,7 +239,7 @@ def _fighter_data(
     def free_lane(at_ms: int) -> int:
         lane = next((i for i, until in enumerate(lanes) if until <= at_ms), len(lanes))
         lanes[lane : lane + 1] = [at_ms + replay.card_ms]
-        return lane + 1  # 0 is the weapons' place
+        return lane + 1  # 0 is the action cards' place
 
     for event in result.timeline:
         match event:
@@ -256,6 +261,12 @@ def _fighter_data(
                 uses.setdefault(event.slot, []).append(event.t)
                 weapon = cards[event.weapon]
                 flash(weapon, event.t, weapon.name, 0)
+            case ActionUsed() if event.fighter == info.id:
+                actions.append((event.t, "use"))
+                uses.setdefault(event.slot, []).append(event.t)
+                flash(cards[event.card], event.t, cards[event.card].name, 0)
+            case UsedUp() if event.fighter == info.id:
+                used_up[event.slot] = event.t
             case Idled() if event.fighter == info.id:
                 actions.append((event.t, "idle"))
             case Waiting() if event.fighter == info.id:
@@ -264,7 +275,7 @@ def _fighter_data(
                 cycles.setdefault(event.slot, []).append(_Refill(event.t, event.until))
             case Reloading() if event.fighter == info.id:
                 reloads.setdefault(event.slot, []).append(_Refill(event.t, event.until))
-            case TraitFired() if event.fighter == info.id:
+            case RuleFired() if event.fighter == info.id:
                 fired.setdefault(event.card, []).append(event.t)
                 card = cards[event.card]
                 flash(card, event.t, effect_name(card), free_lane(clock.at(event.t)))
@@ -277,26 +288,27 @@ def _fighter_data(
                 pass
 
     action = _progress(waits, stop, clock, replay.busy_below_ms)
-    weapons: list[JsonValue] = []
-    for slot, card in enumerate(fighter.weapons):
+    action_cards: list[JsonValue] = []
+    for slot, card in enumerate(fighter.action_cards):
         cycling = _progress(cycles.get(slot, []), stop, clock, replay.busy_below_ms)
         reloading = _progress(reloads.get(slot, []), stop, clock, replay.busy_below_ms)
         used = [t for t in uses.get(slot, []) if not cycling.starts_in_busy(t)]
-        weapons.append(
+        action_cards.append(
             {
                 **face(card),
                 "cycling": cycling.shown,
                 "reloading": reloading.shown,
                 "uses": moments(used),
+                "used_up": moments([used_up[slot]] if slot in used_up else []),
             }
         )
-    traits: list[JsonValue] = []
+    passives: list[JsonValue] = []
     copies: Counter[str] = Counter()
-    for card in fighter.traits:
-        # Each copy of a burn trait is used up on its own, one after another.
+    for card in fighter.passives:
+        # Each copy of a consumable is used up on its own, one after another.
         copy = copies[card.id]
         copies[card.id] += 1
-        traits.append(
+        passives.append(
             {
                 **face(card),
                 "uses": moments(fired.get(card.id, [])),
@@ -320,8 +332,8 @@ def _fighter_data(
         "actions": [
             {"at_ms": clock.at(t), "action": what} for t, what in actions if not action.is_busy(t)
         ],
-        "weapons": weapons,
-        "traits": traits,
+        "action_cards": action_cards,
+        "passives": passives,
         "flashes": flashes,
     }
 
@@ -343,7 +355,9 @@ def replay_data(
     started = result.timeline[0]
     assert isinstance(started, CombatStarted)  # the engine always starts with it
     combatants = {fighter.id: fighter for fighter in fighters}
-    cards = {card.id: card for f in fighters for card in (f.character, *f.weapons, *f.traits)}
+    cards = {
+        card.id: card for f in fighters for card in (f.character, *f.action_cards, *f.passives)
+    }
 
     # Where a fighter stands in their side's column, counted from its middle: 0 alone,
     # -0.5 and 0.5 for two.

@@ -55,7 +55,7 @@ class Matchmaking:
                 return
             fighters = await self._fights.load_fighters(challenge, viewer)
             for fighter in fighters:
-                if not fighter.weapons:  # the challenge stays open for others
+                if not fighter.can_attack:  # the challenge stays open for others
                     await self._chat.say(
                         self._texts.no_weapon.format(
                             viewer=viewer.display_name, player=fighter.name
@@ -98,7 +98,7 @@ class Matchmaking:
                 )
                 return False
             target = Duelist(id=found[0], name=found[1])
-        if not (await self._fights.load_fighter(viewer)).weapons:
+        if not (await self._fights.load_fighter(viewer)).can_attack:
             await self._chat.say(
                 self._texts.no_weapon.format(viewer=me.name, player=me.name), event
             )
@@ -126,7 +126,7 @@ class Matchmaking:
                 return False
             opponent = opponents[0]
             fighters = await self._fights.load_fighters(opponent, viewer)
-            if not fighters[0].weapons:
+            if not fighters[0].can_attack:
                 unarmed.append(opponent)
             elif self._waiting.take(opponent):
                 await self._refund(self._waiting.withdraw(viewer.id))

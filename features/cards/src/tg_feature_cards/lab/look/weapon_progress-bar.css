@@ -1,7 +1,7 @@
-/* Cycling and reloading: a bar below the weapon. */
+/* Cycling and reloading: a bar below the card. */
 [data-layout="compact"] .duel-info { top: -80px; } /* bars need more height */
-.duel-weapons > .duel-tile { margin-bottom: 9px; }
-.duel-weapons > .duel-tile::after {
+.duel-action-cards > .duel-tile { margin-bottom: 9px; }
+.duel-action-cards > .duel-tile::after {
   content: "";
   position: absolute;
   inset: auto 0 -8px;

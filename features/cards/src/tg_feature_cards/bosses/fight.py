@@ -10,7 +10,7 @@
    the sign-up.
 3. A task keeps the combat engine in step with the real clock. Who joins meanwhile enters the
    running fight at once, with the loadout they have at that moment.
-4. The fight is stored, and the burn traits that fired are used up. A fight that is cancelled
+4. The fight is stored, and the consumables that fired are used up. A fight that is cancelled
    or fails is not stored and costs nothing.
 5. The result is posted in chat and shown in the overlay. When that is over, duels and the next
    boss fight are possible.
@@ -359,7 +359,7 @@ class BossFights:
         fighter = await self._storage.run(
             partial(read_viewer, catalog=self._game, viewer=viewer, equip=self._game.auto_equip)
         )
-        if not fighter.weapons:
+        if not fighter.action_cards:
             return self._texts.no_weapon
         fight.catch_up()  # they enter now, not at the last step
         if (refusal := self._refusal(fight, viewer)) is not None:
@@ -471,8 +471,8 @@ class BossFights:
         while new := [e.viewer for e in fight.entries.values() if e.viewer.id not in fighters]:
             fighters |= await self._storage.run(partial(read, viewers=new))
         fight.check()
-        unarmed = [e for i, e in fight.entries.items() if not fighters[i].weapons]
-        for entry in unarmed:  # they unequipped their weapons since; they may join again
+        unarmed = [e for i, e in fight.entries.items() if not fighters[i].action_cards]
+        for entry in unarmed:  # they unequipped their cards since; they may join again
             del fight.entries[entry.viewer.id]
         for i, entry in fight.entries.items():
             fight.entries[i] = replace(entry, fighter=fighters[i])

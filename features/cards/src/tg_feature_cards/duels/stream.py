@@ -3,7 +3,7 @@
 1. ``!duel @bob`` challenges Bob; ``!duel`` alone, or the channel point reward, waits for
    anyone. If a fitting challenge waits already, the two are matched and fight at once.
 2. ``!accept`` (or ``!decline``) answers a challenge. The fight is simulated right away, its
-   result stored and burn traits used up (one transaction).
+   result stored and consumables used up (one transaction).
 3. The replay goes into a queue: replays play one after another in the overlay, and the
    result is posted in chat when its replay ends, so chat doesn't spoil the fight.
 4. ``!duelstats`` and ``!leaderboard`` read the stored results.

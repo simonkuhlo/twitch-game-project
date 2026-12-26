@@ -2,12 +2,13 @@
      then its passive. -->
 <table class="cards-stats">
   <tr><th>Type</th><td>{{ weapon.weapon_type }}</td></tr>
-  <tr><th>Action</th><td>{{ weapon.action_type }}</td></tr>
+  <tr><th>Fires</th><td>{{ weapon.fire_mode }}</td></tr>
   <tr><th>Damage</th><td>{{ weapon.damage }}</td></tr>
   <tr><th>Accuracy</th><td>{{ weapon.accuracy }}%</td></tr>
-  <tr><th>Cycle</th><td>{{ weapon.cycle_time }}s</td></tr>
+  <tr><th>Cycle</th><td>{{ action.cycle_time }}s</td></tr>
   <tr><th>Reload</th><td>{{ weapon.reload_time }}s</td></tr>
   <tr><th>Ammo</th><td>{{ weapon.max_loaded_ammo }}</td></tr>
   <tr><th>Crit</th><td>×{{ weapon.crit_multiplier }}</td></tr>
 </table>
-{{> cues/card-details/passive.html }}
+{{> cues/card-conditions.html }}
+{{> cues/card-passive.html }}

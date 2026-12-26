@@ -11,7 +11,7 @@ from tg_feature_cards.domain import (
     Catalog,
     Character,
     Loadout,
-    TraitCard,
+    RuleCard,
     WeaponCard,
     auto_equip,
     clean_loadout,
@@ -27,7 +27,7 @@ def weapon(card_id: str, rarity: str = "common", **fields: Any) -> dict[str, Any
         "kind": "weapon",
         "rarity": rarity,
         "weapon_type": "rifle",
-        "action_type": "single",
+        "fire_mode": "single",
         "damage": 10,
         "accuracy": 80,
         "cycle_time": 1,
@@ -37,7 +37,7 @@ def weapon(card_id: str, rarity: str = "common", **fields: Any) -> dict[str, Any
     } | fields
 
 
-def trait(card_id: str, rarity: str = "common", kind: str = "trait", **fields: Any):
+def passive(card_id: str, rarity: str = "common", kind: str = "passive", **fields: Any):
     return {"id": card_id, "name": card_id.title(), "kind": kind, "rarity": rarity} | fields
 
 
@@ -50,7 +50,7 @@ def character(card_id: str, rarity: str = "rare", **fields: Any) -> dict[str, An
         "stats": {"max_health": 100, "accuracy": 80, "crit_chance": 10, "action_rate": 1},
         "slots": [
             {"id": "weapons", "name": "Weapons", "amount": 2, "kinds": ["weapon"]},
-            {"id": "traits", "name": "Traits", "amount": 1, "kinds": ["trait"]},
+            {"id": "passives", "name": "Passives", "amount": 1, "kinds": ["passive"]},
             {"id": "any", "name": "Any", "amount": 1},
         ],
     } | fields
@@ -70,13 +70,13 @@ def catalog(**overrides: Any) -> Catalog:
             "rare": {"name": "Rare", "color": "#0000FF"},
         },
         "weapon_types": ["rifle"],
-        "action_types": ["single"],
+        "fire_modes": ["single"],
         "cards": [
             weapon("stick"),
             weapon("stone", weight=3),
             weapon("gem", "rare"),
-            trait("lucky"),
-            trait("phoenix", "rare", kind="burn_trait"),
+            passive("lucky"),
+            passive("phoenix", "rare", kind="consumable"),
             *CHARACTERS,
         ],
         "default_character": "hero",
@@ -105,8 +105,8 @@ def catalog(**overrides: Any) -> Catalog:
 def test_cards_are_parsed_by_kind():
     cards = catalog().card_by_id
     assert isinstance(cards["stick"], WeaponCard)
-    assert isinstance(cards["lucky"], TraitCard)
-    assert cards["phoenix"].kind == "burn_trait"
+    assert isinstance(cards["lucky"], RuleCard)
+    assert cards["phoenix"].kind == "consumable"
     assert isinstance(cards["hero"], Character)
 
 
@@ -147,8 +147,8 @@ def test_unknown_or_default_character_falls_back_to_the_default():
         ({"cards": [weapon("x", "nope")]}, "card 'x' has unknown rarity 'nope'"),
         ({"cards": [weapon("x"), weapon("x")]}, "card ids must be unique: x"),
         ({"cards": [weapon("x", weapon_type="laser")]}, "unknown weapon_type 'laser'"),
-        ({"cards": [weapon("x", action_type="burst")]}, "unknown action_type 'burst'"),
-        ({"cards": [trait("x", kind="spell")]}, "does not match any of the expected tags"),
+        ({"cards": [weapon("x", fire_mode="burst")]}, "unknown fire_mode 'burst'"),
+        ({"cards": [passive("x", kind="spell")]}, "does not match any of the expected tags"),
         ({"cards": [weapon("x", accuracy=120)]}, "less than or equal to 100"),
         ({"default_character": "nobody"}, "default_character 'nobody' is not a character card"),
         ({"default_character": "stick"}, "default_character 'stick' is not a character card"),
@@ -162,7 +162,7 @@ def test_unknown_or_default_character_falls_back_to_the_default():
                     )
                 ]
             },
-            "Input should be 'weapon', 'trait' or 'burn_trait'",
+            "Input should be 'weapon', 'action', 'passive' or 'consumable'",
         ),
         (
             {"cards": [character("hero", slots=[{"id": "s", "name": "S", "amount": 1}] * 2)]},
@@ -187,14 +187,14 @@ def test_unknown_or_default_character_falls_back_to_the_default():
             "pack 'p' lists unknown cards: nope",
         ),
         (
-            # Rare has a weight, but no burn trait is common: the roll could find nothing.
+            # Rare has a weight, but no consumable is common: the roll could find nothing.
             {
                 "packs": [
                     {
                         "id": "p",
                         "name": "P",
                         "amounts": {1: 1},
-                        "kinds": ["burn_trait"],
+                        "kinds": ["consumable"],
                         "rarities": {"common": 1, "rare": 1},
                     }
                 ]
@@ -280,7 +280,7 @@ def test_whitelist_by_card_and_kind():
                 "name": "P",
                 "amounts": {1: 1},
                 "cards": ["gem"],
-                "kinds": ["trait"],
+                "kinds": ["passive"],
                 "rarities": {"common": 1, "rare": 1},
             }
         ]
@@ -288,7 +288,7 @@ def test_whitelist_by_card_and_kind():
     pack = c.pack_by_id["p"]
     rng = random.Random(5)
     seen = {card.id for _ in range(500) for card in roll_pack(pack, c.cards, rng)}
-    assert seen == {"gem", "lucky"}  # the listed card, plus every trait; no other weapons
+    assert seen == {"gem", "lucky"}  # the listed card, plus every passive; no other weapons
 
 
 def test_empty_whitelist_allows_every_card():
@@ -327,14 +327,14 @@ def test_auto_equip_fills_the_first_matching_group_with_room():
 
     added = auto_equip(hero, loadout, owned, new, c.card_by_id)
 
-    # Two weapon slots; the third weapon goes to the universal slot; the burn trait has
-    # no free slot left (traits only takes traits, universal is full).
-    assert loadout == {"weapons": ["stick", "stone"], "traits": ["lucky"], "any": ["gem"]}
+    # Two weapon slots; the third weapon goes to the universal slot; the consumable has
+    # no free slot left (passives only takes passives, universal is full).
+    assert loadout == {"weapons": ["stick", "stone"], "passives": ["lucky"], "any": ["gem"]}
     assert added == [
         ("weapons", "stick"),
         ("weapons", "stone"),
         ("any", "gem"),
-        ("traits", "lucky"),
+        ("passives", "lucky"),
     ]
 
 
@@ -352,7 +352,7 @@ def test_characters_dont_go_into_slots():
     c = catalog()
     hero = c.character("hero")
     loadout = {"any": ["villain"]}
-    assert clean_loadout(hero, loadout, c.card_by_id) == {"weapons": [], "traits": [], "any": []}
+    assert clean_loadout(hero, loadout, c.card_by_id) == {"weapons": [], "passives": [], "any": []}
     assert loadout_problems(hero, loadout, {"villain": 1}, c.card_by_id) == [
         "Villain can't go into Any."
     ]
@@ -366,7 +366,7 @@ def test_auto_equip_respects_card_size():
     auto_equip(hero, loadout, {"cannon": 1, "stick": 1}, [c.card_by_id["cannon"]], c.card_by_id)
 
     # The cannon needs two slots: "weapons" has one left, "any" has only one. It stays out.
-    assert loadout == {"weapons": ["stick"], "traits": [], "any": []}
+    assert loadout == {"weapons": ["stick"], "passives": [], "any": []}
 
     loadout = {}
     auto_equip(hero, loadout, {"cannon": 1}, [c.card_by_id["cannon"]], c.card_by_id)
@@ -391,12 +391,12 @@ def test_clean_loadout_drops_what_the_config_no_longer_allows():
     c = catalog()
     hero = c.character("hero")
     stored = {
-        "weapons": ["stick", "removed_card", "lucky", "stone", "gem"],  # trait, then too many
+        "weapons": ["stick", "removed_card", "lucky", "stone", "gem"],  # passive, then too many
         "old_group": ["stick"],
     }
     assert clean_loadout(hero, stored, c.card_by_id) == {
         "weapons": ["stick", "stone"],
-        "traits": [],
+        "passives": [],
         "any": [],
     }
 
@@ -404,7 +404,7 @@ def test_clean_loadout_drops_what_the_config_no_longer_allows():
 def test_a_loadout_within_the_rules_has_no_problems():
     c = catalog()
     owned = {"stick": 2, "lucky": 1, "phoenix": 1}
-    loadout = {"weapons": ["stick", "stick"], "traits": ["lucky"], "any": ["phoenix"]}
+    loadout = {"weapons": ["stick", "stick"], "passives": ["lucky"], "any": ["phoenix"]}
     assert loadout_problems(c.character("hero"), loadout, owned, c.card_by_id) == []
 
 

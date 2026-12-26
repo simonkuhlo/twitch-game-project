@@ -134,11 +134,11 @@ def test_reveal_includes_passives(demo_game: CardsGame):
     settings = demo_game
     cards = [settings.card_by_id[i] for i in ("heirloom_rifle", "survivor", "thick_skull")]
     pages: Any = reveal_data(settings, "Alice", settings.packs[0], cards)["pages"]
-    rifle, survivor, trait = pages[0]["cards"]
+    rifle, survivor, passive = pages[0]["cards"]
     assert rifle["passive"]["name"] == "Zeroed In"
     assert "damage" in rifle["passive"]["description"]
     assert survivor["passive"]["name"] == "Not Today"
-    assert trait["passive"] is None
+    assert passive["passive"] is None
 
 
 def test_reveal_splits_cards_into_pages(demo_game: CardsGame):
@@ -174,12 +174,12 @@ def test_reveal_splits_cards_into_pages(demo_game: CardsGame):
         "description": "",
         "passive": None,
         "size": first_card.size,
+        "action": {"cycle_time": first_card.cycle_time, "conditions": []},
         "weapon": {
             "weapon_type": first_card.weapon_type,
-            "action_type": first_card.action_type,
+            "fire_mode": first_card.fire_mode,
             "damage": first_card.damage,
             "accuracy": first_card.accuracy,
-            "cycle_time": first_card.cycle_time,
             "reload_time": first_card.reload_time,
             "max_loaded_ammo": first_card.max_loaded_ammo,
             "crit_multiplier": first_card.crit_multiplier,
@@ -197,6 +197,7 @@ def test_reveal_splits_cards_into_pages(demo_game: CardsGame):
         "description": "",
         "passive": None,
         "size": None,
+        "action": None,
         "weapon": None,
         "character": {
             "stats": last_card.stats.model_dump(),
@@ -392,7 +393,7 @@ async def test_inventory_and_loadout_survive_a_restart(
     assert link.text == "Alice, manage your cards here: http://localhost:8092/f/cards/"
     assert link.reply_to_message_id == "m-1"
     assert loadout.text.startswith("Alice plays Gunslinger: Weapons: ")
-    assert "| Traits: - | Burn traits: - | Universal: " in loadout.text  # armory: weapons only
+    assert "| Passives: - | Consumables: - | Universal: " in loadout.text  # armory: weapons only
     assert loadout.reply_to_message_id == "m-2"
 
 

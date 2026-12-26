@@ -281,7 +281,7 @@ def test_on_a_phone_the_picker_opens_over_the_page(serve: Serve, page: Page):
     expect(sheet).to_have_count(0)
     expect(names(weapons)).to_have_text(["Longbow"])
 
-    row(page, "Traits").get_by_role("button", name="Traits").click()
+    row(page, "Passives").get_by_role("button", name="Passives").click()
     sheet.get_by_role("button", name="Done").click()
     expect(sheet).to_have_count(0)
     page.get_by_role("button", name="Save").click()
@@ -340,6 +340,8 @@ def test_the_details_have_a_page_for_everything_the_card_has(serve: Serve, page:
         ("Duelist", ["Stats", "Passive"]),
         ("Longbow", ["Stats"]),
         ("Quick Hand", ["Info"]),
+        ("Field Dressing", ["Info", "Use"]),
+        ("Dynamite", ["Info", "Use", "Passive"]),
     ):
         open_card(name)
         expect(tabs).to_have_text(labels)
@@ -347,6 +349,11 @@ def test_the_details_have_a_page_for_everything_the_card_has(serve: Serve, page:
         if "Stats" in labels:
             hidden = details.evaluate("(all) => all.scrollHeight - all.clientHeight")
             assert hidden <= 0, "all stats are visible"
+        if name == "Field Dressing":
+            expect(details).to_have_text("Bandages for 25 health.")
+            dialog.get_by_role("button", name="Use", exact=True).click()
+            for text in ("3s", "Below 60% health", "At most 2x per fight"):
+                expect(details).to_contain_text(text)
         dialog.get_by_role("button", name="Close").click()
         expect(dialog).to_have_count(0)
     assert len(heights) == 1

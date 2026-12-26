@@ -199,7 +199,7 @@ def test_a_fight_is_set_up_on_the_page(url: str, page: Page):
     boss = page.get_by_role("group", name="Boss", exact=True)
     expect(boss.locator("select").first.locator("option")).to_have_text(["Bandit King"])
     expect(page.get_by_text("Not saved yet")).to_be_visible()
-    expect(page.get_by_text("the boss doesn't attack")).to_be_visible()
+    expect(page.get_by_text("the boss does nothing")).to_be_visible()
     page.get_by_role("button", name="Add an ally").click()
     expect(page.get_by_text("1 of 1 allies")).to_be_visible()
     expect(page.get_by_role("button", name="Add an ally")).to_have_count(0)
@@ -213,7 +213,7 @@ def test_a_fight_is_set_up_on_the_page(url: str, page: Page):
     [setup] = server.setups
     assert setup["boss"] == {
         "character": "bandit_king",
-        "loadout": {"weapons": [], "traits": []},
+        "loadout": {"weapons": [], "passives": []},
     }
     [ally] = setup["allies"]
     assert ally["name"] == "Rex"

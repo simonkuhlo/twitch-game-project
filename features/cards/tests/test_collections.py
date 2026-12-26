@@ -39,9 +39,10 @@ from tg_feature_cards.collections.sharing import (
     collection_toml,
     unpack,
 )
+from tg_feature_cards.collections.upgrade import upgrade
 from tg_feature_cards.domain import Collection
 from tg_feature_cards.domain.collections import merge
-from tg_feature_cards.domain.traits import STATS, TARGETS, TRIGGERS
+from tg_feature_cards.domain.rules import STATS, TARGETS, TRIGGERS
 from tg_runtime import (
     Admin,
     ConfigError,
@@ -60,9 +61,9 @@ HERO: dict[str, Any] = {
     "kind": "character",
     "rarity": "common",
     "stats": {"max_health": 100, "accuracy": 80, "crit_chance": 10, "action_rate": 1},
-    "slots": [{"id": "traits", "name": "Traits", "amount": 1, "kinds": ["trait"]}],
+    "slots": [{"id": "passives", "name": "Passives", "amount": 1, "kinds": ["passive"]}],
 }
-LUCK: dict[str, Any] = {"id": "luck", "name": "Luck", "kind": "trait", "rarity": "common"}
+LUCK: dict[str, Any] = {"id": "luck", "name": "Luck", "kind": "passive", "rarity": "common"}
 PACK: dict[str, Any] = {
     "id": "all",
     "name": "Everything",
@@ -133,9 +134,80 @@ def test_saving_writes_only_what_was_set_and_reads_back_the_same(library: Collec
     library.save("mine", original)
     assert library.load("mine") == original
     text = library.file("mine").read_text(encoding="utf-8")
-    assert 'kind = "trait"' in text
+    assert 'kind = "passive"' in text
     assert "weight" not in text
     assert [f.name for f in library.folder("mine").iterdir()] == ["collection.toml"]
+
+
+OLD_FORMAT = """
+name = "Old"
+weapon_types = ["bow"]
+action_types = ["single"]
+rarities = { common = { name = "Common", color = "#111111" } }
+
+[[cards]]
+id = "hero"
+name = "Hero"
+kind = "character"
+rarity = "common"
+stats = { max_health = 100, accuracy = 80, crit_chance = 10, action_rate = 1 }
+slots = [{ id = "traits", name = "Traits", amount = 1, kinds = ["trait", "burn_trait"] }]
+
+[[cards]]
+id = "bow"
+name = "Bow"
+kind = "weapon"
+rarity = "common"
+weapon_type = "bow"
+action_type = "single"
+damage = 1
+accuracy = 1
+cycle_time = 1
+reload_time = 1
+max_loaded_ammo = 1
+crit_multiplier = 1
+passive = { name = "P", rules = [{ on = "hit", action_types = ["single"], effects = [{ type = "modify", stat = "damage", add = 1, action_types = ["single"] }] }] }
+
+[[cards]]
+id = "luck"
+name = "Luck"
+kind = "burn_trait"
+rarity = "common"
+rules = [{ on = "hit", action_types = ["single"], effects = [{ type = "modify", stat = "damage", add = 1, action_types = ["single"] }] }]
+
+[[packs]]
+id = "tricks"
+name = "Tricks"
+amounts = { 1 = 1 }
+rarities = { common = 1 }
+kinds = ["trait", "burn_trait"]
+"""  # noqa: E501
+
+
+def test_the_old_format_is_read_and_saved_with_the_new_names(library: CollectionLibrary):
+    file = library.file("old")
+    file.parent.mkdir(parents=True)
+    file.write_text(OLD_FORMAT, encoding="utf-8")
+    old = library.load("old")
+    assert [card.kind for card in old.cards] == ["character", "weapon", "consumable"]
+    assert file.read_text(encoding="utf-8") == OLD_FORMAT, "reading changes nothing"
+
+    library.save("old", old)
+    text = file.read_text(encoding="utf-8")
+    assert not re.search(r"action_type|kind.*trait", text)
+    assert text.count("fire_modes") == 5
+    assert library.load("old") == old
+
+
+def test_an_upgrade_leaves_alone_what_it_does_not_know():
+    odd: dict[str, Any] = {
+        "cards": [3, {"kind": 5, "slots": "x", "rules": [1], "passive": 2}],
+        "packs": "none",
+        "rarities": {"action_type": {}},
+    }
+    assert upgrade(odd) == odd
+    both = {"action_types": ["old"], "fire_modes": ["new"]}
+    assert upgrade(both) == {"fire_modes": ["new"]}
 
 
 def test_only_folders_with_a_collection_file_count(library: CollectionLibrary):
@@ -296,7 +368,7 @@ def fill_old_database(db: sqlite3.Connection) -> None:
     db.executescript("""
         INSERT INTO players VALUES ('1', 'alice', 'Alice', 'hero'), ('2', 'bob', 'Bob', NULL);
         INSERT INTO inventory VALUES ('1', 'hero', 1), ('1', 'luck', 3), ('1', 'ancient', 2);
-        INSERT INTO loadouts VALUES ('1', 'hero', 'traits', 0, 'luck');
+        INSERT INTO loadouts VALUES ('1', 'hero', 'passives', 0, 'luck');
         INSERT INTO duels VALUES (1, '2026-01-01', 1, '1', '2', 'hero', 'ancient', '1', 5);
     """)
 
@@ -320,7 +392,7 @@ async def test_old_ids_get_their_collection_once(tmp_path: Path):
 
     expected = [
         [("a/hero", 1), ("a/luck", 3), ("ancient", 2)],  # not in any collection: kept as it is
-        [("a/hero", "traits", 0, "a/luck")],
+        [("a/hero", "passives", 0, "a/luck")],
         [("a/hero",), (None,)],
         [("a/hero", "ancient", "1")],
     ]
@@ -481,7 +553,7 @@ async def test_saving_each_part(client: httpx2.AsyncClient, library: CollectionL
             **data["collection"]["rarities"],
         },
         "weapon_types": ["bow"],
-        "action_types": [],
+        "fire_modes": [],
     }
     assert (await put(client, "rarities", lists, versions["rarities"]))["outcome"] == "saved"
 
@@ -551,7 +623,7 @@ async def test_a_refused_change_names_what_it_breaks(
     bad = await put(client, "cards/luck", LUCK | {"rules": [rule]}, versions["cards"]["luck"])
     assert bad["problems"][0]["path"][:4] == ["rules", 0, "effects", 0]
 
-    lists: dict[str, Any] = {"rarities": {}, "weapon_types": [], "action_types": []}
+    lists: dict[str, Any] = {"rarities": {}, "weapon_types": [], "fire_modes": []}
     [problem] = (await put(client, "rarities", lists, versions["rarities"]))["problems"]
     assert problem["path"] == []
     assert "card 'hero' has unknown rarity 'common'" in problem["message"]
@@ -622,7 +694,7 @@ async def test_a_broken_collection_is_listed_and_can_be_repaired(
     lists: dict[str, Any] = {
         "rarities": {"common": {"name": "Common", "color": "#222222"}},
         "weapon_types": [],
-        "action_types": [],
+        "fire_modes": [],
     }
     saved = await put(client, "rarities", lists, data["versions"]["rarities"])
     assert saved["outcome"] == "saved"
@@ -787,7 +859,7 @@ async def test_an_export_can_be_imported_and_played(
 
     preview = await look(client, exported.content, id="b")
     assert (preview["name"], preview["author"], preview["exists"]) == ("Test", "Ann", False)
-    assert preview["cards"] == {"Character": 1, "Trait": 1}
+    assert preview["cards"] == {"Character": 1, "Passive": 1}
     assert preview["packs"] == ["Everything"]
     assert preview["images"][0]["url"].startswith("data:image/png;base64,")
     assert (preview["warnings"], preview["problems"]) == ([], [])
@@ -799,6 +871,21 @@ async def test_an_export_can_be_imported_and_played(
     assert library.load("b") == library.load("a")
     played = game(load(tmp_path, '[settings]\ncollections = ["b"]\n'))
     assert played.card_by_id["b/luck"].image == "collections/b/images/luck.png"
+
+
+async def test_an_export_of_an_older_version_is_converted(
+    client: httpx2.AsyncClient, library: CollectionLibrary
+):
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as archive:
+        archive.writestr("export.toml", 'format = 1\nid = "old"\n')
+        archive.writestr("collection.toml", OLD_FORMAT)
+    assert (await install(client, file.getvalue(), id="old")).status_code == 201
+    assert [card.kind for card in library.load("old").cards] == [
+        "character",
+        "weapon",
+        "consumable",
+    ]
 
 
 async def test_the_export_points_out_what_is_missing(
@@ -903,7 +990,7 @@ HUGE = PACK | {"amounts": {"1000000000": 1}}
         (b"not a zip", "not a readable zip"),
         (export_of()[:-30], "not a readable zip"),
         (zipped({"readme.png": PNG}), "not an exported collection"),
-        (export_of({"export.toml": 'format = 2\nid = "x"\n'}), "newer version"),
+        (export_of({"export.toml": 'format = 3\nid = "x"\n'}), "newer version"),
         (export_of({"export.toml": 'format = 1\nid = "../x"\n'}), "export.toml"),
         (export_of({"collection.toml": "name ="}), "not valid TOML"),
         (export_of({"collection.toml": b"\xff\xfe"}), "not valid TOML"),

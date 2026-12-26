@@ -95,8 +95,8 @@ def showcase(game: CardsGame) -> Fight:
     blade = next((w for w in weapons if w.weapon_type == "melee"), None)
     gun = next((w for w in weapons if w.weapon_type != "melee"), None)
     characters = game.characters
-    left = Combatant(name="Alice", character=characters[0], weapons=(blade,) if blade else ())
-    right = Combatant(name="Bob", character=characters[-1], weapons=(gun,) if gun else ())
+    left = Combatant(name="Alice", character=characters[0], action_cards=(blade,) if blade else ())
+    right = Combatant(name="Bob", character=characters[-1], action_cards=(gun,) if gun else ())
     started = simulate([[left], [right]], game.combat, random.Random(0)).timeline[0]
     assert isinstance(started, CombatStarted)
     max_health = {fighter.id: fighter.max_health for fighter in started.fighters}
@@ -145,10 +145,15 @@ def showcase(game: CardsGame) -> Fight:
                 )
             )
             # Cycles after every attack; shots also show a reload once.
-            progress = Reloading if kind == "Shot" and outcome == "blocked" else Cycling
-            events.append(
-                progress(t=t, fighter=attacker.id, weapon=weapon.id, slot=0, until=t + 0.8 * GAP)
-            )
+            until = t + 0.8 * GAP
+            if kind == "Shot" and outcome == "blocked":
+                events.append(
+                    Reloading(t=t, fighter=attacker.id, weapon=weapon.id, slot=0, until=until)
+                )
+            else:
+                events.append(
+                    Cycling(t=t, fighter=attacker.id, card=weapon.id, slot=0, until=until)
+                )
             captions.append(Caption(t - 0.2, t + GAP - 0.3, f"{kind}: {outcome}"))
             t += GAP
     for fighter_id in (left.id, right.id):

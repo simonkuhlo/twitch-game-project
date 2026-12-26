@@ -165,16 +165,16 @@
 }
 .duel-action circle { stroke-width: 50; } /* as wide as twice its radius: a full disc */
 
-/* What was done when the pie was full: a bright pulse for an attack, a grey one if no
-   weapon was ready. */
+/* What was done when the pie was full: a bright pulse for an action, a grey one if no
+   card was ready. */
 .duel-blink { position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
-.duel-blink[data-action="attack"] { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
+.duel-blink:is([data-action="attack"], [data-action="use"]) { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
 .duel-blink[data-action="idle"] { background: #55504a; animation: duel-dim 260ms ease-out var(--at); }
 
 /* --- Loadout --------------------------------------------------------------------- */
 
-.duel-weapons { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
-.duel-traits { display: flex; gap: 8px; justify-content: center; margin-top: 5px; }
+.duel-action-cards { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+.duel-passives { display: flex; gap: 8px; justify-content: center; margin-top: 5px; }
 
 .duel-tile { position: relative; width: 66px; height: 66px; }
 .duel-tile > img {
@@ -188,8 +188,8 @@
 }
 /* Weapon images are long and flat with a wide margin: enlarge them within the circle. */
 .duel-tile[data-kind="weapon"] > img { object-fit: cover; }
-.duel-traits > .duel-tile { width: 32px; height: 32px; }
-.duel-traits > .duel-tile > img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.duel-passives > .duel-tile { width: 32px; height: 32px; }
+.duel-passives > .duel-tile > img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
 
 .duel-used {
   position: absolute;
@@ -207,7 +207,7 @@
   animation: tg-show 300ms ease-out calc(var(--at) + 450ms) both;
 }
 
-.duel-tile > [data-busy="true"]::before { /* the weapon is in constant use */
+.duel-tile > [data-busy="true"]::before { /* the card is in constant use */
   content: "";
   position: absolute;
   inset: -2px;
@@ -215,7 +215,7 @@
   box-shadow: 0 0 12px 4px var(--duel-usual);
 }
 
-/* --- Flashing cards: weapons on the fighter (lane 0), traits beside them ----------- */
+/* --- Flashing cards: action cards on the fighter (lane 0), others beside them ------- */
 
 .duel-flash {
   --step: 92px;
@@ -238,7 +238,7 @@
 .duel-flash > img { display: block; width: 100%; height: 58px; object-fit: contain; }
 .duel-flash[data-kind="weapon"] > img { object-fit: cover; }
 
-/* --- Over the fighter: damage numbers, a blocked hit, saved by a trait ------------- */
+/* --- Over the fighter: damage numbers, a blocked hit, saved by a card ---------------- */
 
 .duel-numbers > b {
   --spread: -1;

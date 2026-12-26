@@ -92,7 +92,7 @@ def _duel(
     rng: random.Random,
     fought_at: datetime,
 ) -> None:
-    ready = [f for viewer in viewers if (f := _fighter(db, game, viewer)).weapons]
+    ready = [f for viewer in viewers if (f := _fighter(db, game, viewer)).can_attack]
     if len(ready) < 2:
         return
     a, b = rng.sample(ready, 2)

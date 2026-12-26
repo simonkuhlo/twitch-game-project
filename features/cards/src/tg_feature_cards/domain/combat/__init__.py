@@ -2,12 +2,12 @@
 no asyncio, no real clock).
 
 - :mod:`.stats`: base values and modifiers.
-- :mod:`.engine`: the simulation (character loop, *Use weapon*, weapon states, traits).
+- :mod:`.engine`: the simulation (character loop, action cards and their states, rules).
 - :mod:`.targeting`: which enemy an attack goes to.
 - :mod:`.timeline`: the events and the result it produces.
 
-What traits can do is configured with the building blocks in
-:mod:`tg_feature_cards.domain.traits`.
+What cards can do is configured with the building blocks in
+:mod:`tg_feature_cards.domain.rules`.
 """
 
 from tg_feature_cards.domain.combat.engine import (
@@ -22,6 +22,7 @@ from tg_feature_cards.domain.combat.engine import (
 from tg_feature_cards.domain.combat.stats import Modifier, base_value, evaluate
 from tg_feature_cards.domain.combat.targeting import Candidate, target_weights
 from tg_feature_cards.domain.combat.timeline import (
+    ActionUsed,
     Attack,
     CardBurned,
     CombatEnded,
@@ -39,14 +40,16 @@ from tg_feature_cards.domain.combat.timeline import (
     ModifierEnded,
     Reloaded,
     Reloading,
+    RuleFired,
     TargetingEnded,
     TargetingSet,
     TimelineEvent,
-    TraitFired,
+    UsedUp,
     Waiting,
 )
 
 __all__ = [
+    "ActionUsed",
     "Attack",
     "Candidate",
     "CardBurned",
@@ -71,10 +74,11 @@ __all__ = [
     "ModifierEnded",
     "Reloaded",
     "Reloading",
+    "RuleFired",
     "TargetingEnded",
     "TargetingSet",
     "TimelineEvent",
-    "TraitFired",
+    "UsedUp",
     "Waiting",
     "base_value",
     "combatant",

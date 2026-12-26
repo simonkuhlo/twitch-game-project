@@ -20,6 +20,7 @@ from pathlib import Path
 from tg_feature_cards.domain import Card, Catalog, effect_name
 from tg_feature_cards.domain.balance import build_fighter, equip
 from tg_feature_cards.domain.combat import (
+    ActionUsed,
     Attack,
     CardBurned,
     Combatant,
@@ -38,10 +39,11 @@ from tg_feature_cards.domain.combat import (
     ModifierEnded,
     Reloaded,
     Reloading,
+    RuleFired,
     TargetingEnded,
     TargetingSet,
     TimelineEvent,
-    TraitFired,
+    UsedUp,
     Waiting,
     simulate,
 )
@@ -72,13 +74,14 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
 
     def effect(card_id: str) -> str:
         card = cards.get(card_id)
-        return effect_name(card) if card else card_id
+        # An action card's own effects and those of its passive look the same here.
+        return effect_name(card) if card and card.kind != "action" else name(card_id)
 
     match event:
         case CombatStarted():
             fighters = "; ".join(
                 f"{f.name} (side {f.side}, {f.max_health:g} HP): "
-                + ", ".join(name(card_id) for card_id in (*f.weapons, *f.traits))
+                + ", ".join(name(card_id) for card_id in (*f.action_cards, *f.passives))
                 for f in event.fighters
             )
             text = f"Fight! {fighters}. Initiative: {', '.join(event.initiative)}"
@@ -87,9 +90,10 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
         case Waiting():
             text = f"{event.fighter}: acts next at {event.until:.2f}s"
         case Idled():
-            text = f"{event.fighter}: no weapon is ready"
-        case TraitFired():
-            text = f"{event.fighter}: {effect(event.card)} fires ({event.trigger})"
+            text = f"{event.fighter}: no action card is ready"
+        case RuleFired():
+            fired = effect_name(cards[event.card]) if event.card in cards else event.card
+            text = f"{event.fighter}: {fired} fires ({event.trigger})"
         case ModifierAdded():
             change = " ".join(
                 part
@@ -101,10 +105,10 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
             )
             until = f" until {event.until:.2f}s" if event.until is not None else ""
             stacks = f" ({event.stacks} stacks)" if event.stacks > 1 else ""
-            only = "/".join((*event.weapon_types, *event.action_types))
+            only = "/".join((*event.weapon_types, *event.fire_modes))
             only = f" for {only}" if only else ""
             if event.only_slot is not None:
-                only += f" (weapon {event.only_slot + 1} only)"
+                only += f" (action card {event.only_slot + 1} only)"
             text = f"{event.fighter}: {event.stat} {change}{only}{until}{stacks}"
         case ModifierEnded():
             text = f"{event.fighter}: {effect(event.card)} {event.stat} ended ({event.reason})"
@@ -123,8 +127,12 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
                 f"{event.fighter} -> {event.target} with {name(event.weapon)} "
                 f"({event.hit_chance:.0f}%): {outcome}{ammo}"
             )
+        case ActionUsed():
+            text = f"{event.fighter} uses {name(event.card)}"
+        case UsedUp():
+            text = f"{event.fighter}: {name(event.card)} can't be used any more"
         case Cycling():
-            text = f"{event.fighter}: {name(event.weapon)} cycling until {event.until:.2f}s"
+            text = f"{event.fighter}: {name(event.card)} cycling until {event.until:.2f}s"
         case Reloading():
             text = f"{event.fighter}: {name(event.weapon)} reloading until {event.until:.2f}s"
         case Reloaded():
@@ -164,7 +172,7 @@ def summary(results: Sequence[CombatResult], names: Sequence[str]) -> str:
     burned = Counter(card for r in results for cards in r.burned.values() for card in cards)
     if burned:
         used = ", ".join(f"{card} {count}x" for card, count in burned.most_common())
-        lines.append(f"  Burn traits used up: {used}")
+        lines.append(f"  Consumables used up: {used}")
     return "\n".join(lines)
 
 

@@ -32,12 +32,12 @@ class Look(StrictModel):
     screen."""
     activation: Literal["cards", "loadout", "mixed"] = "mixed"
     """How used cards are shown. ``cards``: they flash on their fighter. ``loadout``: all
-    equipped cards are always visible and light up. ``mixed``: weapons are always visible,
-    traits flash."""
+    equipped cards are always visible and light up. ``mixed``: action cards are always
+    visible, others flash."""
     action_rate: Literal["around", "badge", "off"] = "around"
     """Where the time until a fighter's next action is shown."""
     weapon_progress: Literal["ring", "bar", "off"] = "ring"
-    """How a weapon shows that it is cycling or reloading."""
+    """How an action card shows that it is cycling or reloading."""
     shots: Literal["tracer", "trail", "muzzle"] = "tracer"
     melee: Literal["slash", "lunge", "swing"] = "slash"
     intro: Literal["fade", "entrance", "versus"] = "entrance"

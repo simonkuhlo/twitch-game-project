@@ -12,19 +12,20 @@ import stat
 import tomllib
 import zipfile
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Any, Literal
 
 import tomlkit
 from pydantic import BaseModel, Field
 
+from tg_feature_cards.collections.upgrade import upgrade
 from tg_feature_cards.domain import ID_PATTERN, Collection, StrictModel
 from tg_runtime import ConfigError
 from tg_runtime.settings import validate
 
-FORMAT = 1
+FORMAT = 2
 """Raise it when older versions of the game can't read the file any more."""
 EXPORT_FILE = "export.toml"
 COLLECTION_FILE = "collection.toml"
@@ -179,7 +180,7 @@ def unpack(content: bytes, limits: CollectionLimits) -> Package:
     info = _parse(ExportInfo, files.pop(EXPORT_FILE), EXPORT_FILE)
     if info.format > FORMAT:
         raise RefusedError("The file was exported with a newer version of the game; update first")
-    collection = _parse(Collection, files.pop(COLLECTION_FILE), COLLECTION_FILE)
+    collection = _parse(Collection, files.pop(COLLECTION_FILE), COLLECTION_FILE, upgrade)
     for path, image in files.items():
         if problem := image_problem(path, image):
             raise RefusedError(problem)
@@ -237,9 +238,14 @@ def _checked_name(entry: zipfile.ZipInfo) -> str:
     return name
 
 
-def _parse[M: BaseModel](model: type[M], content: bytes, name: str) -> M:
+def _parse[M: BaseModel](
+    model: type[M],
+    content: bytes,
+    name: str,
+    convert: Callable[[dict[str, Any]], dict[str, Any]] = dict,
+) -> M:
     try:
-        return validate(model, tomllib.loads(content.decode("utf-8")), source=name)
+        return validate(model, convert(tomllib.loads(content.decode("utf-8"))), source=name)
     except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as error:
         raise RefusedError(f"{name} is not valid TOML: {error}") from error
     except ConfigError as error:

@@ -35,8 +35,8 @@ class Collection(StrictModel):
     """Rarity key → rarity, from most common to rarest."""
     weapon_types: tuple[str, ...] = ()
     """Allowed ``weapon_type`` values of weapon cards, e.g. ``rifle``."""
-    action_types: tuple[str, ...] = ()
-    """Allowed ``action_type`` values of weapon cards, e.g. ``single``."""
+    fire_modes: tuple[str, ...] = ()
+    """Allowed ``fire_mode`` values of weapon cards, e.g. ``single``."""
     cards: tuple[Annotated[Card, AfterValidator(lambda card: _is_local(card))], ...] = ()
     """Every card, characters included."""
     packs: tuple[Annotated[Pack, AfterValidator(lambda pack: _is_local(pack))], ...] = ()
@@ -45,7 +45,7 @@ class Collection(StrictModel):
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
         found = content_problems(
-            self.rarities, self.weapon_types, self.action_types, self.cards, self.packs
+            self.rarities, self.weapon_types, self.fire_modes, self.cards, self.packs
         )
         if found:
             raise ValueError("; ".join(found))
@@ -102,7 +102,7 @@ def merge(collections: Mapping[str, Collection]) -> dict[str, Any]:
     return {
         "rarities": rarities,
         "weapon_types": _union(c.weapon_types for c in collections.values()),
-        "action_types": _union(c.action_types for c in collections.values()),
+        "fire_modes": _union(c.fire_modes for c in collections.values()),
         "cards": tuple(cards),
         "packs": tuple(packs),
     }

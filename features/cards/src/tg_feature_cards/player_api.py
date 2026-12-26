@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.domain import (
+    ActionCard,
     BaseStats,
     Card,
     CardKind,
@@ -40,12 +41,19 @@ class RarityInfo(BaseModel):
     color: str
 
 
+class ActionInfo(BaseModel):
+    """What every action card shows, weapons included."""
+
+    cycle_time: float
+    conditions: list[str]
+    """When it can be used, besides its cycle time. In words, for viewers."""
+
+
 class WeaponInfo(BaseModel):
     weapon_type: str
-    action_type: str
+    fire_mode: str
     damage: float
     accuracy: float
-    cycle_time: float
     reload_time: float
     max_loaded_ammo: int
     crit_multiplier: float
@@ -78,7 +86,7 @@ class CardInfo(BaseModel):
     name: str
     rarity: str
     equipable: bool
-    """Whether the card goes into slot groups (weapons and traits; not characters). On the
+    """Whether the card goes into slot groups (all but characters and bosses). On the
     player page also whether players may do that: not with trophies."""
     restriction: str | None
     """What is written on a card players can't use, e.g. "Trophy"."""
@@ -87,10 +95,12 @@ class CardInfo(BaseModel):
     description: str
     image: str
     """URL of the card's image."""
+    action: ActionInfo | None = None
+    """Only for action cards, weapons included."""
     weapon: WeaponInfo | None = None
     character: CharacterCardInfo | None = None
     passive: PassiveInfo | None = None
-    """The passive of a weapon or character that has one."""
+    """The passive of an action card or character that has one."""
 
 
 class MissingCards(BaseModel):
@@ -145,6 +155,11 @@ class LoadoutRequest(BaseModel):
 
 def card_info(settings: CardsGame, card: Card, *, for_player: bool = False) -> CardInfo:
     """``for_player``: with what players may do; otherwise every card can be used."""
+    action = None
+    if isinstance(card, ActionCard):
+        action = ActionInfo(
+            cycle_time=card.cycle_time, conditions=settings.texts.conditions.of(card)
+        )
     weapon = None
     if isinstance(card, WeaponCard):
         weapon = WeaponInfo.model_validate(card, from_attributes=True)
@@ -162,6 +177,7 @@ def card_info(settings: CardsGame, card: Card, *, for_player: bool = False) -> C
         size=card.size if is_equipable(card) else None,
         description=card.description,
         image=image_url(settings, card),
+        action=action,
         weapon=weapon,
         character=character,
         passive=_passive_info(card),
@@ -169,7 +185,7 @@ def card_info(settings: CardsGame, card: Card, *, for_player: bool = False) -> C
 
 
 def _passive_info(card: Card) -> PassiveInfo | None:
-    if not isinstance(card, WeaponCard | Character) or card.passive is None:
+    if not isinstance(card, ActionCard | Character) or card.passive is None:
         return None
     return PassiveInfo(name=card.passive.name, description=card.passive.description)
 

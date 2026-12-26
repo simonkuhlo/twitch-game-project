@@ -256,7 +256,7 @@ async def test_duel_preview_refuses_wrong_sides(
 @pytest.mark.parametrize(
     ("loadout", "problem"),
     [
-        ({"traits": ["longbow"]}, "A: Longbow can't go into Traits."),
+        ({"passives": ["longbow"]}, "A: Longbow can't go into Passives."),
         ({"weapons": ["longbow"] * 4}, "A: Weapons holds 3, but the cards need 4."),
         ({"pockets": ["longbow"]}, "A: Gunslinger has no slot group 'pockets'."),
     ],
@@ -280,7 +280,7 @@ async def test_fighters_keep_their_slots_and_need_no_copies(
     body: dict[str, JsonValue] = {"sides": [[fighter], armed("B")]}
     assert (await sim_client.post("/admin/simulate/duel", json=body)).status_code == 200
     [(_, fighters)] = previews.duels
-    assert [w.id for w in fighters[0].weapons] == ["pocket_pistol", "longbow", "longbow"]
+    assert [w.id for w in fighters[0].action_cards] == ["pocket_pistol", "longbow", "longbow"]
 
 
 async def test_random_fighters_can_fight(sim_client: httpx2.AsyncClient):

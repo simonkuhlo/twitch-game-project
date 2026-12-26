@@ -5,6 +5,7 @@ from typing import Self
 from pydantic import model_validator
 
 from tg_feature_cards.domain import (
+    ActionCard,
     Availability,
     CardKind,
     Catalog,
@@ -27,8 +28,9 @@ class KindNames(StrictModel):
     """How card kinds are called in texts and the overlay."""
 
     weapon: str = "Weapon"
-    trait: str = "Trait"
-    burn_trait: str = "Burn trait"
+    action: str = "Action"
+    passive: str = "Passive"
+    consumable: str = "Consumable"
     character: str = "Character"
     boss: str = "Boss"
 
@@ -36,14 +38,44 @@ class KindNames(StrictModel):
         match kind:
             case "weapon":
                 return self.weapon
-            case "trait":
-                return self.trait
-            case "burn_trait":
-                return self.burn_trait
+            case "action":
+                return self.action
+            case "passive":
+                return self.passive
+            case "consumable":
+                return self.consumable
             case "character":
                 return self.character
             case "boss":
                 return self.boss
+
+
+class ConditionTexts(StrictModel):
+    """What a card face says about when an action card can be used. ``{placeholders}`` are
+    filled in."""
+
+    health_below: str = "Below {percent}% health"
+    max_uses: str = "At most {uses}x per fight"
+    initial_cooldown: str = "Ready after {seconds}s"
+
+    @model_validator(mode="after")
+    def _placeholders_are_known(self) -> Self:
+        with known_placeholders():
+            self.health_below.format(percent=1)
+            self.max_uses.format(uses=1)
+            self.initial_cooldown.format(seconds=1)
+        return self
+
+    def of(self, card: ActionCard) -> list[str]:
+        """The conditions the card has, one text each."""
+        found: list[str] = []
+        if card.health_below is not None:
+            found.append(self.health_below.format(percent=f"{card.health_below:g}"))
+        if card.max_uses is not None:
+            found.append(self.max_uses.format(uses=card.max_uses))
+        if card.initial_cooldown > 0:
+            found.append(self.initial_cooldown.format(seconds=f"{card.initial_cooldown:g}"))
+        return found
 
 
 class RestrictionNames(StrictModel):
@@ -85,6 +117,7 @@ class ChatTexts(StrictModel):
     """Shown for a slot group without cards."""
     kinds: KindNames = KindNames()
     restrictions: RestrictionNames = RestrictionNames()
+    conditions: ConditionTexts = ConditionTexts()
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:

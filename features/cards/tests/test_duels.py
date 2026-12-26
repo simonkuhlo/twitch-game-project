@@ -21,7 +21,7 @@ from tg_contracts import (
 )
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
 from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
-from tg_feature_cards.domain import Character, Passive, TraitCard, WeaponCard
+from tg_feature_cards.domain import Character, Passive, RuleCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
 from tg_feature_cards.duels.chat import target_login
@@ -171,14 +171,14 @@ def test_used_up_cards_leave_the_inventory_and_the_loadouts(db: sqlite3.Connecti
     store.add_cards(db, ALICE.id, ["resilience", "resilience", "smoke_bomb"])
     for character in ("gunslinger", "sharpshooter"):
         store.replace_loadout(
-            db, ALICE.id, character, {"burn_traits": ["resilience", "resilience", "smoke_bomb"]}
+            db, ALICE.id, character, {"consumables": ["resilience", "resilience", "smoke_bomb"]}
         )
 
     store.record_duel(db, record(None, burned_a=("resilience", "smoke_bomb")))
 
     assert store.inventory_of(db, ALICE.id) == {"resilience": 1}
     for character in ("gunslinger", "sharpshooter"):
-        assert store.loadout_of(db, ALICE.id, character) == {"burn_traits": ["resilience"]}
+        assert store.loadout_of(db, ALICE.id, character) == {"consumables": ["resilience"]}
 
 
 def test_stats_and_leaderboard_count_wins_losses_and_draws(db: sqlite3.Connection):
@@ -224,7 +224,7 @@ GUN = WeaponCard.model_validate(
         "name": "Gun",
         "rarity": "common",
         "weapon_type": "rifle",
-        "action_type": "single",
+        "fire_mode": "single",
         "damage": 40,
         "accuracy": 100,
         "cycle_time": 0,
@@ -252,7 +252,7 @@ def times(states: list[dict[str, Any]], *keys: str) -> list[tuple[Any, ...]]:
 
 
 def test_replay_times_follow_combat_time_and_speed():
-    a = Combatant(name="Alice", character=character(), weapons=(GUN,))
+    a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(), random.Random(1))
     assert result.duration == 3  # hits at 1, 2, 3
@@ -267,7 +267,7 @@ def test_replay_times_follow_combat_time_and_speed():
     assert (alice["won"], alice["died"]) == (True, False)
     assert (bob["won"], bob["died"], bob["died_ms"]) == (False, True, 2000)
     assert alice["image"] == "hero.svg"
-    assert [(w["name"], w["image"], w["color"]) for w in alice["weapons"]] == [
+    assert [(w["name"], w["image"], w["color"]) for w in alice["action_cards"]] == [
         ("Gun", "gun.svg", "#123456")
     ]
     assert bob["health"] == [
@@ -288,11 +288,11 @@ def test_replay_times_follow_combat_time_and_speed():
 
 
 def test_replay_shows_healing_and_damage_without_an_attack():
-    card = TraitCard.model_validate(
+    card = RuleCard.model_validate(
         {
             "id": "brawler",
             "name": "Brawler",
-            "kind": "trait",
+            "kind": "passive",
             "rarity": "common",
             "rules": [
                 {
@@ -305,8 +305,8 @@ def test_replay_shows_healing_and_damage_without_an_attack():
             ],
         }
     )
-    a = Combatant(name="Alice", character=character(), weapons=(GUN,))
-    b = Combatant(name="Bob", character=character(), traits=(card,))
+    a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
+    b = Combatant(name="Bob", character=character(), passives=(card,))
     result = simulate([[a], [b]], CombatRules(time_limit=1.5), random.Random(1))
     data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
     alice, bob = data["fighters"]
@@ -323,10 +323,10 @@ def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=4, max_seconds=20).ms_per_second(40) == 250
 
 
-def test_replay_flashes_used_traits_and_shows_draws(demo_game: CardsGame):
+def test_replay_flashes_used_passives_and_shows_draws(demo_game: CardsGame):
     smoke = demo_game.card_by_id["smoke_bomb"]
-    assert isinstance(smoke, TraitCard)
-    a = Combatant(name="Alice", character=character(), traits=(smoke, smoke))
+    assert isinstance(smoke, RuleCard)
+    a = Combatant(name="Alice", character=character(), passives=(smoke, smoke))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
 
@@ -338,12 +338,12 @@ def test_replay_flashes_used_traits_and_shows_draws(demo_game: CardsGame):
         (1500, "Smoke Bomb", 1),
         (1500, "Smoke Bomb", 2),
     ]
-    assert [times(card["burned"]) for card in alice["traits"]] == [[(1500,)], [(1500,)]]
+    assert [times(card["burned"]) for card in alice["passives"]] == [[(1500,)], [(1500,)]]
     assert bob["flashes"] == []
 
 
 def test_a_winning_team_is_named_together():
-    team = [Combatant(name=n, character=character(), weapons=(GUN,)) for n in ("Ann", "Ben")]
+    team = [Combatant(name=n, character=character(), action_cards=(GUN,)) for n in ("Ann", "Ben")]
     boss = Combatant(name="Boss", character=character())
     result = simulate([team, [boss]], CombatRules(), random.Random(1))
     assert data_of(result, *team, boss)[0]["result"] == "Ann, Ben win!"
@@ -362,7 +362,7 @@ def test_replay_names_the_passive_not_the_card():
             )
         }
     )
-    a = Combatant(name="Alice", character=character(), weapons=(gun,))
+    a = Combatant(name="Alice", character=character(), action_cards=(gun,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=1), random.Random(1))
     data, _ = data_of(result, a, b)
@@ -373,17 +373,17 @@ def test_replay_names_the_passive_not_the_card():
 
 
 def test_replay_shows_a_blocked_hit_without_a_health_change():
-    armor = TraitCard.model_validate(
+    armor = RuleCard.model_validate(
         {
             "id": "armor",
             "name": "Armor",
-            "kind": "burn_trait",
+            "kind": "consumable",
             "rarity": "common",
             "rules": [{"on": "incoming_hit", "effects": [{"type": "block"}]}],
         }
     )
-    a = Combatant(name="Alice", character=character(), weapons=(GUN,))
-    b = Combatant(name="Bob", character=character(), traits=(armor,))
+    a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
+    b = Combatant(name="Bob", character=character(), passives=(armor,))
     result = simulate([[a], [b]], CombatRules(time_limit=2), random.Random(1))
     data, _ = data_of(result, a, b)
     bob = data["fighters"][1]
@@ -399,12 +399,12 @@ def slow_gun(**change: float) -> WeaponCard:
 
 def test_replay_shows_the_progress_of_actions_and_weapons():
     gun = slow_gun(cycle_time=1.5, max_loaded_ammo=2, reload_time=4)
-    a = Combatant(name="Alice", character=character(), weapons=(gun,))
+    a = Combatant(name="Alice", character=character(), action_cards=(gun,))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
     data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
     alice, bob = data["fighters"]
-    [weapon] = alice["weapons"]
+    [weapon] = alice["action_cards"]
 
     assert times(alice["waits"], "dur_ms", "fill", "pace", "busy")[:2] == [
         (0, 1000, 1, "usual", False),
@@ -435,7 +435,7 @@ def test_replay_shows_the_progress_of_actions_and_weapons():
 def test_progress_too_fast_to_follow_becomes_one_busy_stretch(
     speed: float, busy_below_ms: int, busy: bool
 ):
-    a = Combatant(name="Alice", character=character(action_rate=0.4), weapons=(slow_gun(),))
+    a = Combatant(name="Alice", character=character(action_rate=0.4), action_cards=(slow_gun(),))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(time_limit=4), random.Random(1))
     replay = ReplaySettings(intro_ms=0, speed=speed, busy_below_ms=busy_below_ms)
@@ -448,11 +448,11 @@ def test_progress_too_fast_to_follow_becomes_one_busy_stretch(
 
 
 def test_what_faster_than_usual_compares_with_is_a_setting():
-    quick = TraitCard.model_validate(
+    quick = RuleCard.model_validate(
         {
             "id": "quick",
             "name": "Quick",
-            "kind": "trait",
+            "kind": "passive",
             "rarity": "common",
             "rules": [
                 {
@@ -462,7 +462,7 @@ def test_what_faster_than_usual_compares_with_is_a_setting():
             ],
         }
     )
-    a = Combatant(name="Alice", character=character(action_rate=2), traits=(quick,))
+    a = Combatant(name="Alice", character=character(action_rate=2), passives=(quick,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=3), random.Random(1))
 
@@ -475,7 +475,7 @@ def test_what_faster_than_usual_compares_with_is_a_setting():
 
 
 def test_replay_places_several_fighters_per_side():
-    team = [Combatant(name=n, character=character(), weapons=(slow_gun(),)) for n in "ABC"]
+    team = [Combatant(name=n, character=character(), action_cards=(slow_gun(),)) for n in "ABC"]
     boss = Combatant(name="Boss", character=character())
     result = simulate([team, [boss]], CombatRules(time_limit=2), random.Random(1))
     data, _ = data_of(result, *team, boss)
@@ -491,7 +491,7 @@ def test_replay_places_several_fighters_per_side():
 
 
 def test_replay_tells_fighters_with_the_same_name_apart():
-    a = Combatant(id="1", name="Bob", character=character(), weapons=(GUN,))
+    a = Combatant(id="1", name="Bob", character=character(), action_cards=(GUN,))
     b = Combatant(id="2", name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(), random.Random(1))
     data, _ = data_of(result, a, b)

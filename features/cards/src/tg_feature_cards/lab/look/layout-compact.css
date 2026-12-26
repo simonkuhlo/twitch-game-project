@@ -15,5 +15,5 @@
 .duel-info { top: -66px; width: 270px; }
 [data-side="0"] .duel-info { right: 92px; text-align: right; }
 [data-side="1"] .duel-info { left: 92px; }
-[data-side="0"] :is(.duel-weapons, .duel-traits) { justify-content: flex-end; }
-[data-side="1"] :is(.duel-weapons, .duel-traits) { justify-content: flex-start; }
+[data-side="0"] :is(.duel-action-cards, .duel-passives) { justify-content: flex-end; }
+[data-side="1"] :is(.duel-action-cards, .duel-passives) { justify-content: flex-start; }

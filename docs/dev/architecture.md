@@ -392,7 +392,7 @@ Feature configuration (`tg_runtime.features`):
 
 `FeatureDefinition.config_model()` builds (with Pydantic's `create_model`) a subclass of `FeatureConfig` whose `settings` field has the feature's settings model as its type. It describes a whole feature file in one model; the manager uses it for the settings form's JSON schema and for validating edits.
 
-Settings models set `use_attribute_docstrings=True`, so the docstring below a field becomes its `description` in the JSON schema, which the settings form shows as help text. A tagged union (a list of `Card`s, a `TriggerSpec`) becomes a select for its tag field (`kind`, `type`) followed by the chosen variant's other fields. The options come from the schema's `discriminator.mapping`, so one variant may stand for several tag values (`TraitCard` covers `trait` and `burn_trait`). Switching the tag keeps the fields both variants share.
+Settings models set `use_attribute_docstrings=True`, so the docstring below a field becomes its `description` in the JSON schema, which the settings form shows as help text. A tagged union (a list of `Card`s, a `TriggerSpec`) becomes a select for its tag field (`kind`, `type`) followed by the chosen variant's other fields. The options come from the schema's `discriminator.mapping`, so one variant may stand for several tag values (`RuleCard` covers `passive` and `consumable`). Switching the tag keeps the fields both variants share.
 
 ### Manager (`tg_manager`)
 

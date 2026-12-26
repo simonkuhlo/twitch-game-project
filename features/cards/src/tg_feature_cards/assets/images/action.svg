@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A lightning bolt: default image for action cards. -->
+  <path d="M36 4 12 36h16l-6 24 30-34H34z" fill="#6fd3ff" stroke="#1a5a7a" stroke-width="2" stroke-linejoin="round"/>
+</svg>
