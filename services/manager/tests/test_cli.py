@@ -171,7 +171,8 @@ async def test_ctrl_c_is_logged_as_the_reason(manager: Manager, caplog: pytest.L
     caplog.set_level(logging.INFO)
     task = asyncio.create_task(serve(manager, dev_console=False))
     async with asyncio.timeout(30):
-        while "Service overlay: running" not in caplog.messages:  # noqa: ASYNC110 - simplest
+        # Not the log line "running": it comes a moment before there is something to stop.
+        while "service:overlay" not in {t.get_name() for t in asyncio.all_tasks()}:  # noqa: ASYNC110 - simplest
             await asyncio.sleep(0.01)
     task.cancel()  # what asyncio.run() does on Ctrl+C
     with pytest.raises(asyncio.CancelledError):
