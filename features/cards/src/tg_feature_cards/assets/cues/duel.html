@@ -268,6 +268,7 @@
 /* Neighbours in time get other places. */
 .duel-numbers > b:nth-child(3n + 2) { --spread: 0; }
 .duel-numbers > b:nth-child(3n) { --spread: 1; }
+.duel-numbers > b[data-heal="true"] { color: var(--duel-saved); }
 .duel-numbers > b[data-crit="true"] { color: var(--duel-crit); font-size: 50px; }
 
 .duel-effect { position: absolute; inset: -4px; opacity: 0; }
@@ -542,7 +543,7 @@
         {{#each flashes}}<div class="duel-flash" data-kind="{{ kind }}" data-lane="{{ lane }}" style="--at: {{ at_ms }}ms; --lane: {{ lane }}; --color: {{ color }}"><img src="{{ $assets }}/{{ image }}" alt=""><span>{{ label }}</span></div>{{/each}}
       </div>
       <div class="duel-numbers">
-        {{#each numbers}}<b data-crit="{{ crit }}" style="--at: {{ at_ms }}ms">{{ text }}</b>{{/each}}
+        {{#each numbers}}<b data-crit="{{ crit }}" data-heal="{{ heal }}" style="--at: {{ at_ms }}ms">{{ text }}</b>{{/each}}
       </div>
     </section>
     {{/each}}

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.traits import Stat, Trigger
+from tg_feature_cards.domain.traits import Preference, Stat, Trigger
 
 
 class _Event(StrictModel):
@@ -163,6 +163,56 @@ class HealthSet(_Event):
     health: float
 
 
+class Healed(_Event):
+    """A ``heal`` effect. Without one if nobody needed it."""
+
+    type: Literal["healed"] = "healed"
+    fighter: str
+    """Who was healed."""
+    source: str
+    """The fighter whose card did it."""
+    card: str
+    amount: float
+    """Health they really got."""
+    health: float
+    """Their health after it."""
+
+
+class DamageDealt(_Event):
+    """A ``damage`` effect."""
+
+    type: Literal["damage_dealt"] = "damage_dealt"
+    fighter: str
+    """Who was damaged."""
+    source: str
+    """The fighter whose card did it."""
+    card: str
+    damage: float
+    health: float
+    """Their health after it, at least 0 (traits may still save them)."""
+
+
+class TargetingSet(_Event):
+    """A ``set_targeting`` effect: the fighter now picks their targets differently."""
+
+    type: Literal["targeting_set"] = "targeting_set"
+    fighter: str
+    card: str
+    prefer: Preference
+    strength: float
+    until: float | None
+    """Combat time it ends at; ``None``: end of fight."""
+
+
+class TargetingEnded(_Event):
+    """A ``set_targeting`` effect ran out."""
+
+    type: Literal["targeting_ended"] = "targeting_ended"
+    fighter: str
+    card: str
+    prefer: Preference
+
+
 class CardBurned(_Event):
     type: Literal["card_burned"] = "card_burned"
     fighter: str
@@ -174,11 +224,14 @@ class Died(_Event):
     fighter: str
 
 
+type EndReason = Literal["victory", "no_survivors", "time_limit"]
+
+
 class CombatEnded(_Event):
     type: Literal["combat_ended"] = "combat_ended"
     winner: int | None
     """Index of the winning side; ``None``: a draw."""
-    reason: Literal["victory", "time_limit"]
+    reason: EndReason
 
 
 type TimelineEvent = Annotated[
@@ -194,6 +247,10 @@ type TimelineEvent = Annotated[
     | Reloading
     | Reloaded
     | HealthSet
+    | Healed
+    | DamageDealt
+    | TargetingSet
+    | TargetingEnded
     | CardBurned
     | Died
     | CombatEnded,

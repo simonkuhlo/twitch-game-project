@@ -21,6 +21,7 @@ from pydantic import Field, model_validator
 from tg_feature_cards.domain.base import ID_PATTERN, QUALIFIED_ID_PATTERN, StrictModel
 from tg_feature_cards.domain.traits import (
     Passive,
+    Targeting,
     TraitRule,
     check_weapon_passive,
     refuse_any_weapon,
@@ -112,6 +113,8 @@ class BaseStats(StrictModel):
     """In percent. Chance that a hit is critical."""
     action_rate: float = Field(gt=0)
     """Seconds the character waits before picking and doing its next action."""
+    threat: float = Field(default=1, ge=0)
+    """How likely enemies attack this character, compared to the others on its side."""
 
 
 class SlotGroup(StrictModel):
@@ -134,6 +137,8 @@ class Character(_CardBase):
     stats: BaseStats
     slots: tuple[SlotGroup, ...] = Field(min_length=1)
     """Slot groups in order. Auto-equip fills the first group that fits."""
+    targeting: Targeting = Targeting()
+    """Whom the character attacks, unless effects change it."""
     passive: Passive | None = None
     """What the character does in combat by itself, whatever is equipped."""
 

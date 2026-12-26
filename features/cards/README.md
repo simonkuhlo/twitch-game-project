@@ -165,10 +165,15 @@ Character cards (`kind = "character"`) have no `size` and also have, both requir
 
 | Key | Type | Meaning |
 |-----|------|---------|
-| `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0) |
+| `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0), `threat` (≥ 0, optional, default `1`: how likely enemies attack this character, see [Targets](#targets)) |
 | `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
 
-and optionally a `passive`.
+and optionally a `passive` and `targeting`, whom the character prefers to attack (see [Targets](#targets)):
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `prefer` | a [preference](#targets) | `"none"` | Which enemies it prefers |
+| `strength` | number ≥ 1 | `5` | The threat of preferred enemies is multiplied by this |
 
 A `passive` (weapons and characters, see [Passives](#passives)):
 
@@ -381,8 +386,8 @@ Fights are **simulated instantly** on a virtual clock and produce a **timeline**
 1. **Initiative**: a random order of all fighters, rolled once per fight. Whenever several things happen at the same moment, it decides who goes first, so no side has a built-in advantage.
 2. **Combat start**: every `combat_start` rule (of traits and [passives](#passives)) fires, in initiative order. Then every fighter starts with their max health.
 3. **The character loop**: each fighter waits for their **action rate**, then acts, then waits again. The action is *Use weapon* with the **first ready weapon** in slot order (slot groups in the character's order, cards in slot order). Without a ready weapon, the fighter does nothing and waits again. The wait after an attack counts modifiers filtered to the weapon just used (that's how [Fanning](#example-traits) speeds up revolvers). Everyone's first action comes after one wait.
-4. **Targets**: an attack hits the first living enemy.
-5. **End**: as soon as only one side has living fighters, it wins (`victory`). A fight still running after `time_limit` seconds ends then (`time_limit`), e.g. when nobody has a weapon: in a **draw**, or with the side `time_limit_winner` as the winner.
+4. **Targets**: every attack goes to a random living enemy, see [Targets](#targets).
+5. **End**: as soon as only one side has living fighters, it wins (`victory`). If the last fighters of all sides die together, it is a draw (`no_survivors`). A fight still running after `time_limit` seconds ends then (`time_limit`), e.g. when nobody has a weapon: in a **draw**, or with the side `time_limit_winner` as the winner.
 
 At the same moment, weapon timers and modifiers running out come before actions: a weapon that gets ready at 2.0 s can be used by an action at 2.0 s. A dead fighter doesn't act anymore.
 
@@ -401,8 +406,44 @@ if combat.ended:
 
 - The engine knows no real time: whoever runs the fight decides when to advance it. A fight that isn't advanced is **paused**.
 - How a fight is cut into steps never changes it.
-- **Joining late**: the fighter starts with full health and acts after one action rate, like everyone at the start. Their own `combat_start` rules fire when they join; those of the other fighters don't fire again, so a Smoke Bomb from the start doesn't affect them. They are last in the initiative order, and the last to be targeted.
+- **Joining late**: the fighter starts with full health and acts after one action rate, like everyone at the start. Their own `combat_start` rules fire when they join; those of the other fighters don't fire again, so a Smoke Bomb from the start doesn't affect them. They are last in the initiative order, and can be attacked right away.
 - **Rebuilding**: what came from outside is recorded in `combat.inputs` with its combat time. `simulate(sides, rules, random.Random(seed), inputs)` gives the same fight again; `Combat.replay(inputs)` does it for one that isn't over, which then goes on.
+
+### Targets
+
+Every attack picks its target anew: a random living enemy, weighted by **threat**. With threat 5 in a team of 10 whose others have 1, a fighter gets 5 of 14 attacks on average, about 36 %. A fighter with threat 0 is only attacked when no living teammate has any.
+
+Threat is a [stat](#stats-and-modifiers), so cards can change it. This taunt draws attacks for 10 seconds:
+
+```toml
+rules = [
+  { on = "combat_start", effects = [{ type = "modify", stat = "threat", multiply = 5, duration = 10 }] },
+]
+```
+
+A character can have a **preference**, which gives e.g. a boss its own personality. The threat of the preferred enemies is multiplied by `strength`, so taunts work against every character. If several enemies are equal, all of them are preferred.
+
+```toml
+targeting = { prefer = "lowest_health", strength = 5 }
+```
+
+| `prefer` | Prefers |
+|----------|---------|
+| `none` | Nobody in particular |
+| `lowest_health` | Who has the smallest share of their max health left |
+| `highest_health` | Who has the largest share of their max health left |
+| `last_target` | Whom the character attacked last (hit or not) |
+| `most_damage` | Who has dealt the character the most damage in this fight |
+
+The effect [`set_targeting`](#traits) changes the preference during a fight. This boss goes for whoever hurt it the most once it is below 30 % health:
+
+```toml
+rules = [
+  { on = "damage_taken", health_below = 30, max_fires = 1, effects = [{ type = "set_targeting", prefer = "most_damage", strength = 10 }] },
+]
+```
+
+In a duel there is only one enemy, so none of this matters there. Code: `domain/combat/targeting.py`; a new preference is a name in `Preference` (`domain/traits.py`), a score there and a text in the rule builder (`pages/catalog/rules.js`).
 
 ### Use weapon
 
@@ -428,6 +469,7 @@ Every stat used in combat is `(base + sum of adds) × product of multiplies` of 
 | `accuracy` | character `stats.accuracy` | Part of the hit chance |
 | `crit_chance` | character `stats.crit_chance` | Chance that a hit is critical |
 | `action_rate` | character `stats.action_rate` | Seconds between actions |
+| `threat` | character `stats.threat` | How likely enemies attack the fighter, see [Targets](#targets). Can't be limited to weapons |
 | `damage` | weapon `damage` | |
 | `weapon_accuracy` | weapon `accuracy` | Part of the hit chance |
 | `crit_multiplier` | weapon `crit_multiplier` | |
@@ -471,19 +513,48 @@ Triggers (`on`):
 | `miss` | The owner's attack missed |
 | `incoming_hit` | The owner is about to be hit by a **non-critical** hit, before any damage. Once a trait blocks it, further `incoming_hit` traits don't fire |
 | `incoming_crit` | Same for a **critical** hit (`incoming_hit` doesn't fire for it) |
-| `damage_taken` | The owner was hit and survived |
-| `lethal_damage` | A hit would kill the owner. If an effect sets their health above 0, they survive; further `lethal_damage` traits then don't fire |
+| `damage_taken` | The owner was hit, or damaged by a `damage` effect, and survived. Not for damage from a [reaction](#reactions) |
+| `lethal_damage` | That would kill the owner. If an effect sets their health above 0, they survive; further `lethal_damage` traits then don't fire |
 
 Effects, told apart by `type`:
 
 | `type` | Keys | Effect |
 |--------|------|--------|
-| `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `any_weapon` (only in a weapon's [passive](#passives)). `enemies` and `all` mean the living fighters at that moment |
+| `"modify"` | `stat` (see [Stats](#stats-and-modifiers)), `add` (default `0`), `multiply` (≥ 0, default `1`), `duration` (seconds; omitted: until the fight ends), `target` (`"self"`, `"allies"`, `"enemies"` or `"all"`; default `"self"`), `weapon_types` / `action_types` (limit the modifier to such weapons), `stack` (a name; optional), `max_stacks` (default `1`) | Adds a modifier. Needs `add` or `multiply`. Modifiers with the same `stack` name on one fighter are stacks of one effect: at most `max_stacks`, one more replaces the oldest. `any_weapon` (only in a weapon's [passive](#passives)). `allies` (the owner's teammates, **without the owner**), `enemies` and `all` (everybody, with the owner) mean the living fighters at that moment |
 | `"reset"` | `stack`, `target` (default `"self"`) | Removes all stacks with that name |
 | `"set_health"` | `health` (> 0) | Sets the owner's health, at most their max health. On `lethal_damage` it saves them |
+| `"heal"` | `amount` (> 0), `target` (default `"self"`) | Gives health back, up to the max health. On `lethal_damage` it saves the owner; the dead stay dead. Not with `combat_start` |
+| `"damage"` | `amount` (> 0), `target` (default `"self"`) | Takes health without an attack: always hits, never critically, can't be blocked, and `hit` rules don't react to it. Counts for the [preference](#targets) `most_damage`. Not with `combat_start` |
+| `"set_targeting"` | `prefer` (see [Targets](#targets)), `strength` (≥ 1, default `5`), `duration` (seconds; omitted: until the fight ends) | Changes whom the owner prefers to attack. The newest one counts; when it runs out, the one before it does again, and in the end the character's own `targeting` |
 | `"block"` | | Only with `incoming_hit` / `incoming_crit`: stops that hit, so it deals no damage |
 
 **Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels), one copy each is then removed from the inventory). Each equipped copy fires on its own.
+
+An effect on the whole team, owner included, is two effects, one for `self` and one for `allies`:
+
+```toml
+rules = [
+  { on = "combat_start", effects = [
+    { type = "modify", stat = "accuracy", add = 10 },
+    { type = "modify", stat = "accuracy", add = 10, target = "allies" },
+  ] },
+]
+```
+
+In a duel nobody has allies, so an effect for them does nothing. The rule still fires, and a burn trait is still used up.
+
+#### Reactions
+
+What a `damage_taken` or `lethal_damage` rule causes is a reaction, e.g. hitting back or exploding on death. Reactions can cause further ones, within limits, so that rules never trigger each other forever:
+
+- Damage dealt by a reaction fires no `damage_taken` rules. Two fighters who both hit back do so once per attack.
+- `lethal_damage` rules fire once per fighter until everything that followed from the first damage is over. So an explosion can set off the next one, but a fighter saved in the middle of it dies if it hits them again.
+
+The fight ends only after that: whoever takes the last enemy along gets a draw, and wins if their rules also save them.
+
+An `incoming_hit` or `incoming_crit` rule can kill the attacker; the shot already on its way still lands.
+
+A rule with a weapon filter doesn't react to `damage` effects, since no weapon is involved.
 
 ### Passives
 
@@ -502,13 +573,13 @@ rules = [
 - **A character's passive** works for the whole fighter, like an extra trait.
 - **A weapon's passive** works while the weapon is equipped and concerns **only that weapon**: rules about the owner's attacks (`before_attack`, `after_attack`, `hit`, `crit`, `miss`) react to attacks with it, and `modify` effects count only for it. `any_weapon = true` opts out, separately for what it reacts to and what it changes:
   - on a **rule**: it reacts to attacks with any of the owner's weapons;
-  - on a **`modify` effect**: the modifier counts for the whole fighter. Needed for `max_health` and for `target = "enemies"` or `"all"`.
+  - on a **`modify` effect**: the modifier counts for the whole fighter. Needed for `max_health`, `threat` and for every `target` other than `"self"`.
 - **Two copies of a weapon** work separately: each has its own `max_fires` count and its own stacks, and `reset` removes only the stacks its own copy added. Stacks of traits and characters are shared by name.
 - **Order**: when several rules fire on the same trigger, the character's passive comes first, then the weapons' passives in slot order, then the traits. So a passive that saves its owner fires before a burn trait is used up.
 - An own-weapon `action_rate` modifier counts for the wait after an attack with that weapon, like a modifier with a weapon filter.
 - Without `max_fires`, a character with a `lethal_damage` → `set_health` rule can't be killed.
 
-Settings that could never work fail at startup, e.g. a weapon's passive that changes `max_health` without `any_weapon`, or whose weapon filter leaves out its own weapon.
+Settings that could never work fail at startup, e.g. a weapon's passive that changes `max_health` or `threat` without `any_weapon`, or whose weapon filter leaves out its own weapon.
 
 Cards are checked at startup: an unknown trigger, stat, effect type, weapon type or action type fails with a message naming the card.
 
@@ -553,9 +624,13 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 | `cycling` | `fighter`, `weapon`, `slot`, `until` | A weapon starts cycling: after an attack that didn't empty it, and after reloading |
 | `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
 | `health_set` | `fighter`, `card`, `health` | A `set_health` effect |
-| `card_burned` | `fighter`, `card` | A burn trait was used up |
+| `healed` | `fighter` (who was healed), `source` (whose card did it), `card`, `amount` (what they really got), `health` (after it) | A `heal` effect. Nothing for fighters with full health |
+| `damage_dealt` | `fighter` (who was damaged), `source`, `card`, `damage`, `health` (after it, at least 0) | A `damage` effect |
+| `targeting_set` | `fighter`, `card`, `prefer`, `strength`, `until` (or `null`) | A `set_targeting` effect |
+| `targeting_ended` | `fighter`, `card`, `prefer` | A `set_targeting` effect ran out |
+| `card_burned` | `fighter`, `card` | A burn trait was used up; its effects follow |
 | `died` | `fighter` | |
-| `combat_ended` | `winner`, `reason` (`victory` or `time_limit`) | Last event |
+| `combat_ended` | `winner`, `reason` (`victory`, `no_survivors` or `time_limit`) | Last event |
 
 ### Dev command: `tgame-duel`
 
@@ -721,7 +796,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 |-------|------|-----------------|
 | `GET /collections` | | `collections` (every folder with a `collection.toml`: `id`, `name`, `author`, `license`, `version`, `enabled`, `cards` and `packs` (counts), `restart_needed`, `error` if the file is invalid) and `set_up` (whether the running system has cards to play with) |
 | `POST /collections` | `{"id": "<id>", "name": "..."}` | Creates a collection from `new_collection` and adds it to `collections` through the manager. `409` if it exists or the settings can't be saved, `503` while no manager runs |
-| `GET /collections/<id>` | | `collection` (as in the file), `versions` (of its parts, for saving them: `cards` and `packs` by id, `rarities`, `details`), `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `default_images` (kind → URL for cards without one), `images` (paths of those there), `image_types`, `rule_options` (the `triggers`, `stats` and `targets` rules can name; `own_attacks` and `blockable`: triggers with special rules), `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
+| `GET /collections/<id>` | | `collection` (as in the file), `versions` (of its parts, for saving them: `cards` and `packs` by id, `rarities`, `details`), `error`, `enabled`, `usage` (what disabling it affects: `owned` copies, `used_by`, `needed` if nobody could play without it), `kind_names`, `owned` (card id without prefix → copies all players own), `assets` (URL that images are relative to), `default_images` (kind → URL for cards without one), `images` (paths of those there), `image_types`, `rule_options` (the `triggers`, `stats`, `targets` and `preferences` rules can name; `own_attacks` and `blockable`: triggers with special rules), `folder`, `restart_needed` (the file, or whether it is enabled, differs from what runs) |
 | `PUT /collections/<id>/cards/<card>`, `PUT /collections/<id>/packs/<pack>` | `{"item": {...}, "version": "<from GET>"}`, `version` `null` to create it | Saves one card or pack; its `id` can't be changed afterwards. All saves of a part answer `outcome` (`saved`, `invalid`, `stale`: somebody else changed this part), `message` and `problems` (each `path` inside the part, e.g. `["stats", "accuracy"]`, or empty if it concerns something else too, and `message`). The whole collection is checked each time, also against the settings, e.g. whether a reward opens a deleted pack |
 | `DELETE /collections/<id>/cards/<card>?version=<v>`, `.../packs/<pack>?version=<v>` | | Deletes one, answers the same |
 | `PUT /collections/<id>/rarities` | `{"item": {"rarities", "weapon_types", "action_types"}, "version"}` | Saves the three lists |
@@ -764,12 +839,12 @@ The admin area's **Simulators** page (title `simulators_title`) previews overlay
 
 The admin area's **Card catalog** page (title `catalog_title`) creates and edits [collections](#collections). It lists them with their number of cards and packs and their state; below are **New collection** and **Import a collection**. Each collection, card and pack has a page of its own, so reload, Back and bookmarks work. A collection has four tabs:
 
-- **Cards**: a list to search, filter by kind and rarity, and sort. *New* creates a card, a name opens one, with *Duplicate* and *Delete*. Next to the form, the card is shown as players see it, updated as you type. Weapons get a damage-per-second estimate, characters a table of their slot groups (name, number, accepted kinds; the order is the order auto-equip fills them). A card's image is chosen from the collection's or uploaded.
+- **Cards**: a list to search, filter by kind and rarity, and sort. *New* creates a card, a name opens one, with *Duplicate* and *Delete*. Next to the form, the card is shown as players see it, updated as you type. Weapons get a damage-per-second estimate, characters their threat and whom they [prefer to attack](#targets), and a table of their slot groups (name, number, accepted kinds; the order is the order auto-equip fills them). A card's image is chosen from the collection's or uploaded.
 - **Packs**: the list shows what opens each pack. A pack's page has the numbers of cards and the rarities with their weights and the resulting chances, which cards it contains, and its **reward**.
 - **Rarities & types**: rarities with name, color and order, and the weapon and action types, each with the number of cards using it.
 - **Details**: name and credits, and what concerns the whole collection: **Enable** / **Disable**, **Export** and **Remove collection** (see [Sharing collections](#sharing-collections)). Disabling and removing first say what is affected: copies players own, rewards, default character, starter cards.
 
-**The rule builder** edits what a trait, or the passive of a weapon or character, does: *When* (trigger) *with* (weapons) → (effect). A rule can have several effects, a card several rules. It writes the [rules](#traits) described above and offers only what works together, e.g. blocking only before a hit lands. Under *More* are a limit per fight, named stacks, and for a weapon's passive whether it concerns the fighter's other weapons too. Changing the trigger drops what no longer fits it.
+**The rule builder** edits what a trait, or the passive of a weapon or character, does: *When* (trigger) *with* (weapons) → (effect). A rule can have several effects, a card several rules. It writes the [rules](#traits) described above and offers only what works together, e.g. blocking only before a hit lands, and healing and damage only once the fight runs. Under *More* are a limit per fight, named stacks, and for a weapon's passive whether it concerns the fighter's other weapons too. Changing the trigger drops what no longer fits it.
 
 **Saving**: every page has its own *Save* and asks before unsaved changes are lost. The server checks the whole collection each time and says what is wrong; nothing is written then. If somebody else changed the same card meanwhile, you are told instead of overwriting it; different cards don't get in each other's way. If several parts of a `collection.toml` edited by hand are broken, fix them in the file: the page can only save a part once the rest is valid. Comments in the file are lost. Uploaded images are stored in the folder at once; one no card uses does no harm and isn't exported. You can also put images into the folder yourself. Changes are used **after a system restart** (the page says so while the file differs from what runs).
 
@@ -878,7 +953,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 
 What it looks like isn't a setting: see [Combat lab](#combat-lab).
 
-`[settings.duels.replay.texts]`: `hit` (`"-{damage}"`, the number over a fighter who takes damage), `win` (`"{winner} wins!"`), `win_together` (`"{winners} win!"`, if the winning side has several fighters), `draw` (`"Draw!"`).
+`[settings.duels.replay.texts]`: `hit` (`"-{damage}"`, the number over a fighter who takes damage), `heal` (`"+{amount}"`, over one who is healed), `win` (`"{winner} wins!"`), `win_together` (`"{winners} win!"`, if the winning side has several fighters), `draw` (`"Draw!"`).
 
 `[settings.duels.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
 
@@ -985,7 +1060,7 @@ Per fighter:
 | `{{ side }}`, `{{ offset }}` | `0` or `1`, and the place in the side's column, counted from its middle: `0` alone, `-0.5` and `0.5` for two |
 | `{{ won }}`, `{{ died }}`, `{{ died_ms }}` | `true`/`false`, and when they died (the end of the fight if they didn't) |
 | `{{#each health}}` | The health after each change: `{{ at_ms }}`, `{{ pct }}`, `{{ value }}` |
-| `{{#each numbers}}` | Damage taken: `{{ at_ms }}`, `{{ text }}`, `{{ crit }}` |
+| `{{#each numbers}}` | Damage and healing: `{{ at_ms }}`, `{{ text }}`, `{{ crit }}`, `{{ heal }}` |
 | `{{#each effects}}` | `{{ at_ms }}`, `{{ effect }}`: `blocked` or `saved` (a trait set the health) |
 | `{{#each waits}}` | Waiting for the next action, a *progress* (below) with `{{ pace }}`: `usual`, `faster` or `slower` |
 | `{{#each actions}}` | `{{ at_ms }}`, `{{ action }}`: `attack`, or `idle` if no weapon was ready |

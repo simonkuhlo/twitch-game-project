@@ -24,8 +24,10 @@ from tg_feature_cards.domain.combat import (
     CombatRules,
     CombatStarted,
     Cycling,
+    DamageDealt,
     Died,
     FighterJoined,
+    Healed,
     HealthSet,
     Idled,
     Modifier,
@@ -260,14 +262,43 @@ def test_initiative_decides_simultaneous_actions_and_the_dead_dont_act():
     assert wins[1] > 5
 
 
-def test_the_first_living_enemy_is_the_target():
+def test_allies_are_the_living_teammates_without_the_owner():
+    cheer = trait(
+        "cheer",
+        {"on": "hit", "effects": [modify("damage", add=1, target="allies", stack="x")]},
+        {"on": "miss", "effects": [{"type": "reset", "stack": "x", "target": "allies"}]},
+    )
+    hero = fighter("Hero", (weapon(damage=1, max_loaded_ammo=0),), (cheer,))
+    combat = Combat(
+        [[hero, fighter("Friend"), fighter("Dead")], [target()]], RULES, random.Random(1)
+    )
+    combat.fighters[2].alive = False
+    combat.advance(1)
+    added = [e for e in combat.take_events() if isinstance(e, ModifierAdded)]
+    assert [(e.source, e.fighter) for e in added] == [("Hero", "Friend")]
+    combat.fighters[0].character = character(accuracy=0)
+    combat.advance(3)
+    ended = [e for e in combat.take_events() if isinstance(e, ModifierEnded)]
+    assert [(e.fighter, e.reason) for e in ended] == [("Friend", "reset")]
+
+
+def test_an_effect_for_allies_does_nothing_in_a_duel():
+    cheer = trait(
+        "cheer", {"on": "combat_start", "effects": [modify("damage", add=1, target="allies")]}
+    )
+    result = duel(fighter("Hero", (weapon(),), (cheer,)), target())
+    assert len(of_type(result, TraitFired)) == 1
+    assert of_type(result, ModifierAdded) == []
+
+
+def test_a_side_loses_when_all_of_it_are_dead():
     gun = (weapon(damage=60, max_loaded_ammo=0),)
     result = simulate(
         [[fighter("Hero", gun, action_rate=0.5)], [target(max_health=100), fighter("Second")]],
         RULES,
         random.Random(1),
     )
-    assert [shot.target for shot in attacks(result)] == ["Dummy", "Dummy", "Second", "Second"]
+    assert Counter(shot.target for shot in attacks(result)) == {"Dummy": 2, "Second": 2}
     assert result.winner == 0
 
 
@@ -1111,3 +1142,223 @@ def test_a_joining_fighter_in_the_printed_timeline():
     combat.take_events()
     combat.join(fighter("Late"), 1)
     assert format_event(combat.take_events()[0], {}) == "   0.00s  Late joins side 1"
+
+
+# --- Heal and damage effects -------------------------------------------------------------
+
+
+def rule(on: str, *effects: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    return {"on": on, "effects": list(effects)} | fields
+
+
+def heal(amount: float, target: str = "self") -> dict[str, Any]:
+    return {"type": "heal", "amount": amount, "target": target}
+
+
+def harm(amount: float, target: str = "enemies") -> dict[str, Any]:
+    return {"type": "damage", "amount": amount, "target": target}
+
+
+def endless(**fields: Any) -> WeaponCard:
+    return weapon(max_loaded_ammo=0, **fields)
+
+
+def dead(result: CombatResult) -> list[str]:
+    return [event.fighter for event in of_type(result, Died)]
+
+
+def team_fight(*sides: list[Combatant], seed: int = 1) -> CombatResult:
+    return simulate(sides, RULES, random.Random(seed))
+
+
+def test_healing_stops_at_max_health():
+    medic = trait("medic", rule("damage_taken", heal(25)))
+    result = duel(fighter("Hero", (endless(damage=40),)), fighter("Foe", (), (medic,)))
+    healed = [(e.t, e.amount, e.health) for e in of_type(result, Healed)]
+    assert healed == [(1, 25, 85), (2, 25, 70), (3, 25, 55), (4, 25, 40)]
+    assert dead(result) == ["Foe"]
+
+    scratch = duel(fighter("Hero", (endless(damage=10),)), fighter("Foe", (), (medic,)))
+    assert {(e.amount, e.health) for e in of_type(scratch, Healed)} == {(10, 100)}
+
+
+def test_healing_allies_reaches_only_who_needs_it_and_lives():
+    medic = trait("medic", rule("hit", heal(30, "allies")))
+    hero = fighter("Hero", (endless(damage=1),), (medic,))
+    team = [hero, fighter("Hurt"), fighter("Healthy"), fighter("Dead")]
+    combat = Combat([team, [target()]], RULES, _rng())
+    hurt, dead_one = combat.fighters[1], combat.fighters[3]
+    hurt.health = 50
+    dead_one.health, dead_one.alive = 0, False
+    combat.advance(1)
+    healed = [e for e in combat.take_events() if isinstance(e, Healed)]
+    assert healed == [
+        Healed(t=1, fighter="Hurt", source="Hero", card="medic", amount=30, health=80)
+    ]
+    assert dead_one.health == 0
+
+
+def test_healing_can_save_from_death():
+    phoenix = trait("phoenix", rule("lethal_damage", heal(20)), kind="burn_trait")
+    result = duel(fighter("Hero", (endless(damage=60),)), fighter("Foe", (), (phoenix,)))
+    assert [(e.t, e.health) for e in of_type(result, Healed)] == [(2, 20)]
+    assert [e.t for e in of_type(result, Died)] == [3]
+
+
+def test_a_damage_effect_hits_everybody_it_is_for_and_cant_be_blocked():
+    bomb = trait("bomb", rule("hit", harm(30)))
+    shield = trait("shield", rule("incoming_hit", {"type": "block"}, max_fires=1))
+    hero = fighter("Hero", (endless(damage=0),), (bomb,))
+    result = team_fight([hero], [fighter("A", (), ()), fighter("B", (), ())])
+    first = [e for e in of_type(result, DamageDealt) if e.t == 1]
+    assert [(e.fighter, e.source, e.damage, e.health) for e in first] == [
+        ("A", "Hero", 30, 70),
+        ("B", "Hero", 30, 70),
+    ]
+    assert dead(result) == ["A", "B"]
+    assert result.winner == 0
+    # The shield stops the shot and with it the "hit", but not damage without an attack.
+    aura = trait("aura", rule("after_attack", harm(30)))
+    blocked = duel(fighter("Hero", (endless(),), (aura,)), fighter("Foe", (), (shield,)))
+    assert attacks(blocked)[0].blocked
+    assert of_type(blocked, DamageDealt)[0].health == 70
+
+
+def test_damage_effects_fire_the_rules_about_taken_damage():
+    aura = trait("aura", rule("after_attack", harm(60)))
+    hero = fighter("Hero", (endless(accuracy=0),), (aura,))
+    any_damage = trait("any", rule("damage_taken", modify("accuracy", add=1)))
+    of_rifles = trait("rifles", rule("damage_taken", heal(100), weapon_types=["rifle"]))
+    lucky = trait("lucky", rule("lethal_damage", {"type": "set_health", "health": 1}, max_fires=1))
+    result = duel(hero, fighter("Foe", (), (any_damage, of_rifles, lucky)))
+    assert [(e.t, e.card) for e in of_type(result, TraitFired) if e.fighter == "Foe"] == [
+        (1, "any"),
+        (2, "lucky"),
+    ]
+    assert dead(result) == ["Foe"]
+
+
+def test_hitting_back_doesnt_go_on_forever():
+    thorns = trait("thorns", rule("damage_taken", harm(5)))
+    hero = fighter("Hero", (endless(damage=10),), (thorns,), max_health=1000)
+    foe = fighter("Foe", (), (thorns,), max_health=1000)
+    combat = Combat([[hero], [foe]], RULES, _rng())
+    combat.advance(1)
+    dealt = [e for e in combat.take_events() if isinstance(e, DamageDealt)]
+    assert [(e.source, e.fighter) for e in dealt] == [("Foe", "Hero")]
+
+
+def test_a_chain_of_explosions_reaches_everybody_once():
+    bomb = trait("bomb", rule("lethal_damage", harm(100, "allies")))
+    team = [fighter(name, (), (bomb,)) for name in "ABCDE"]
+    result = team_fight([fighter("Hero", (endless(damage=100),))], team)
+    assert sorted(dead(result)) == list("ABCDE")
+    assert len(of_type(result, TraitFired)) == 5
+    assert result.duration == 1
+    assert result.winner == 0
+
+
+def test_who_takes_the_last_enemy_along_gets_a_draw():
+    revenge = trait("revenge", rule("lethal_damage", harm(100)))
+    result = duel(fighter("Hero", (endless(damage=100),)), fighter("Foe", (), (revenge,)))
+    assert sorted(dead(result)) == ["Foe", "Hero"]
+    assert result.timeline[-1] == CombatEnded(t=1, winner=None, reason="no_survivors")
+
+
+def test_who_is_saved_after_taking_the_last_enemy_along_wins():
+    revenge = trait("revenge", rule("lethal_damage", harm(100), heal(10)))
+    result = duel(fighter("Hero", (endless(damage=100),)), fighter("Foe", (), (revenge,)))
+    assert dead(result) == ["Hero"]
+    assert result.winner == 1
+    assert result.health == {"Hero": 0, "Foe": 10}
+
+
+def test_everybody_hit_by_the_same_effect_is_hit_before_the_fight_ends():
+    doom = trait("doom", rule("before_attack", harm(100, "all")))
+    result = duel(fighter("Hero", (endless(),), (doom,)), fighter("Foe"))
+    assert sorted(dead(result)) == ["Foe", "Hero"]
+    assert attacks(result) == [], "killed before the shot"
+    assert result.winner is None
+
+
+def test_a_weapon_goes_on_when_its_target_dies_before_the_hit():
+    unstable = trait("unstable", rule("incoming_hit", harm(100, "self")))
+    hero = fighter("Hero", (endless(),))
+    result = team_fight([hero], [fighter("A", (), (unstable,)), fighter("B", (), (unstable,))])
+    assert [e.t for e in of_type(result, Died)] == [1, 2]
+    assert [e.t for e in of_type(result, Cycling)] == [1]
+
+
+def test_a_shot_still_lands_when_the_shooter_dies_before_it_does():
+    quick = trait("quick", rule("incoming_hit", harm(100)))
+    trophy = trait("trophy", rule("hit", heal(1)))
+    hero = fighter("Hero", (endless(damage=30),), (trophy,))
+    result = team_fight([hero, fighter("Friend", max_health=1000)], [fighter("Foe", (), (quick,))])
+    assert dead(result) == ["Hero"]
+    assert [shot.target_health for shot in attacks(result)] == [70]
+    assert {e.card for e in of_type(result, TraitFired)} == {"quick"}, "the dead fire no rules"
+
+
+def test_the_last_shot_of_a_dead_shooter_can_still_make_it_a_draw():
+    quick = trait("quick", rule("incoming_hit", harm(100)))
+    foe = fighter("Foe", (), (quick,))
+    drawn = duel(fighter("Hero", (endless(damage=100),)), foe)
+    assert dead(drawn) == ["Hero", "Foe"]
+    assert drawn.timeline[-1] == CombatEnded(t=1, winner=None, reason="no_survivors")
+    lost = duel(fighter("Hero", (endless(damage=99),)), foe)
+    assert (lost.winner, lost.health["Foe"]) == (1, 1)
+
+
+@pytest.mark.parametrize("effect", [heal(5), harm(5)])
+def test_health_cant_change_before_the_fight(effect: dict[str, Any]):
+    with pytest.raises(ValidationError, match="combat_start"):
+        trait("early", rule("combat_start", effect))
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_wild_effects_never_break_a_fight(seed: int):
+    rng = random.Random(seed)
+    triggers = ["before_attack", "after_attack", "hit", "miss", "crit", "incoming_hit"]
+    triggers += ["incoming_crit", "damage_taken", "lethal_damage"]
+
+    def wild(name: str) -> Combatant:
+        cards: list[TraitCard] = []
+        for number in range(4):
+            effects = [
+                rng.choice([heal, harm])(
+                    rng.choice([3, 20, 200]), rng.choice(["self", "allies", "enemies", "all"])
+                )
+                for _ in range(2)
+            ]
+            kind = rng.choice(["trait", "burn_trait"])
+            cards.append(trait(f"{name}{number}", rule(rng.choice(triggers), *effects), kind=kind))
+        guns = (weapon(accuracy=70),)
+        return fighter(name, guns, tuple(cards), crit_chance=30, max_health=300)
+
+    sides = [[wild(f"{side}{i}") for i in range(4)] for side in "ab"]
+    result = simulate(sides, RULES, random.Random(seed))
+    assert [e for e in result.timeline if isinstance(e, CombatEnded)] == [result.timeline[-1]]
+    died: set[str] = set()
+    for event in result.timeline:
+        if isinstance(event, Died):
+            assert event.fighter not in died, "nobody dies twice"
+            died.add(event.fighter)
+        elif isinstance(event, TraitFired | Healed | DamageDealt):
+            assert event.fighter not in died, "the dead do nothing and nothing happens to them"
+        elif isinstance(event, Attack):
+            assert event.target not in died
+    assert died == {name for name, health in result.health.items() if health == 0}
+    assert all(0 <= health <= 300 for health in result.health.values())
+    assert all(len(cards) == len(set(cards)) for cards in result.burned.values())
+
+    combat = Combat(sides, RULES, random.Random(seed))
+    for t in range(1, 31):
+        combat.advance(t)
+    assert combat.result() == result
+
+
+def test_heal_and_damage_in_the_printed_timeline():
+    healed = Healed(t=1, fighter="A", source="B", card="x", amount=5, health=50)
+    hurt = DamageDealt(t=1, fighter="A", source="B", card="x", damage=5, health=45)
+    assert format_event(healed, {}) == "   1.00s  A: healed 5 to 50 by B's x"
+    assert format_event(hurt, {}) == "   1.00s  A: 5 damage, at 45, by B's x"

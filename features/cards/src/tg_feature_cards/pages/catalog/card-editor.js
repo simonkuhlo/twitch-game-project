@@ -3,7 +3,7 @@
 import { html, useState, navigate, useLocation, Choice } from "/static/player.js";
 import { Card } from "../card.js";
 import { NumberField } from "../fields.js";
-import { PassiveEditor, RuleList, withoutLimits } from "./rules.js";
+import { PREFERENCES, PassiveEditor, RuleList, withText, withoutLimits } from "./rules.js";
 import { EditorHead, Refusal, clone, slug, useDraft, useSave } from "./saving.js";
 import { ImageField } from "./sharing.js";
 import { SlotTable } from "./slots.js";
@@ -21,6 +21,7 @@ const STAT_FIELDS = [
   ["accuracy", "Accuracy %", "Part of every weapon's hit chance (0–100)"],
   ["crit_chance", "Crit chance %", "Chance that a hit is critical (0–100)"],
   ["action_rate", "Action rate (s)", "Seconds between two actions (> 0)"],
+  ["threat", "Threat", "How likely enemies attack this character, compared to the others on its side", 1],
 ];
 
 export function CardEditor({ id, kind, ...rest }) {
@@ -124,10 +125,12 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
           ${WEAPON_FIELDS.map(([key, label, hint]) => html`<label title=${hint}>${label}</label>${number(key, label, { title: hint })}`)}
           <label>≈ Damage/second</label>
           <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits, traits and passives)</span>`}
-        ${character && STAT_FIELDS.map(([key, label, hint]) => html`
+        ${character && STAT_FIELDS.map(([key, label, hint, preset]) => html`
           <label title=${hint}>${label}</label>
-          <${NumberField} aria-label=${label} title=${hint} value=${card.stats?.[key]}
+          <${NumberField} aria-label=${label} title=${hint} value=${card.stats?.[key] === undefined ? preset : card.stats[key]}
             onChange=${(value) => update({ stats: { ...card.stats, [key]: value } })} />`)}
+        ${character && html`<${TargetingFields} targeting=${card.targeting} options=${loaded.rule_options.preferences}
+          onChange=${(targeting) => update({ targeting })} />`}
       </div>
       ${character && html`
         <h3>Slots</h3>
@@ -139,6 +142,19 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
         <h3>Passive</h3>
         <${PassiveEditor} passive=${card.passive} context=${context} onChange=${(passive) => update({ passive })} />`}
     </div>`;
+}
+
+/** Whom a character prefers to attack. Without a preference, the card says nothing about it. */
+function TargetingFields({ targeting, options, onChange }) {
+  const prefer = targeting?.prefer ?? "none";
+  return html`
+    <label title="Attacks go to a random enemy, by threat. Preferred enemies are more likely.">Prefers to attack</label>
+    <${Choice} label="Prefers to attack" value=${prefer} options=${withText(options, PREFERENCES)}
+      onChange=${(next) => onChange(next === "none" ? undefined : { ...targeting, prefer: next })} />
+    ${prefer !== "none" && html`
+      <label title="The threat of preferred enemies is multiplied by this (≥ 1)">Preference strength</label>
+      <${NumberField} aria-label="Preference strength" min="1" value=${targeting.strength === undefined ? 5 : targeting.strength}
+        onChange=${(strength) => onChange({ ...targeting, strength })} />`}`;
 }
 
 /** A dropdown that also shows a value that is not among the options (any more). */

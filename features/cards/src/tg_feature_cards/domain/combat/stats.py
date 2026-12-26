@@ -49,6 +49,8 @@ def base_value(stat: Stat, stats: BaseStats, weapon: WeaponCard | None) -> float
             return stats.crit_chance
         case "action_rate":
             return stats.action_rate
+        case "threat":
+            return stats.threat
         case _ if weapon is None:
             return 0
         case "damage":

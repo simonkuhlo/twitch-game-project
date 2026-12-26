@@ -42,7 +42,7 @@
         {{#each flashes}}<div class="duel-flash" data-kind="{{ kind }}" data-lane="{{ lane }}" style="--at: {{ at_ms }}ms; --lane: {{ lane }}; --color: {{ color }}"><img src="{{ $assets }}/{{ image }}" alt=""><span>{{ label }}</span></div>{{/each}}
       </div>
       <div class="duel-numbers">
-        {{#each numbers}}<b data-crit="{{ crit }}" style="--at: {{ at_ms }}ms">{{ text }}</b>{{/each}}
+        {{#each numbers}}<b data-crit="{{ crit }}" data-heal="{{ heal }}" style="--at: {{ at_ms }}ms">{{ text }}</b>{{/each}}
       </div>
     </section>
     {{/each}}

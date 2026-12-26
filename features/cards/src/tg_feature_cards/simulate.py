@@ -28,14 +28,18 @@ from tg_feature_cards.domain.combat import (
     CombatRules,
     CombatStarted,
     Cycling,
+    DamageDealt,
     Died,
     FighterJoined,
+    Healed,
     HealthSet,
     Idled,
     ModifierAdded,
     ModifierEnded,
     Reloaded,
     Reloading,
+    TargetingEnded,
+    TargetingSet,
     TimelineEvent,
     TraitFired,
     Waiting,
@@ -127,6 +131,17 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
             text = f"{event.fighter}: {name(event.weapon)} reloaded"
         case HealthSet():
             text = f"{event.fighter}: health set to {event.health:g} by {effect(event.card)}"
+        case Healed():
+            by = f"{event.source}'s {effect(event.card)}"
+            text = f"{event.fighter}: healed {event.amount:g} to {event.health:g} by {by}"
+        case DamageDealt():
+            by = f"{event.source}'s {effect(event.card)}"
+            text = f"{event.fighter}: {event.damage:g} damage, at {event.health:g}, by {by}"
+        case TargetingSet():
+            until = f" until {event.until:.2f}s" if event.until is not None else ""
+            text = f"{event.fighter}: prefers {event.prefer} x{event.strength:g}{until}"
+        case TargetingEnded():
+            text = f"{event.fighter}: {effect(event.card)} {event.prefer} ended"
         case CardBurned():
             text = f"{event.fighter}: {name(event.card)} is used up"
         case Died():
