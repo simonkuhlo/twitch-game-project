@@ -170,9 +170,9 @@ async def test_the_dev_console_logs_why_it_stops(
 async def test_ctrl_c_is_logged_as_the_reason(manager: Manager, caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.INFO)
     task = asyncio.create_task(serve(manager, dev_console=False))
+    # Not "Service overlay: running": that is logged just before the service gets its task.
     async with asyncio.timeout(30):
-        # Not the log line "running": it comes a moment before there is something to stop.
-        while "service:overlay" not in {t.get_name() for t in asyncio.all_tasks()}:  # noqa: ASYNC110 - simplest
+        while not any(m.startswith("Overlay at ") for m in caplog.messages):  # noqa: ASYNC110
             await asyncio.sleep(0.01)
     task.cancel()  # what asyncio.run() does on Ctrl+C
     with pytest.raises(asyncio.CancelledError):

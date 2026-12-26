@@ -382,7 +382,7 @@ Usually you open it on the admin area's [Boss fight](#boss-fight-page) page inst
 
 The viewer joins the [boss fight](#boss-fights): during the sign-up, or later while the fight runs. Refused with a chat message if they take part already (each viewer joins once per fight, also after dying), have no weapon equipped, or the fight is full.
 
-The action, and with it the reward, is available **only from the sign-up to the end of the fight**, and not while it is full. Redemptions are **fulfilled when the fight has ended**. The points are refunded if the viewer is refused or no longer has a weapon when the fight starts, if the fight fails, or if the system (or its Twitch service) is stopped. If only the Twitch service is restarted, the fight goes on, and who was refunded still takes part. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
+The action, and with it the reward, is available **only from the sign-up to the end of the fight**, and not while it is full. Redemptions are **fulfilled when the fight has ended**. The points are refunded if the viewer is refused or no longer has a weapon when the fight starts, if the fight is cancelled or fails, or if the system (or its Twitch service) is stopped. If only the Twitch service is restarted, the fight goes on, and who was refunded still takes part. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
 
 Default trigger: the channel point reward **Join boss fight** (100 points). Change it like [the reward for duels](#cardsduel). Dev console: `join_boss_fight Alice`.
 
@@ -1114,7 +1114,7 @@ The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py
 | `ally` | Before the names of allies |
 | `won`, `lost`, `time_up`, `draw` | The result, as for the chat texts below |
 | `nobody` | Nobody can fight |
-| `cancelled` | The fight failed because of an error |
+| `cancelled` | An admin cancelled the fight, or it failed because of an error |
 
 `[settings.boss_fight.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
 
@@ -1128,7 +1128,7 @@ The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py
 | `lost` | `{boss}`, `{fighters}` | All viewers are dead |
 | `time_up` | `{boss}`, `{fighters}` | The boss is alive after `time_limit` |
 | `draw` | `{boss}`, `{fighters}` | The boss and the last fighters died together |
-| `cancelled` | `{boss}` | The fight failed because of an error; everybody is refunded |
+| `cancelled` | `{boss}` | An admin cancelled the fight, or it failed because of an error; everybody is refunded |
 | `no_fight` | `{viewer}` | Joining when there is no fight any more |
 | `already_joined` | `{viewer}` | Joining twice |
 | `full` | `{viewer}` | `max_fighters` take part |

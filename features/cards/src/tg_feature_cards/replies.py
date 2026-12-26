@@ -7,7 +7,7 @@ from tg_runtime import FeatureContext
 
 
 class Replies:
-    """Chat messages, and the outcome of the redemptions that paid for duels or boss fights."""
+    """Chat messages, and the outcome of the redemptions that paid for something."""
 
     def __init__(self, ctx: FeatureContext[CardsSettings]) -> None:
         self._ctx = ctx

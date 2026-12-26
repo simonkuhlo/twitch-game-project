@@ -11,6 +11,7 @@ from tg_feature_cards.domain import (
     Character,
     Loadout,
     StrictModel,
+    known_placeholders,
 )
 
 CHAT_MESSAGE_LIMIT = 500
@@ -87,14 +88,11 @@ class ChatTexts(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        # Format each text once with sample values, so a typo fails at startup, not in chat.
-        try:
+        with known_placeholders():
             self.player_page.format(viewer="v", url="https://example.test")
             self.player_page_unavailable.format(viewer="v")
             self.loadout.format(viewer="v", character="c", slots="s")
             self.slot.format(slot="s", cards="c")
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 

@@ -5,7 +5,7 @@ from typing import Self, cast
 
 from pydantic import Field, model_validator
 
-from tg_feature_cards.domain import StrictModel
+from tg_feature_cards.domain import StrictModel, known_placeholders
 
 
 class BossFightTexts(StrictModel):
@@ -32,7 +32,7 @@ class BossFightTexts(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        try:
+        with known_placeholders():
             self.sign_up.format(boss="b", seconds=1)
             self.nobody.format(boss="b")
             self.waiting_for_duels.format(boss="b")
@@ -44,8 +44,6 @@ class BossFightTexts(StrictModel):
             self.cancelled.format(boss="b")
             for text in (self.no_fight, self.already_joined, self.full, self.no_weapon):
                 text.format(viewer="v")
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 
@@ -69,12 +67,10 @@ class BossFightOverlayTexts(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        try:
+        with known_placeholders():
             self.fighters.format(fighters=1, places=1)
             for name in type(self).model_fields.keys() - {"fighters"}:
                 getattr(self, name).format(boss="b")
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 
