@@ -1,4 +1,4 @@
-"""Fakes of OBS and Twitch, and fixtures for the browser tests (``test_browser.py``).
+"""Fakes of OBS and Twitch, and fixtures for the browser tests.
 
 The browser tests (``@pytest.mark.browser``) need Chromium for Playwright, installed once with
 ``uv run playwright install chromium``; without it they are skipped with that hint. On CI (the

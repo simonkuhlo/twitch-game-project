@@ -6,12 +6,11 @@ import random
 import sqlite3
 from collections.abc import Sequence
 from functools import partial
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import JsonValue
 
-from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
+from tg_contracts import ActionTriggered
 from tg_feature_cards import store
 from tg_feature_cards.admin import admin_router
 from tg_feature_cards.bosses.fight import JOIN, OPEN, setup_boss_fights
@@ -24,6 +23,7 @@ from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels.replay import ReplaySettings, replay_data
 from tg_feature_cards.duels.stream import setup_duels
 from tg_feature_cards.player_api import player_router
+from tg_feature_cards.replies import Replies
 from tg_feature_cards.reveal import reveal_data
 from tg_feature_cards.settings import CardsSettings
 from tg_runtime import (
@@ -84,6 +84,7 @@ def _set_up_without_cards(
 ) -> None:
     """Nobody can play yet: only the Card catalog page works, everything else says so."""
     texts = ctx.settings.texts
+    replies = Replies(ctx)
     router = APIRouter()
 
     @router.get("/player")
@@ -99,14 +100,9 @@ def _set_up_without_cards(
     _guided_setup(ctx, assembled)
 
     async def refuse(event: ActionTriggered) -> None:
-        if event.redemption_id is not None:
-            await ctx.publish(
-                CompleteRedemption(redemption_id=event.redemption_id, outcome="canceled")
-            )
+        await replies.refund(event.redemption_id)
         if event.chat_message_id is not None:
-            await ctx.publish(
-                SendChatMessage(text=texts.not_set_up, reply_to_message_id=event.chat_message_id)
-            )
+            await replies.say(texts.not_set_up, event)
 
     for name in ctx.feature.config.actions:
         ctx.action(name, refuse)
@@ -210,17 +206,13 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     )
     _guided_setup(ctx, assembled)
 
-    async def complete(event: ActionTriggered, outcome: Literal["fulfilled", "canceled"]) -> None:
-        if event.redemption_id is not None:
-            await ctx.publish(
-                CompleteRedemption(redemption_id=event.redemption_id, outcome=outcome)
-            )
+    replies = Replies(ctx)
 
     async def open_pack(event: ActionTriggered) -> None:
         pack = settings.pack_by_id.get(event.args.get("pack", ""))
         if pack is None:  # the trigger's collection is missing or disabled
             logger.warning("Refused to open pack %r: it doesn't exist", event.args.get("pack"))
-            await complete(event, "canceled")
+            await replies.refund(event.redemption_id)
             return
         cards = roll_pack(pack, settings.cards, rng)
         # If storing fails, the handler raises and the game host refunds the redemption.
@@ -245,7 +237,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             duration_ms=pages * settings.reveal.page_ms,
             **reveal_data(settings, event.viewer.display_name, pack, cards),
         )
-        await complete(event, "fulfilled")
+        await replies.fulfill(event.redemption_id)
 
     async def show_inventory(event: ActionTriggered) -> None:
         # The player page shows the whole inventory and loadout; the command just shares the link.
@@ -261,7 +253,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             text = format_player_page_unavailable(settings.texts, event.viewer.display_name)
         else:
             text = format_player_page(settings.texts, event.viewer.display_name, url)
-        await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
+        await replies.say(text, event)
 
     async def show_loadout(event: ActionTriggered) -> None:
         def load(db: sqlite3.Connection) -> tuple[dict[str, int], str, dict[str, list[str]]]:
@@ -276,7 +268,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             settings.character_by_id[character_id],
             loadout,
         )
-        await ctx.publish(SendChatMessage(text=text, reply_to_message_id=event.chat_message_id))
+        await replies.say(text, event)
 
     ctx.action(OPEN_PACK, open_pack)
     ctx.action("show_inventory", show_inventory)
