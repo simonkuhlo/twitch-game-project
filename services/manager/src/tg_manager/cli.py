@@ -308,7 +308,8 @@ def _print_status(system: System) -> None:
     if scenario is None:
         print("No active scenario: no actions available. Use 'scene <name>' or switch in OBS.")
     else:
-        print(f"Scenario {scenario.name!r}: {', '.join(scenario.actions) or 'no actions'}")
+        actions = ", ".join(system.game.available_actions) or "no actions"
+        print(f"Scenario {scenario.name!r}: {actions}")
 
 
 async def _trigger(system: System, action: str, rest: list[str]) -> None:

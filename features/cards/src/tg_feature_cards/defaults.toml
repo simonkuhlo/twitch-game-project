@@ -31,6 +31,19 @@ busy_below_ms = 500     # progress refilling faster than this stays full; 0 = ne
 card_ms = 800           # how long a flashing card is shown
 # What it looks like: the template cues/duel.html, made with the combat lab (see the README)
 
+[settings.boss_fight]
+# boss = "western/outlaw"  # the character card that is the boss; omitted: no boss fights
+# loadout = { weapons = ["western/colt"] }  # its cards, by slot group of that character
+sign_up_seconds = 60
+time_limit = 300         # seconds; if the boss is still alive then, it has won
+max_fighters = 30        # viewers in one fight, those who died included
+step_ms = 200            # how often the running fight is brought up to date
+admin_history = 50       # latest boss fights of a player listed in the admin area
+
+[settings.boss_fight.overlay]
+detailed_fighters = 10   # with picture and health; the others are shown compactly
+outro_ms = 6000          # how long the result is shown, at most 14000
+
 [settings.reveal]
 cards_per_page = 6
 page_ms = 6000
@@ -113,6 +126,17 @@ triggers = [{ kind = "chat_command", command = "duelstats" }]
 [actions.duel_leaderboard]
 triggers = [{ kind = "chat_command", command = "leaderboard" }]
 
+# Boss fights. Nothing opens the sign-up by default: anyone could use a command or reward for it.
+[actions.open_boss_fight]
+triggers = []
+
+# Its reward is only on the channel while a boss fight is open or running.
+[[actions.join_boss_fight.triggers]]
+kind = "channel_points"
+title = "Join boss fight"
+cost = 100
+prompt = "Fight the boss together with the others. Equip a weapon first."
+
 [cues.pack_opened]
 template = "cues/pack_opened.html"  # relative to this feature's assets/ folder
 duration_ms = 6000  # replaced at runtime: page_ms × number of pages
@@ -120,3 +144,8 @@ duration_ms = 6000  # replaced at runtime: page_ms × number of pages
 [cues.duel]
 template = "cues/duel.html"
 duration_ms = 30000  # replaced at runtime: intro + the fight at replay speed + outro
+
+# Shown from the sign-up to the result of a boss fight.
+[live_cues.boss_fight]
+script = "cues/boss_fight.js"
+buffer_ms = 500  # more than step_ms, so that everything has arrived before it is shown

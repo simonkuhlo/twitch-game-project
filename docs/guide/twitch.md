@@ -2,7 +2,7 @@
 
 The Twitch gateway connects the game to your channel:
 
-- **Channel point rewards.** For every action that has a `channel_points` trigger, the gateway creates a reward on your channel. A reward is enabled only while its [scenario](configuration.md#scenariostoml) is active; the rest of the time it is disabled (hidden from viewers), never deleted.
+- **Channel point rewards.** For every action that has a `channel_points` trigger, the gateway creates a reward on your channel. A reward is enabled only while its [scenario](configuration.md#scenariostoml) is active and its feature hasn't switched the action off; the rest of the time it is disabled (hidden from viewers), never deleted.
 - **Redemptions.** When a viewer redeems one of these rewards, the matching action runs. The action then marks the redemption *fulfilled*, or *canceled*, which refunds the points.
 - **Chat commands.** A chat message like `!inventory` runs the action with a `chat_command` trigger `inventory`, if the active scenario offers it.
 - **Chat messages.** Actions can write to chat. Messages are sent as your (the broadcaster's) account.

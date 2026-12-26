@@ -18,7 +18,7 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -232,12 +232,15 @@ class FeatureContext[S: BaseModel]:
         *,
         data_dir: Path | None = None,
         page_url: Callable[[], str | None] | None = None,
+        on_switched: Callable[[], None] | None = None,
     ) -> None:
         self._feature = feature
         self._bus = bus
         self._data_dir = data_dir
         self._page_url = page_url
+        self._on_switched = on_switched
         self._handlers: dict[str, ActionHandler] = {}
+        self._switched_off: set[str] = set()
         self._subscriptions: list[Subscription] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._live_cues: set[LiveCue] = set()
@@ -296,6 +299,33 @@ class FeatureContext[S: BaseModel]:
                 f"[actions.{name}] entry in its defaults.toml or config"
             )
         self._handlers[self._feature.qualify(name)] = handler
+
+    def switch_action(self, name: str, *, on: bool) -> None:
+        """Make action ``name`` available or not, e.g. one that only makes sense while something
+        is running. All actions are on until switched off, again after every start.
+
+        An action is available if it is switched on *and* the active scenario offers it. The
+        switch applies at once: from now on the handler isn't called while it is off, and
+        redemptions are refunded. Rewards and chat commands follow in the background, so this
+        doesn't wait for Twitch. Call it in ``setup`` or at any time later.
+        """
+        if name not in self._feature.config.actions:
+            raise ConfigError(f"Feature {self.key!r} has no action {name!r} to switch")
+        key = self._feature.qualify(name)
+        if on == (key not in self._switched_off):
+            return
+        if on:
+            self._switched_off.remove(key)
+        else:
+            self._switched_off.add(key)
+        logger.info("%s is switched %s", key, "on" if on else "off")
+        if self._on_switched is not None:
+            self._on_switched()
+
+    @property
+    def switched_off(self) -> Set[str]:
+        """Fully qualified keys of the actions that are switched off, for the game host."""
+        return self._switched_off
 
     def open_storage(
         self,

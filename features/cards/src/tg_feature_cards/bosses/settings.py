@@ -1,0 +1,105 @@
+"""The settings of boss fights: the boss, the limits and the chat texts."""
+
+from typing import Self
+
+from pydantic import Field, model_validator
+
+from tg_feature_cards.domain import StrictModel
+
+
+class BossFightTexts(StrictModel):
+    """Chat texts of boss fights. ``{placeholders}`` are filled in."""
+
+    sign_up: str = (
+        "🐲 {boss} appears! Join the fight with the channel point reward. "
+        "It starts in {seconds} seconds. There are no duels until it is over."
+    )
+    nobody: str = "Nobody dares to fight {boss}."
+    """Sign-up is over and nobody can fight."""
+    waiting_for_duels: str = "The fight against {boss} starts as soon as the last duel is over."
+    """Sign-up is over, but duel replays are still playing. Viewers can still sign up."""
+    started: str = "⚔️ The fight against {boss} begins! Fighters: {fighters}. You can still join."
+    won: str = "🏆 {boss} is defeated! Still standing: {survivors}."
+    lost: str = "💀 {boss} has defeated all {fighters} fighters."
+    time_up: str = "⏳ Time is up: {boss} got away."
+    draw: str = "💥 {boss} is defeated, but nobody is left to celebrate."
+    cancelled: str = "The fight against {boss} is cancelled. Everybody gets their points back."
+    no_fight: str = "{viewer}, there is no boss fight you could join right now."
+    already_joined: str = "{viewer}, you can join a boss fight only once."
+    full: str = "{viewer}, this boss fight is full."
+    no_weapon: str = "{viewer}, you need a weapon equipped to fight."
+
+    @model_validator(mode="after")
+    def _placeholders_are_known(self) -> Self:
+        try:
+            self.sign_up.format(boss="b", seconds=1)
+            self.nobody.format(boss="b")
+            self.waiting_for_duels.format(boss="b")
+            self.started.format(boss="b", fighters=1)
+            self.won.format(boss="b", survivors="s", fighters=1)
+            self.lost.format(boss="b", fighters=1)
+            self.time_up.format(boss="b", fighters=1)
+            self.draw.format(boss="b", fighters=1)
+            self.cancelled.format(boss="b")
+            for text in (self.no_fight, self.already_joined, self.full, self.no_weapon):
+                text.format(viewer="v")
+        except (KeyError, IndexError, ValueError) as error:
+            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
+        return self
+
+
+class BossFightOverlayTexts(StrictModel):
+    """What the overlay says during a boss fight. ``{placeholders}`` are filled in."""
+
+    sign_up: str = "Join the fight with your channel points!"
+    waiting: str = "Starts as soon as the last duel is over"
+    fight: str = "Fight!"
+    paused: str = "Paused"
+    fighters: str = "{fighters} / {places} fighters"
+    won: str = "{boss} is defeated!"
+    lost: str = "{boss} wins!"
+    time_up: str = "Time is up: {boss} got away!"
+    draw: str = "Nobody is left standing!"
+    nobody: str = "Nobody dares to fight {boss}"
+    cancelled: str = "The fight is cancelled"
+
+    @model_validator(mode="after")
+    def _placeholders_are_known(self) -> Self:
+        try:
+            self.fighters.format(fighters=1, places=1)
+            for name in type(self).model_fields.keys() - {"fighters"}:
+                getattr(self, name).format(boss="b")
+        except (KeyError, IndexError, ValueError) as error:
+            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
+        return self
+
+
+class BossFightOverlaySettings(StrictModel):
+    """How the overlay shows a boss fight. What it looks like is up to the script of the live
+    cue ``boss_fight``."""
+
+    detailed_fighters: int = Field(default=10, ge=0)
+    """How many fighters are shown with their picture and health; the others are compact."""
+    outro_ms: int = Field(default=6000, ge=0, le=14000)
+    """How long the result is shown. The overlay ends every live cue after 15 seconds."""
+    texts: BossFightOverlayTexts = BossFightOverlayTexts()
+
+
+class BossFightSettings(StrictModel):
+    boss: str | None = None
+    """Id of the character card that is the boss (``western/outlaw``). ``None``: there are no
+    boss fights."""
+    loadout: dict[str, tuple[str, ...]] = Field(default_factory=dict[str, tuple[str, ...]])
+    """The boss's cards: slot group id of its character -> card ids, in slot order."""
+    sign_up_seconds: int = Field(default=60, ge=1)
+    """How long viewers can sign up before the fight starts."""
+    time_limit: float = Field(default=300, gt=0)
+    """Seconds the fight may take. If the boss is still alive then, it has won."""
+    max_fighters: int = Field(default=30, ge=1)
+    """Most viewers in one fight, those who died included."""
+    step_ms: int = Field(default=200, ge=20, le=1000)
+    """How often the running fight is brought up to the current time, in milliseconds."""
+    admin_history: int = Field(default=50, ge=1, le=1000)
+    """Latest boss fights of a player the admin area lists."""
+    overlay: BossFightOverlaySettings = BossFightOverlaySettings()
+    texts: BossFightTexts = BossFightTexts()

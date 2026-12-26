@@ -14,7 +14,7 @@ import time
 import tomllib
 import zipfile
 from base64 import b64decode
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ import httpx2
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, expect
 
+from tg_contracts import ActionTriggered, Viewer
 from tg_manager import internet
 from tg_manager.manager import Manager, ManagerSettings, UiLogHandler
 from tg_manager.web import WebServer
@@ -39,6 +40,8 @@ class LiveSystem:
     player_url: str
     overlay_url: str
     config: Path
+    trigger: Callable[[str, str], None]
+    """Trigger an action as a viewer, like the console of ``tgame dev``."""
 
 
 def demo_files() -> Path:
@@ -98,6 +101,11 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
         web_toml = config / "web.toml"
         text = web_toml.read_text(encoding="utf-8")
         web_toml.write_text(text.replace("port = 0", f"port = {port}"), encoding="utf-8")
+    if getattr(request, "param", None) == "boss":
+        cards_toml = config / "features" / "cards.toml"
+        with cards_toml.open("a", encoding="utf-8") as file:
+            file.write('starter_cards = { "demo/pocket_pistol" = 1 }\n')
+            file.write('boss_fight = { boss = "demo/survivor" }\n')
     if getattr(request, "param", None) == "first start":
         (config / "scenarios.toml").write_text(
             '[scenarios.lobby]\nscenes = ["Just Chatting"]\nactions = ["*"]\n', encoding="utf-8"
@@ -130,9 +138,19 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
                 f"http://localhost:{player.bound_port}",
                 f"http://127.0.0.1:{overlay.bound_port}",
             )
-            running.append(
-                _Running(asyncio.get_running_loop(), stop, LiveSystem(*urls, config=config))
-            )
+            loop = asyncio.get_running_loop()
+
+            def trigger(action: str, name: str) -> None:
+                assert manager.system is not None
+                event = ActionTriggered(
+                    action=action,
+                    viewer=Viewer(id=f"dev-{name}", login=name.lower(), display_name=name),
+                    source="dev",
+                )
+                publishing = manager.system.bus.publish(event)
+                asyncio.run_coroutine_threadsafe(publishing, loop).result(TIMEOUT_S)
+
+            running.append(_Running(loop, stop, LiveSystem(*urls, config=config, trigger=trigger)))
             ready.set()
             await stop.wait()
         await manager.stop_system("test")
@@ -1057,3 +1075,42 @@ def test_replay_settings_are_tried_on_the_overlay_and_saved(live: LiveSystem, pa
     expect(page.get_by_text("Real duels use it after a restart")).to_be_visible()
     assert 'usual_rate = "lasting"' in config.read_text(encoding="utf-8")
     assert problems == []
+
+
+@pytest.mark.parametrize("live", ["boss"], indirect=True)
+def test_a_boss_fight_is_controlled_from_the_admin_area(live: LiveSystem, page: Page):
+    overlay = page.context.new_page()
+    overlay.goto(live.overlay_url)
+    headline = overlay.locator(".boss-fight h1")
+    page.on("dialog", lambda dialog: dialog.accept())
+    log_in(live, page)
+    page.goto(f"{live.player_url}/admin")
+    page.get_by_role("link", name="Boss fight", exact=True).click()
+    pill = page.locator(".pill")
+
+    page.get_by_role("button", name="Open sign-up").click()
+    expect(headline).to_contain_text("Join the fight")
+    live.trigger("cards.join_boss_fight", "Ann")
+    expect(page.locator(".data-table tbody tr")).to_contain_text("Ann")
+    page.get_by_role("button", name="Pause").click()
+    expect(pill).to_have_text("Sign-up is open (paused)")
+    expect(headline).to_have_text("Paused")
+    expect(overlay.locator(".boss-fight .timer.paused")).to_be_visible()
+
+    page.get_by_role("button", name="Start now").click()  # goes on, too
+    expect(headline).to_have_text("Fight!")
+    page.get_by_role("button", name="Pause").click()
+    expect(headline).to_have_text("Paused")
+    page.wait_for_timeout(700)  # until the overlay has caught up with the pause
+    health = overlay.locator(".boss-fight .boss .health")
+    stopped = (health.inner_text(), overlay.locator(".timer").inner_text())
+    page.wait_for_timeout(1500)
+    assert (health.inner_text(), overlay.locator(".timer").inner_text()) == stopped
+    page.get_by_role("button", name="Continue").click()
+    expect(headline).to_have_text("Fight!")
+
+    page.get_by_role("button", name="Cancel fight").click()
+    expect(headline).to_have_text("The fight is cancelled")
+    expect(pill).to_have_text("No boss fight", timeout=15_000)
+    expect(overlay.locator(".boss-fight")).to_have_count(0)
+    expect(page.get_by_role("button", name="Open sign-up")).to_be_enabled()

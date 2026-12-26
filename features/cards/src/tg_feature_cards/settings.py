@@ -1,6 +1,6 @@
 """The feature's settings, and what the running game makes of them.
 
-Settings of one topic are defined where they are used (duels, replay, chat texts, rewards,
+Settings of one topic are defined where they are used (duels, boss fights, chat texts, rewards,
 imports); here they come together.
 """
 
@@ -8,6 +8,7 @@ from typing import Literal, cast
 
 from pydantic import Field, model_validator
 
+from tg_feature_cards.bosses.settings import BossFightSettings
 from tg_feature_cards.chat import ChatTexts
 from tg_feature_cards.collections.rewards import NewReward
 from tg_feature_cards.collections.sharing import CollectionLimits
@@ -74,6 +75,7 @@ class AdminLabels(StrictModel):
     inventory_tab: str = Field(default="Inventory", min_length=1)
     characters_tab: str = Field(default="Characters", min_length=1)
     duels_tab: str = Field(default="Duels", min_length=1)
+    boss_fights_tab: str = Field(default="Boss fights", min_length=1)
     owned_column: str = Field(default="Cards", min_length=1)
     """How many cards a player owns, every copy counted."""
     wins_column: str = Field(default="Won", min_length=1)
@@ -97,6 +99,7 @@ class CardsRules(StrictModel):
     character."""
     combat: CombatRules = CombatRules()
     duels: DuelSettings = DuelSettings()
+    boss_fight: BossFightSettings = BossFightSettings()
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
     texts: ChatTexts = ChatTexts()
@@ -112,6 +115,8 @@ class CardsRules(StrictModel):
     """Name of the admin area's balancing page."""
     catalog_title: str = Field(default="Card catalog", min_length=1)
     """Name of the admin area's card catalog editor."""
+    boss_fight_title: str = Field(default="Boss fight", min_length=1)
+    """Name of the admin area's page that controls the boss fight."""
     simulators_title: str = Field(default="Simulators", min_length=1)
     """Name of the admin area's overlay simulator page."""
     setup_title: str = Field(default="Trading card game", min_length=1)

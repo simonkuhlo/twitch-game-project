@@ -1,4 +1,7 @@
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -192,6 +195,106 @@ async def test_failing_handlers_refund_the_redemption(tmp_path: Path):
 
     [refund] = recorder.of(CompleteRedemption)
     assert (refund.redemption_id, refund.outcome) == ("r-2", "canceled")
+
+
+@asynccontextmanager
+async def switching(
+    tmp_path: Path, settings: ScenariosSettings, *, off: tuple[str, ...] = ()
+) -> AsyncGenerator[tuple[InMemoryBus, Recorder, FeatureContext[NoSettings], GameHost]]:
+    """A running host with the demo feature, and the context to switch its actions with."""
+    contexts: list[FeatureContext[NoSettings]] = []
+    loaded = make_feature(tmp_path)
+
+    def setup(ctx: FeatureContext[NoSettings]) -> None:
+        loaded.definition.setup(ctx)
+        for name in off:
+            ctx.switch_action(name, on=False)
+        contexts.append(ctx)
+
+    feature = replace(loaded, definition=replace(loaded.definition, setup=setup))
+    bus = InMemoryBus()
+    recorder = Recorder(bus)
+    table = ScenarioTable(settings, feature.enabled_actions)
+    host = GameHost(bus, [feature], table, data_dir=tmp_path / "data")
+    supervisor = Supervisor(bus)
+    supervisor.add(host)
+    await supervisor.start_all()
+    try:
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=5)
+        yield bus, recorder, contexts[0], host
+    finally:
+        await supervisor.stop_all()
+
+
+async def settle() -> None:
+    """Let background tasks run that don't wait for anything outside."""
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+async def test_features_switch_their_actions_on_and_off(tmp_path: Path):
+    async with switching(tmp_path, EVERYTHING, off=("wave",)) as (bus, recorder, ctx, host):
+        await bus.publish(trigger("demo.wave"))
+        assert recorder.of(PlayCue) == []
+
+        ctx.switch_action("wave", on=True)
+        ctx.switch_action("dance", on=False)
+        assert host.available_actions == ("demo.wave",)
+        await bus.publish(trigger("demo.wave"))  # applies at once, before it is announced
+        assert len(recorder.of(PlayCue)) == 1
+        await settle()
+
+        ctx.switch_action("wave", on=False)
+        await settle()
+
+    changes = recorder.of(ScenarioChanged)
+    assert [c.actions for c in changes] == [("demo.dance",), ("demo.wave",), ()]
+    assert [len(c.bindings) for c in changes] == [0, 1, 0]
+    assert {c.scenario for c in changes} == {"all"}
+
+
+async def test_redemptions_of_a_switched_off_action_are_refunded(tmp_path: Path):
+    async with switching(tmp_path, EVERYTHING) as (bus, recorder, ctx, _):
+        ctx.switch_action("wave", on=False)
+        await bus.publish(trigger("demo.wave", redemption_id="r-3"))
+
+    assert recorder.of(PlayCue) == []
+    [refund] = recorder.of(CompleteRedemption)
+    assert (refund.redemption_id, refund.outcome) == ("r-3", "canceled")
+
+
+async def test_switching_needs_the_scenario_too(tmp_path: Path):
+    async with switching(tmp_path, LOBBY_AND_STAGE, off=("dance",)) as (bus, recorder, ctx, host):
+        await bus.publish(SceneChanged(scene="Lobby"))  # doesn't offer dance
+        before = len(recorder.of(ScenarioChanged))
+        ctx.switch_action("dance", on=True)
+        await settle()
+        assert host.available_actions == ("demo.wave",)
+        assert len(recorder.of(ScenarioChanged)) == before, "nothing changed for viewers"
+
+        ctx.switch_action("wave", on=False)
+        await bus.publish(SceneChanged(scene="Stage"))  # the switch survives a scene change
+        assert recorder.of(ScenarioChanged)[-1].actions == ("demo.dance",)
+
+
+async def test_switching_does_not_wait_for_the_gateways(tmp_path: Path):
+    async with switching(tmp_path, EVERYTHING) as (bus, recorder, ctx, _):
+        cancelled = asyncio.Event()
+
+        async def slow_gateway(_: ScenarioChanged) -> None:
+            try:
+                await asyncio.sleep(3600)
+            finally:
+                cancelled.set()
+
+        bus.subscribe(ScenarioChanged, slow_gateway)
+        ctx.switch_action("dance", on=False)
+        await settle()
+        ctx.switch_action("wave", on=False)  # announced although the first one is still going
+        await settle()
+        assert [c.actions for c in recorder.of(ScenarioChanged)[1:]] == [("demo.wave",), ()]
+
+    assert cancelled.is_set(), "stopping doesn't wait for it either"
 
 
 async def test_answers_scenario_requests(tmp_path: Path):

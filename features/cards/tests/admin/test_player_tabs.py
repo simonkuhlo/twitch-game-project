@@ -84,6 +84,16 @@ def test_duels_are_listed_and_deleted(url: str, page: Page):
     expect(page.get_by_text("No duels.")).to_be_visible()
 
 
+def test_boss_fights_are_listed_and_deleted(url: str, page: Page):
+    page.goto(f"{url}/boss_fights")
+    row = page.locator(".data-table tbody tr")
+    expect(row).to_have_count(1)
+    for text in ("Time was up", "Survivor", "25% health left", "300s", "after 12s", "died"):
+        expect(row).to_contain_text(text)
+    page.get_by_role("button", name="Delete", exact=True).click()
+    expect(page.get_by_text("No boss fights.")).to_be_visible()
+
+
 def test_a_large_card_covers_all_the_slots_it_takes(url: str, page: Page):
     def enlarge(route: Route) -> None:
         """The demo collection has no card that takes two slots."""

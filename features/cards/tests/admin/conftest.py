@@ -154,7 +154,7 @@ def make_app(game: CardsGame, storage: FeatureStorage) -> FastAPI:
 
 @pytest.fixture
 def url(demo_game: CardsGame, tmp_path: Path) -> Iterator[str]:
-    """Alice has a few cards and won a duel against Bob."""
+    """Alice has a few cards, won a duel against Bob and lost a boss fight with him."""
     ports: list[int] = []
     ready, stop = threading.Event(), threading.Event()
     cards = [demo_game.card_by_id[i] for i in ("longbow", "longbow", "fanning", "sharpshooter")]
@@ -168,12 +168,30 @@ def url(demo_game: CardsGame, tmp_path: Path) -> Iterator[str]:
         winner=ALICE.id,
         duration=12.5,
     )
+    boss_fight = store.BossFightRecord(
+        fought_at="2026-12-02T10:00:00+00:00",
+        seed=1,
+        boss="survivor",
+        outcome="time_up",
+        duration=300,
+        boss_health=30,
+        boss_max_health=120,
+        fighters=(
+            store.BossFighterRecord(
+                player_id=ALICE.id, character="gunslinger", joined_at=12, health=0
+            ),
+            store.BossFighterRecord(
+                player_id=BOB.id, character="gunslinger", joined_at=0, health=40
+            ),
+        ),
+    )
 
     async def serve() -> None:
         storage = FeatureStorage(tmp_path / "cards.sqlite3", store.MIGRATIONS)
         await storage.run(lambda db: store.receive_cards(db, demo_game, ALICE, cards, equip=True))
         await storage.run(lambda db: store.upsert_player(db, BOB))
         await storage.run(lambda db: store.record_duel(db, duel))
+        await storage.run(lambda db: store.record_boss_fight(db, boss_fight))
         app = make_app(demo_game, storage)
         async with EmbeddedServer(app, host="127.0.0.1", port=0, graceful_timeout=1) as server:
             assert server.port is not None

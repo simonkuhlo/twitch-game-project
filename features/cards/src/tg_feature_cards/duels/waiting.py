@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from tg_contracts import ServiceStateChanged
 from tg_feature_cards.domain.duels import Challenge, Challenges, Duelist
-from tg_feature_cards.duels.chat import DuelChat
+from tg_feature_cards.replies import Replies
 from tg_feature_cards.settings import CardsSettings
 from tg_runtime import FeatureContext
 
@@ -22,7 +22,7 @@ class WaitingChallenges:
     def __init__(
         self,
         ctx: FeatureContext[CardsSettings],
-        chat: DuelChat,
+        chat: Replies,
         *,
         timeout: int,
         cooldown: int,
@@ -75,6 +75,11 @@ class WaitingChallenges:
     def decline(self, player_id: str) -> Challenge | None:
         """Take out the oldest challenge addressed to the player and return it."""
         return self._taken(self._challenges.decline(player_id, self._clock()))
+
+    async def cancel_all(self) -> None:
+        """Take out every challenge, then refund those that were paid for."""
+        cancelled = [c for c in self._challenges.pending(self._clock()) if self.take(c)]
+        await asyncio.gather(*(self._chat.refund(c.redemption_id) for c in cancelled))
 
     async def on_service_state(self, event: ServiceStateChanged) -> None:
         """Refund everyone who waits when the system stops."""

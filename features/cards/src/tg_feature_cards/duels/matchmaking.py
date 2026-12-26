@@ -11,11 +11,12 @@ from functools import partial
 from tg_contracts import ActionTriggered, Viewer
 from tg_feature_cards import store
 from tg_feature_cards.domain.duels import Challenge, Duelist
-from tg_feature_cards.duels.chat import DuelChat, target_login
+from tg_feature_cards.duels.chat import target_login
 from tg_feature_cards.duels.fight import Fighters, Fights
 from tg_feature_cards.duels.queue import ReplayQueue
 from tg_feature_cards.duels.settings import DuelSettings
 from tg_feature_cards.duels.waiting import WaitingChallenges
+from tg_feature_cards.replies import Replies
 from tg_runtime import FeatureStorage, log_fields
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ class Matchmaking:
     def __init__(
         self,
         storage: FeatureStorage,
-        chat: DuelChat,
+        chat: Replies,
         waiting: WaitingChallenges,
         fights: Fights,
         replays: ReplayQueue,
@@ -38,6 +39,8 @@ class Matchmaking:
         self._replays = replays
         self._timeout = settings.challenge_timeout
         self._texts = settings.texts
+        self.paused = False
+        """Nobody may start to wait."""
 
     async def duel(self, event: ActionTriggered) -> None:
         """Fight someone who waits already, or wait. A refused redemption is refunded."""
@@ -133,8 +136,11 @@ class Matchmaking:
         return None
 
     async def _wait(self, event: ActionTriggered, me: Duelist, target: Duelist | None) -> bool:
-        """Wait for an opponent, unless the cooldown refuses it (``False``)."""
+        """Wait for an opponent, unless a pause or the cooldown refuses it (``False``)."""
         # Await nothing before the challenge is in, see _find_duel().
+        if self.paused:  # since this viewer asked for a duel
+            await self._chat.say(self._texts.paused.format(viewer=me.name), event)
+            return False
         cooldown = self._waiting.cooldown_left(me.id)
         if cooldown > 0:
             await self._chat.say(

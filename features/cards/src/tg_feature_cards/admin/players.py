@@ -1,4 +1,5 @@
-"""The feature's tabs on a player: cards, characters, loadouts and duels, all editable."""
+"""The feature's tabs on a player: cards, characters, loadouts, duels and boss
+fights, all editable."""
 
 import logging
 import random
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 from tg_contracts import Viewer
 from tg_feature_cards import store
 from tg_feature_cards.admin.catalog import AdminPack
+from tg_feature_cards.bosses.history import BossFightInfo, boss_fight_infos
 from tg_feature_cards.domain import (
     CardKind,
     Loadout,
@@ -71,6 +73,10 @@ class AdminPlayerData(BaseModel):
     """The latest duels, at most ``duels_shown``."""
     duels_shown: int
     """``duels.admin_history``."""
+    boss_fights: list[BossFightInfo]
+    """The latest boss fights, at most ``boss_fights_shown``."""
+    boss_fights_shown: int
+    """``boss_fight.admin_history``."""
 
 
 class CardCount(BaseModel):
@@ -148,6 +154,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
         stats=duel_stats_info(db, player.id),
         duels=duel_infos(db, settings, player.id, settings.duels.admin_history),
         duels_shown=settings.duels.admin_history,
+        boss_fights=boss_fight_infos(db, settings, player.id, settings.boss_fight.admin_history),
+        boss_fights_shown=settings.boss_fight.admin_history,
     )
 
 
@@ -280,6 +288,29 @@ def add_player_routes(
             who = _player(db, player_id)
             count = store.delete_duels(db, who.id)
             logger.info("Admin %s deleted all %d duels of %s", admin.login, count, who.login)
+            return admin_data(db, settings, who)
+
+        return await storage.run(forget)
+
+    @router.delete("/players/{player_id}/boss_fights/{fight_id}")
+    async def delete_boss_fight(  # pyright: ignore[reportUnusedFunction]
+        player_id: str, fight_id: int, admin: CurrentAdmin
+    ) -> AdminPlayerData:
+        def forget(db: sqlite3.Connection) -> AdminPlayerData:
+            who = _player(db, player_id)
+            if store.delete_boss_fights(db, who.id, fight_id) == 0:
+                raise HTTPException(404, f"{who.display_name} has no boss fight {fight_id}.")
+            logger.info("Admin %s deleted boss fight %d of %s", admin.login, fight_id, who.login)
+            return admin_data(db, settings, who)
+
+        return await storage.run(forget)
+
+    @router.delete("/players/{player_id}/boss_fights")
+    async def delete_boss_fights(player_id: str, admin: CurrentAdmin) -> AdminPlayerData:  # pyright: ignore[reportUnusedFunction]
+        def forget(db: sqlite3.Connection) -> AdminPlayerData:
+            who = _player(db, player_id)
+            count = store.delete_boss_fights(db, who.id)
+            logger.info("Admin %s deleted all %d boss fights of %s", admin.login, count, who.login)
             return admin_data(db, settings, who)
 
         return await storage.run(forget)

@@ -1,0 +1,543 @@
+"""Boss fights: sign-up, the fight in real time, and its result.
+
+1. ``open_boss_fight`` opens the sign-up. From then on until the end, ``join_boss_fight`` is
+   available, and there are no duels.
+2. After ``sign_up_seconds``, and once the last duel replay has played, the fight starts with
+   everybody who signed up. Their loadouts are read now, so they could still be changed during
+   the sign-up.
+3. A task keeps the combat engine in step with the real clock. Who joins meanwhile enters the
+   running fight at once, with the loadout they have at that moment.
+4. The fight is stored, and the burn traits that fired are used up. A fight that is cancelled
+   or fails is not stored and costs nothing.
+5. The result is posted in chat and shown in the overlay. When that is over, duels and the next
+   boss fight are possible.
+
+The overlay shows all of it (:mod:`.stage`). In the admin area, a fight can be opened, started
+before the sign-up time is over, paused, and cancelled.
+
+A redemption is held until the fight has ended, then fulfilled. It is refunded if the viewer
+can't join, or if there is no complete fight: nobody can fight, it fails or is cancelled, or
+Twitch stops.
+
+Everything that changes a fight happens between two ``await``s, so nothing else sees it half
+done. After every ``await``, somebody else may have joined or the fight may be over.
+"""
+
+import asyncio
+import logging
+import math
+import random
+import sqlite3
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from functools import partial
+
+from tg_contracts import ActionTriggered, ServiceStateChanged, Viewer
+from tg_feature_cards import store
+from tg_feature_cards.bosses.settings import BossFightSettings
+from tg_feature_cards.bosses.stage import LIVE_CUE, BossFightStage, Outcome
+from tg_feature_cards.bosses.status import BossFighterStatus, BossFightStatus
+from tg_feature_cards.domain.combat import (
+    Combat,
+    Combatant,
+    CombatEnded,
+    CombatResult,
+    combatant,
+)
+from tg_feature_cards.duels.stream import Duels
+from tg_feature_cards.fighters import read_fighter, read_viewer
+from tg_feature_cards.replies import Replies
+from tg_feature_cards.settings import CardsGame, CardsSettings
+from tg_runtime import FeatureContext, FeatureStorage, Stopwatch, log_fields
+
+logger = logging.getLogger(__name__)
+
+OPEN = "open_boss_fight"
+JOIN = "join_boss_fight"
+
+VIEWERS = 0
+BOSS = 1
+"""The sides of a boss fight."""
+
+
+class BossFightRefused(Exception):
+    """What an admin wants isn't possible now. The text says why."""
+
+
+class _Cancelled(Exception):
+    """An admin has cancelled the fight."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Entry:
+    viewer: Viewer
+    fighter: Combatant
+    """During the sign-up as they were when they joined, only to be shown."""
+    redemption_id: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Running:
+    combat: Combat
+    seed: int
+    started: float
+    """When combat time 0 was, on the fight's watch."""
+
+
+@dataclass(eq=False, kw_only=True)
+class _BossFight:
+    boss: Combatant
+    watch: Stopwatch
+    """Runs from the opening of the sign-up, except while the fight is paused."""
+    stage: BossFightStage
+    entries: dict[str, _Entry] = field(default_factory=dict[str, _Entry])
+    """Viewer id → who takes part."""
+    running: _Running | None = None
+    """``None`` during the sign-up."""
+    waiting: bool = False
+    """The sign-up time is over, but duels are still shown."""
+    start_now: bool = False
+    """An admin has ended the sign-up."""
+    cancelled: bool = False
+    """An admin has cancelled it. The task that runs the fight ends it at its next step."""
+    over: bool = False
+    """Nobody can join any more."""
+
+    @property
+    def team(self) -> list[Combatant]:
+        return [entry.fighter for entry in self.entries.values()]
+
+    def check(self) -> None:
+        if self.cancelled:
+            raise _Cancelled
+
+    def catch_up(self) -> None:
+        """Run everything that has happened until now."""
+        if self.running is not None:
+            self.running.combat.advance(self.watch.time - self.running.started)
+
+
+class BossFights:
+    """At most one boss fight at a time."""
+
+    def __init__(
+        self,
+        ctx: FeatureContext[CardsSettings],
+        storage: FeatureStorage,
+        game: CardsGame,
+        duels: Duels,
+        *,
+        rng: random.Random,
+        now: Callable[[], float],
+        sleep: Callable[[float], Awaitable[None]],
+    ) -> None:
+        self._ctx = ctx
+        self._replies = Replies(ctx)
+        self._storage = storage
+        self._game = game
+        self._duels = duels
+        self._settings = game.boss_fight
+        self._texts = game.boss_fight.texts
+        self._boss = _boss(game, game.boss_fight)
+        self._rules = game.combat.model_copy(
+            update={"time_limit": game.boss_fight.time_limit, "time_limit_winner": BOSS}
+        )
+        self._rng = rng
+        self._now = now
+        self._sleep = sleep
+        self._fight: _BossFight | None = None
+        self._held: set[str] = set()
+        """Redemptions that are neither fulfilled nor refunded yet."""
+
+    def switch_actions(self) -> None:
+        """Offer viewers what they can do now."""
+        fight = self._fight
+        self._ctx.switch_action(OPEN, on=self._boss is not None and fight is None)
+        self._ctx.switch_action(
+            JOIN, on=fight is not None and not fight.over and not self._is_full(fight)
+        )
+
+    async def open(self, event: ActionTriggered) -> None:
+        """Open the sign-up."""
+        try:
+            await self.open_now()
+        except BossFightRefused:  # the action is just being hidden
+            await self._replies.refund(event.redemption_id)
+        else:
+            await self._replies.fulfill(event.redemption_id)
+
+    async def open_now(self) -> None:
+        """Open the sign-up. Like the other methods for admins, this may raise
+        :class:`BossFightRefused`."""
+        if self._boss is None:
+            raise BossFightRefused("No boss is set.")
+        if self._fight is not None:
+            raise BossFightRefused("There is a boss fight already.")
+        watch = Stopwatch(self._now)
+        stage = BossFightStage(self._ctx, self._game, self._boss, watch)
+        fight = self._fight = _BossFight(boss=self._boss, watch=watch, stage=stage)
+        self.switch_actions()
+        await self._duels.pause()
+        logger.info("Sign-up for the fight against %s is open", fight.boss.name)
+        self._ctx.spawn(self._run(fight), name="boss_fight")
+
+    async def join(self, event: ActionTriggered) -> None:
+        """Sign up, or enter the running fight. A refused redemption is refunded."""
+        redemption_id = event.redemption_id
+        if redemption_id is not None:
+            self._held.add(redemption_id)  # before anything waits: Twitch may stop meanwhile
+        try:
+            refusal = await self._enter(event)
+        except Exception:
+            if redemption_id is not None:
+                self._held.discard(redemption_id)  # the game host refunds it
+            raise
+        if refusal is not None:
+            await self._refund(redemption_id)
+            await self._replies.say(refusal.format(viewer=event.viewer.display_name), event)
+
+    async def on_service_state(self, event: ServiceStateChanged) -> None:
+        """Refund everybody when the system stops: the gateway stops before the game does, and
+        only once this returns. If only the gateway is restarted, the fight goes on."""
+        if event.service == "twitch" and event.state == "stopping":
+            for redemption_id in list(self._held):
+                await self._refund(redemption_id)
+
+    # --- Admins ---
+
+    def status(self) -> BossFightStatus:
+        boss, fight = self._boss, self._fight
+        status = BossFightStatus(
+            boss=boss and boss.name, phase="none", places=self._settings.max_fighters
+        )
+        if fight is None:
+            return status
+        running, health = fight.running, dict[str, tuple[float, float]]()
+        until = None
+        if running is not None:
+            health = running.combat.health()
+            until = running.started + self._rules.time_limit
+            status.boss_health, status.boss_max_health = health[fight.boss.id]
+        elif not fight.waiting:
+            until = self._settings.sign_up_seconds
+        if fight.over:
+            status.phase, until = "over", None
+        elif running is not None:
+            status.phase = "fight"
+        else:
+            status.phase = "waiting" if fight.waiting else "sign_up"
+        status.paused = not fight.watch.running and not fight.over
+        if until is not None:
+            status.seconds_left = max(until - fight.watch.time, 0)
+        for fighter in fight.team:
+            now, most = health.get(fighter.id, (None, None))
+            status.fighters.append(
+                BossFighterStatus(
+                    id=fighter.id,
+                    name=fighter.name,
+                    character=fighter.character.name,
+                    health=now,
+                    max_health=most,
+                )
+            )
+        return status
+
+    def start(self) -> None:
+        """End the sign-up now. If duels are still shown, the fight waits for them."""
+        fight = self._current()
+        if fight.running is not None or fight.waiting:
+            raise BossFightRefused("The sign-up is over already.")
+        if not fight.entries:
+            raise BossFightRefused("Nobody has joined yet.")
+        fight.start_now = True
+        fight.watch.resume()
+
+    async def pause(self) -> None:
+        """Stop the time, of the sign-up or the fight. Viewers can still join."""
+        fight = self._current()
+        fight.watch.pause()
+        fight.catch_up()
+        await self._show(fight)
+
+    async def resume(self) -> None:
+        fight = self._current()
+        fight.watch.resume()
+        await self._show(fight)
+
+    def cancel(self) -> None:
+        """End the fight without a result. Everybody is refunded and keeps their cards."""
+        fight = self._current()
+        fight.cancelled = True
+        self._close(fight)
+
+    def _current(self) -> _BossFight:
+        """The fight, as long as it can be changed."""
+        if self._fight is None:
+            raise BossFightRefused("There is no boss fight.")
+        if self._fight.over:
+            raise BossFightRefused("The boss fight is over already.")
+        return self._fight
+
+    # --- Joining ---
+
+    async def _enter(self, event: ActionTriggered) -> str | None:
+        """The text that says why not, or ``None``: they take part."""
+        viewer, fight = event.viewer, self._fight
+        if fight is None:
+            return self._texts.no_fight
+        if (refusal := self._refusal(fight, viewer)) is not None:
+            return refusal
+        fighter = await self._storage.run(
+            partial(read_viewer, catalog=self._game, viewer=viewer, equip=self._game.auto_equip)
+        )
+        if not fighter.weapons:
+            return self._texts.no_weapon
+        fight.catch_up()  # they enter now, not at the last step
+        if (refusal := self._refusal(fight, viewer)) is not None:
+            return refusal
+        fight.entries[viewer.id] = _Entry(
+            viewer=viewer, fighter=fighter, redemption_id=event.redemption_id
+        )
+        if fight.running is not None:
+            fight.running.combat.join(fighter, VIEWERS)
+        self.switch_actions()
+        logger.info("%s joins the fight against %s", viewer.display_name, fight.boss.name)
+        await self._show(fight)
+        return None
+
+    def _refusal(self, fight: _BossFight, viewer: Viewer) -> str | None:
+        if fight.over or (fight.running is not None and fight.running.combat.ended):
+            return self._texts.no_fight
+        if viewer.id in fight.entries:
+            return self._texts.already_joined
+        return self._texts.full if self._is_full(fight) else None
+
+    def _is_full(self, fight: _BossFight) -> bool:
+        return len(fight.entries) >= self._settings.max_fighters
+
+    # --- The overlay ---
+
+    async def _show(self, fight: _BossFight) -> None:
+        """Show what has changed."""
+        if fight.over:
+            return  # its end is shown
+        if fight.running is not None:
+            running = fight.running
+            await fight.stage.show_fight(running.combat, started=running.started, team=fight.team)
+        elif fight.waiting:
+            await fight.stage.show("waiting", until=None, team=fight.team)
+        else:
+            until = self._settings.sign_up_seconds
+            await fight.stage.show("sign_up", until=until, team=fight.team)
+
+    async def _show_end(self, fight: _BossFight, outcome: Outcome) -> None:
+        """Returns when the overlay is free again."""
+        await fight.stage.end(outcome)
+        buffer_ms = self._ctx.feature.config.live_cues[LIVE_CUE].buffer_ms
+        await self._sleep((buffer_ms + self._settings.overlay.outro_ms) / 1000)
+
+    # --- The fight, from sign-up to result ---
+
+    async def _run(self, fight: _BossFight) -> None:
+        texts, boss = self._texts, fight.boss.name
+        try:
+            await fight.stage.open()
+            seconds = self._settings.sign_up_seconds
+            await self._replies.say(texts.sign_up.format(boss=boss, seconds=seconds))
+            while (left := seconds - fight.watch.time) > 0 and not fight.start_now:
+                await self._step(fight, left)
+            if not self._duels.replays.empty:
+                fight.waiting = True
+                await self._show(fight)
+                await self._replies.say(texts.waiting_for_duels.format(boss=boss))
+                while not self._duels.replays.empty:
+                    await self._step(fight)
+            running = await self._start(fight)
+            if running is None:
+                await self._replies.say(texts.nobody.format(boss=boss))
+                await self._show_end(fight, "nobody")
+                return
+            await self._show(fight)
+            while not running.combat.ended:
+                await self._step(fight)
+                fight.catch_up()
+                await self._show(fight)
+            result = running.combat.result()
+            await self._record(fight, running, result)
+            await self._finish(fight, result)
+            await self._show_end(fight, _outcome(result))
+        except _Cancelled:
+            logger.info("The fight against %s is cancelled", boss)
+            await self._call_off(fight)
+            await self._show_end(fight, "cancelled")
+        except Exception:
+            await self._call_off(fight)
+            raise  # logged by the context
+        finally:
+            fight.over = True
+            self._fight = None
+            self.switch_actions()
+            self._duels.resume()
+
+    async def _step(self, fight: _BossFight, at_most: float = math.inf) -> None:
+        """Let a little time pass, so that whatever an admin does counts soon."""
+        await self._sleep(min(self._settings.step_ms / 1000, at_most))
+        fight.check()
+
+    async def _call_off(self, fight: _BossFight) -> None:
+        self._close(fight)
+        await fight.stage.end("cancelled")
+        for entry in fight.entries.values():
+            await self._refund(entry.redemption_id)
+        await self._replies.say(self._texts.cancelled.format(boss=fight.boss.name))
+
+    async def _start(self, fight: _BossFight) -> _Running | None:
+        """Start with everybody who signed up. ``None``: nobody can fight."""
+
+        def read(db: sqlite3.Connection, viewers: list[Viewer]) -> dict[str, Combatant]:
+            return {v.id: read_fighter(db, self._game, v.id, v.display_name) for v in viewers}
+
+        fighters: dict[str, Combatant] = {}
+        # Again for those who sign up while the others are being read.
+        while new := [e.viewer for e in fight.entries.values() if e.viewer.id not in fighters]:
+            fighters |= await self._storage.run(partial(read, viewers=new))
+        fight.check()
+        unarmed = [e for i, e in fight.entries.items() if not fighters[i].weapons]
+        for entry in unarmed:  # they unequipped their weapons since; they may join again
+            del fight.entries[entry.viewer.id]
+        for i, entry in fight.entries.items():
+            fight.entries[i] = replace(entry, fighter=fighters[i])
+        team = fight.team
+        if team:
+            seed = self._rng.randrange(2**31)
+            combat = Combat([team, [fight.boss]], self._rules, random.Random(seed))
+            fight.running = _Running(combat=combat, seed=seed, started=fight.watch.time)
+            self.switch_actions()
+            logger.info(
+                "The fight against %s starts with %d fighters",
+                fight.boss.name,
+                len(team),
+                extra=log_fields(seed=seed),
+            )
+        else:
+            self._close(fight)
+        # In the background: the fight must not wait for Twitch.
+        self._ctx.spawn(self._announce_start(fight, len(team), unarmed), name="boss_fight_start")
+        return fight.running
+
+    async def _announce_start(
+        self, fight: _BossFight, fighters: int, unarmed: list[_Entry]
+    ) -> None:
+        if fighters:
+            await self._replies.say(
+                self._texts.started.format(boss=fight.boss.name, fighters=fighters)
+            )
+        for entry in unarmed:
+            await self._refund(entry.redemption_id)
+            await self._replies.say(self._texts.no_weapon.format(viewer=entry.viewer.display_name))
+
+    async def _record(self, fight: _BossFight, running: _Running, result: CombatResult) -> None:
+        """Before anything is announced or fulfilled: if this fails, the fight is cancelled."""
+        self._close(fight)
+        joined = {join.fighter.id: join.t for join in running.combat.inputs}
+        boss_health, boss_max_health = running.combat.health()[fight.boss.id]
+        record = store.BossFightRecord(
+            fought_at=datetime.now(UTC).isoformat(timespec="seconds"),
+            seed=running.seed,
+            boss=fight.boss.character.id,
+            outcome=_outcome(result),
+            duration=result.duration,
+            boss_health=boss_health,
+            boss_max_health=boss_max_health,
+            fighters=tuple(
+                store.BossFighterRecord(
+                    player_id=fighter.id,
+                    character=fighter.character.id,
+                    joined_at=joined.get(fighter.id, 0),
+                    health=result.health[fighter.id],
+                    burned=result.burned[fighter.id],
+                )
+                for fighter in fight.team
+            ),
+        )
+        await self._storage.run(partial(store.record_boss_fight, fight=record))
+
+    async def _finish(self, fight: _BossFight, result: CombatResult) -> None:
+        winner = {None: "draw", VIEWERS: "the viewers win", BOSS: "the boss wins"}[result.winner]
+        logger.info(
+            "The fight against %s is over: %s",
+            fight.boss.name,
+            winner,
+            extra=log_fields(duration=result.duration, fighters=len(fight.entries)),
+        )
+        await self._replies.say(self._result_text(fight, result))
+        for entry in fight.entries.values():
+            if entry.redemption_id in self._held:
+                self._held.remove(entry.redemption_id)
+                await self._replies.fulfill(entry.redemption_id)
+
+    def _close(self, fight: _BossFight) -> None:
+        fight.over = True
+        self.switch_actions()
+
+    def _result_text(self, fight: _BossFight, result: CombatResult) -> str:
+        boss, fighters = fight.boss.name, len(fight.entries)
+        match _outcome(result):
+            case "won":
+                names = [f.name for f in fight.team if result.health[f.id] > 0]
+                survivors = self._game.texts.separator.join(names)
+                return self._texts.won.format(boss=boss, survivors=survivors, fighters=fighters)
+            case "lost":
+                return self._texts.lost.format(boss=boss, fighters=fighters)
+            case "time_up":
+                return self._texts.time_up.format(boss=boss, fighters=fighters)
+            case "draw":
+                return self._texts.draw.format(boss=boss, fighters=fighters)
+
+    async def _refund(self, redemption_id: str | None) -> None:
+        """Refund it, unless it was completed already."""
+        if redemption_id in self._held:
+            self._held.remove(redemption_id)
+            await self._replies.refund(redemption_id)
+
+
+def _outcome(result: CombatResult) -> store.BossFightOutcome:
+    if result.winner is None:
+        return "draw"
+    if result.winner == VIEWERS:
+        return "won"
+    end = result.timeline[-1]
+    is_late = isinstance(end, CombatEnded) and end.reason == "time_limit"
+    return "time_up" if is_late else "lost"
+
+
+def _boss(game: CardsGame, settings: BossFightSettings) -> Combatant | None:
+    if settings.boss is None:
+        return None
+    character = game.character_by_id[settings.boss]
+    # Not a possible viewer id, so it can't be mixed up with a fighter.
+    return combatant(
+        character.name, character, settings.loadout, game.card_by_id, id=f"boss:{character.id}"
+    )
+
+
+def setup_boss_fights(
+    ctx: FeatureContext[CardsSettings],
+    storage: FeatureStorage,
+    game: CardsGame,
+    duels: Duels,
+    *,
+    rng: random.Random | None = None,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> BossFights:
+    """Register the boss fight's actions. ``rng``, ``now`` and ``sleep`` can be replaced in
+    tests."""
+    fights = BossFights(ctx, storage, game, duels, rng=rng or random.Random(), now=now, sleep=sleep)
+    ctx.subscribe(ServiceStateChanged, fights.on_service_state)
+    ctx.action(OPEN, fights.open)
+    ctx.action(JOIN, fights.join)
+    fights.switch_actions()
+    return fights

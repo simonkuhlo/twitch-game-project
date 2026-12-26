@@ -83,7 +83,7 @@ Triggering an action:
 - `key=value` words right after the viewer name become the trigger's [args](configuration.md#trigger-args), e.g. `pack=western/starter`. Without any, the args of the action's first configured trigger are used.
 - Everything after that is passed to the action as the viewer's text input (for actions that take input, like a channel point reward with *requires input*).
 
-Actions only run if the active scenario offers them; see [scenarios](configuration.md#scenariostoml). Without OBS, use `scene` first:
+Actions only run if the active scenario offers them and their feature hasn't switched them off for now; see [scenarios](configuration.md#scenariostoml). Without OBS, use `scene` first:
 
 ```
 > scene Lobby
@@ -215,6 +215,8 @@ Useful messages:
 | `Cue ... played, but no overlay page is connected` | Nobody would see it: open the overlay page or check the OBS Browser Source |
 | `Ignoring unknown or disabled action ...` | The action key is wrong, or the action is disabled in config |
 | `Ignoring ...: not available in scenario ...` | The action isn't part of the active scenario (or no scenario is active) |
+| `Ignoring ...: switched off by its feature` | The scenario offers the action, but its feature allows it only at certain times. A channel point redemption is refunded |
+| `... is switched on` (or `off`) | A feature made one of its actions available, or not |
 | `Scene '...' activates scenario ...` | The scenario changed because of a scene switch |
 | `Connected to OBS` / `OBS scene: ...` | OBS connection; see [OBS](obs.md#problems) |
 | `Lost connection to ...` / `Can't connect to ...` / `Reconnected to ... after ...` | A connection to OBS or Twitch went down or came back. Retried with backoff; see [OBS](obs.md#obs-not-running) and [Twitch](twitch.md#connection-problems) |

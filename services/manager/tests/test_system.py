@@ -34,6 +34,8 @@ def test_builds_from_config_with_discovered_features(tmp_path: Path):
         "cards.decline_duel",
         "cards.duel_stats",
         "cards.duel_leaderboard",
+        "cards.open_boss_fight",
+        "cards.join_boss_fight",
     ]
     assert system.supervisor.names == ["game", "overlay"]
     assert system.scenarios.names == ["all"]
@@ -73,6 +75,8 @@ def test_shipped_config_is_valid():
         "cards.decline_duel",
         "cards.duel_stats",
         "cards.duel_leaderboard",
+        "cards.open_boss_fight",
+        "cards.join_boss_fight",
     ]
 
 

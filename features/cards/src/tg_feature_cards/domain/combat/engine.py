@@ -255,7 +255,7 @@ class Combat:
     """A fight that runs step by step: :meth:`advance` it until it has ``ended``.
 
     From outside, use only :attr:`now`, :attr:`ended`, :attr:`inputs`, :meth:`advance`,
-    :meth:`join`, :meth:`replay`, :meth:`take_events` and :meth:`result`.
+    :meth:`join`, :meth:`replay`, :meth:`take_events`, :meth:`health` and :meth:`result`.
     """
 
     def __init__(
@@ -374,6 +374,10 @@ class Combat:
         new = tuple(self.events[self.taken :])
         self.taken = len(self.events)
         return new
+
+    def health(self) -> dict[str, tuple[float, float]]:
+        """Fighter id → health and max health now. Who has no health left is dead."""
+        return {f.id: (f.health, self.stat(f, "max_health")) for f in self.fighters}
 
     def result(self) -> CombatResult:
         """The result, once the fight has ended."""

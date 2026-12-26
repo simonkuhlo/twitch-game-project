@@ -4,13 +4,14 @@ from functools import partial
 
 from tg_contracts import ActionTriggered
 from tg_feature_cards import store
-from tg_feature_cards.duels.chat import DuelChat, target_login
+from tg_feature_cards.duels.chat import target_login
 from tg_feature_cards.duels.settings import DuelSettings
+from tg_feature_cards.replies import Replies
 from tg_runtime import FeatureStorage
 
 
 class StatsCommands:
-    def __init__(self, storage: FeatureStorage, chat: DuelChat, settings: DuelSettings) -> None:
+    def __init__(self, storage: FeatureStorage, chat: Replies, settings: DuelSettings) -> None:
         self._storage = storage
         self._chat = chat
         self._leaderboard_size = settings.leaderboard_size
