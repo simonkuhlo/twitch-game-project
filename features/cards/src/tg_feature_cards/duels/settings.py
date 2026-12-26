@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from tg_feature_cards.domain import StrictModel
+from tg_feature_cards.domain import StrictModel, known_placeholders
 from tg_feature_cards.duels.replay import ReplaySettings
 
 
@@ -39,7 +39,7 @@ class DuelTexts(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        try:
+        with known_placeholders():
             self.challenge.format(challenger="c", target="t", timeout=1)
             self.open_challenge.format(challenger="c", timeout=1)
             self.unknown_player.format(viewer="v", target="t")
@@ -58,8 +58,6 @@ class DuelTexts(StrictModel):
             self.leaderboard.format(entries="e")
             self.leaderboard_entry.format(rank=1, player="p", wins=1, losses=1, draws=1)
             self.leaderboard_empty.format()
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 

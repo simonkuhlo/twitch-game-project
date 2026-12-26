@@ -15,7 +15,7 @@ from typing import Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
-from tg_feature_cards.domain import Card, StrictModel, WeaponCard, effect_name
+from tg_feature_cards.domain import Card, StrictModel, WeaponCard, effect_name, known_placeholders
 from tg_feature_cards.domain.combat import (
     Attack,
     CardBurned,
@@ -53,14 +53,12 @@ class ReplayTexts(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        try:
+        with known_placeholders():
             self.hit.format(damage=1)
             self.heal.format(amount=1)
             self.win.format(winner="w")
             self.win_together.format(winners="w, w")
             self.draw.format()
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 

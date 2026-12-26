@@ -1,5 +1,8 @@
 """What all domain models share."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
 from pydantic import BaseModel, ConfigDict
 
 ID_PATTERN = r"^[a-z0-9_]+$"
@@ -19,3 +22,13 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(
         frozen=True, extra="forbid", use_attribute_docstrings=True, allow_inf_nan=False
     )
+
+
+@contextmanager
+def known_placeholders() -> Generator[None]:
+    """For the validators of configured texts: format each text once with sample values in here,
+    so a typo in a ``{placeholder}`` fails at startup, not when the text is needed."""
+    try:
+        yield
+    except (KeyError, IndexError, ValueError) as error:
+        raise ValueError(f"unknown or broken placeholder in a text: {error}") from error

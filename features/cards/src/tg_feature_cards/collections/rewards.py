@@ -17,7 +17,7 @@ from tg_contracts import (
     SettingsProblem,
     TriggerSpec,
 )
-from tg_feature_cards.domain import Collection, StrictModel, collection_of
+from tg_feature_cards.domain import Collection, StrictModel, collection_of, known_placeholders
 from tg_runtime import ConfigError
 
 OPEN_PACK = "open_pack"
@@ -36,11 +36,9 @@ class NewReward(StrictModel):
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
-        try:
+        with known_placeholders():
             self.title.format(pack="p")
             self.prompt.format(pack="p")
-        except (KeyError, IndexError, ValueError) as error:
-            raise ValueError(f"unknown or broken placeholder in a text: {error}") from error
         return self
 
 
