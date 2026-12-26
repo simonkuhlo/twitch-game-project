@@ -4,7 +4,14 @@ from typing import Self
 
 from pydantic import model_validator
 
-from tg_feature_cards.domain import CardKind, Catalog, Character, Loadout, StrictModel
+from tg_feature_cards.domain import (
+    Availability,
+    CardKind,
+    Catalog,
+    Character,
+    Loadout,
+    StrictModel,
+)
 
 CHAT_MESSAGE_LIMIT = 500
 """Twitch rejects longer chat messages."""
@@ -22,6 +29,7 @@ class KindNames(StrictModel):
     trait: str = "Trait"
     burn_trait: str = "Burn trait"
     character: str = "Character"
+    boss: str = "Boss"
 
     def of(self, kind: CardKind) -> str:
         match kind:
@@ -33,6 +41,26 @@ class KindNames(StrictModel):
                 return self.burn_trait
             case "character":
                 return self.character
+            case "boss":
+                return self.boss
+
+
+class RestrictionNames(StrictModel):
+    """What is written on cards that players can't use."""
+
+    trophy: str = "Trophy"
+    """Cards that can be owned, but not equipped or played."""
+    unobtainable: str = "Unobtainable"
+    """Cards players can't get. Mostly seen in the admin area."""
+
+    def of(self, availability: Availability) -> str | None:
+        match availability:
+            case "normal":
+                return None
+            case "trophy":
+                return self.trophy
+            case "unobtainable":
+                return self.unobtainable
 
 
 class ChatTexts(StrictModel):
@@ -55,6 +83,7 @@ class ChatTexts(StrictModel):
     empty_slot: str = "-"
     """Shown for a slot group without cards."""
     kinds: KindNames = KindNames()
+    restrictions: RestrictionNames = RestrictionNames()
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:

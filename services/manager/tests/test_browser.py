@@ -105,7 +105,6 @@ def live(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LiveSystem]
         cards_toml = config / "features" / "cards.toml"
         with cards_toml.open("a", encoding="utf-8") as file:
             file.write('starter_cards = { "demo/pocket_pistol" = 1 }\n')
-            file.write('boss_fight = { boss = "demo/survivor" }\n')
     if getattr(request, "param", None) == "first start":
         (config / "scenarios.toml").write_text(
             '[scenarios.lobby]\nscenes = ["Just Chatting"]\nactions = ["*"]\n', encoding="utf-8"

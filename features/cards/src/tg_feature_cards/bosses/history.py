@@ -39,7 +39,7 @@ def boss_fight_infos(
     there)."""
 
     def name(character_id: str) -> str:
-        character = settings.character_by_id.get(character_id)
+        character = settings.fighter_by_id.get(character_id)
         return character.name if character else character_id
 
     return [

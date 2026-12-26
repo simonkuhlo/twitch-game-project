@@ -296,9 +296,9 @@ def test_the_inventory_is_searched_and_shows_what_is_missing(
     page.goto(f"{serve('longbow', 'longbow', 'heirloom_rifle', 'quick_hand')}/inventory")
     owned = page.locator("button.tile")
     silhouettes = page.locator(".silhouette")
-    expect(page.get_by_text(f"3 of {len(game.cards)} cards found")).to_be_visible()
+    expect(page.get_by_text(f"3 of {len(game.usable_by_id)} cards found")).to_be_visible()
     expect(owned).to_have_count(3)
-    expect(silhouettes).to_have_count(len(game.cards) - 3)
+    expect(silhouettes).to_have_count(len(game.usable_by_id) - 3)
     expect(owned.filter(has_text="Longbow")).to_contain_text("\u00d72")
 
     page.get_by_label("Kind").select_option("character")

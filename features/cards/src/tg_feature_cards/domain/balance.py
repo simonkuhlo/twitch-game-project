@@ -56,20 +56,22 @@ def build_fighter(
 
 
 def _character(catalog: Catalog, character_id: str) -> Character:
-    character = catalog.character_by_id.get(character_id)
+    character = catalog.fighter_by_id.get(character_id)
     if character is None:
         raise ValueError(
-            f"no character {character_id!r}; known: {', '.join(catalog.character_by_id)}"
+            f"no character {character_id!r}; known: {', '.join(catalog.fighter_by_id)}"
         )
     return character
 
 
 def random_loadout(catalog: Catalog, rng: random.Random) -> tuple[str, Loadout]:
     """A random character id and a loadout for it: at least one card, up to as many as fit,
-    no card twice, and a weapon among them if the character can carry one.
+    no card twice, and a weapon among them if the character can carry one. Only what players
+    can play and equip, since a boss wouldn't be a match for anybody.
     """
-    character = rng.choice(catalog.characters)
-    cards = [card for card in catalog.cards if is_equipable(card)]
+    usable = catalog.usable_by_id
+    character = rng.choice([c for c in catalog.characters if c.id in usable])
+    cards = [card for card in usable.values() if is_equipable(card)]
     rng.shuffle(cards)
     first_weapon = next(
         (

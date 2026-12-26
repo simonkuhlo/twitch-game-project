@@ -8,6 +8,7 @@ from tg_feature_cards.domain.base import ID_PATTERN, StrictModel, collection_of
 from tg_feature_cards.domain.cards import (
     CARD_KINDS,
     EQUIPABLE_KINDS,
+    Availability,
     BaseStats,
     Card,
     CardKind,
@@ -20,6 +21,7 @@ from tg_feature_cards.domain.cards import (
     WeaponCard,
     effect_name,
     is_equipable,
+    is_playable,
 )
 from tg_feature_cards.domain.catalog import Catalog
 from tg_feature_cards.domain.characters import (
@@ -37,6 +39,7 @@ __all__ = [
     "COLLECTIONS_FOLDER",
     "EQUIPABLE_KINDS",
     "ID_PATTERN",
+    "Availability",
     "BaseStats",
     "Card",
     "CardKind",
@@ -58,6 +61,7 @@ __all__ = [
     "collection_of",
     "effect_name",
     "is_equipable",
+    "is_playable",
     "loadout_problems",
     "roll_pack",
 ]

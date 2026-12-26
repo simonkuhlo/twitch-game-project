@@ -67,6 +67,10 @@ const STYLE = `
 .boss-fight .detailed .name { font-size: 1.05em; font-weight: bold; }
 .boss-fight .detailed .health { font-size: 1em; color: var(--tg-muted); }
 
+.boss-fight .allies { margin-bottom: 0.6em; }
+.boss-fight .allies .fighter { outline: 0.15em solid var(--tg-accent); outline-offset: -0.15em; }
+.boss-fight .allies .label { color: var(--tg-accent); font-weight: bold; }
+
 .boss-fight .compact {
   display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.4em 0.6em;
   margin-top: 0.75em;
@@ -115,10 +119,11 @@ const Health = ({ fighter }) =>
       : "\u00a0"
   }</div>`;
 
-const Fighter = ({ id, fighter, assets, detailed }) => html`
+// `label`: only for allies, before their name.
+const Fighter = ({ id, fighter, assets, detailed, label }) => html`
   <div class=${isDead(fighter) ? "fighter dead" : "fighter"} data-fighter=${id}>
     ${detailed && html`<img src=${`${assets}/${fighter.image}`} alt="" />`}
-    <div class="name">${fighter.name}</div>
+    <div class="name">${label && html`<span class="label">${label}</span> `}${fighter.name}</div>
     <${Bar} fighter=${fighter} />
     ${detailed && html`<${Health} fighter=${fighter} />`}
   </div>`;
@@ -127,6 +132,7 @@ const Fight = ({ state, seconds, detailed, compact, assets }) => {
   const list = (ids, big) =>
     ids.map((id) => html`<${Fighter}
       key=${id} id=${id} fighter=${state.fighters[id]} assets=${assets} detailed=${big} />`);
+  const allies = Object.entries(state.allies ?? {});
   return html`
     <header class=${state.phase}>
       <div class="count">${state.count}</div>
@@ -140,7 +146,11 @@ const Fight = ({ state, seconds, detailed, compact, assets }) => {
       <${Health} fighter=${state.boss} />
     </div>
     <div>
-      <div class="detailed">${list(detailed, true)}</div>
+      ${allies.length > 0 && html`<div class="detailed allies">
+        ${allies.map(([id, ally]) => html`<${Fighter}
+          key=${id} id=${id} fighter=${ally} assets=${assets} detailed label=${state.ally_label} />`)}
+      </div>`}
+      <div class="detailed joined">${list(detailed, true)}</div>
       <div class=${compact.length > MANY ? "compact many" : "compact"}>${list(compact, false)}</div>
     </div>`;
 };
@@ -291,7 +301,8 @@ export function start({ element, state: first, assets, clock }) {
   };
 
   const happen = (event) => {
-    const fighter = event.fighter === "boss" ? state.boss : state.fighters[event.fighter];
+    const fighter = event.fighter === "boss"
+      ? state.boss : state.fighters[event.fighter] ?? state.allies?.[event.fighter];
     if (!fighter) return; // they have just joined: the state follows
     if (event.health !== undefined && fighter.max_health) fighter.health = event.health;
     if (event.type === "died") {

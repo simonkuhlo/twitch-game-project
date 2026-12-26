@@ -97,6 +97,8 @@ class GameHost:
                 # Before the setup: if that fails, what it already opened is closed too.
                 contexts.append(context)
                 self._set_up(feature, context)
+            for context in contexts:
+                await context.start()
             subscriptions += [
                 self._bus.subscribe(ActionTriggered, self._route),
                 self._bus.subscribe(SceneChanged, self._on_scene_changed),

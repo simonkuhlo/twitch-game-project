@@ -969,3 +969,36 @@ def test_the_rule_builder_has_a_text_for_everything_a_rule_can_name():
     for table, keys in (("TRIGGERS", TRIGGERS), ("STATS", STATS), ("TARGETS", TARGETS)):
         [texts] = re.findall(rf"const {table} = \{{(.*?)\}};", page, re.S)
         assert re.findall(r"(\w+): \"", texts) == list(keys)
+
+
+def test_another_collections_rarity_does_not_free_a_card():
+    """``a`` is first, so its idea of "epic" is the shown one, but not for the cards of ``b``."""
+    epic = {"epic": {"name": "Epic", "color": "#111111"}}
+    locked = {"epic": epic["epic"] | {"availability": "unobtainable"}}
+    merged = merge(
+        {
+            "a": collection(rarities=rarities("common") | epic),
+            "b": collection(
+                rarities=rarities("common") | locked, cards=[HERO, LUCK | {"rarity": "epic"}]
+            ),
+        }
+    )
+    card = next(c for c in merged["cards"] if c.id == "b/luck")
+    assert card.availability == "unobtainable"
+
+
+def test_restrictions_are_part_of_the_file(library: CollectionLibrary):
+    hero = HERO | {"availability": "trophy"}
+    library.save("a", collection(cards=[HERO, hero | {"id": "statue"}]))
+    assert [c.availability for c in library.load("a").cards] == [None, "trophy"]
+
+
+def test_without_a_playable_character_the_game_is_not_set_up(
+    tmp_path: Path, library: CollectionLibrary
+):
+    library.save("a", collection(cards=[HERO | {"kind": "boss"}, LUCK]))
+    found = assembled(load(tmp_path, '[settings]\ncollections = ["a"]\n'))
+    assert found.game is None
+    assert any("character players can play" in warning for warning in found.warnings)
+    library.save("a", collection(cards=[HERO | {"id": "x", "availability": "trophy"}, HERO]))
+    assert game(load(tmp_path, '[settings]\ncollections = ["a"]\n')).default_character == "a/hero"

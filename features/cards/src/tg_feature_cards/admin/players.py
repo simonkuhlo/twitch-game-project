@@ -15,10 +15,7 @@ from tg_feature_cards.bosses.history import BossFightInfo, boss_fight_infos
 from tg_feature_cards.domain import (
     CardKind,
     Loadout,
-    clean_loadout,
     is_equipable,
-    loadout_problems,
-    roll_pack,
 )
 from tg_feature_cards.duels.history import DuelInfo, DuelStatsInfo, duel_infos, duel_stats_info
 from tg_feature_cards.player_api import SlotInfo, slot_infos
@@ -42,6 +39,10 @@ class AdminCard(BaseModel):
     """Slots it takes; ``None`` for characters and cards no longer in the catalog."""
     color: str | None
     """The rarity's color; ``None`` for a card no longer in the catalog."""
+    restriction: str | None
+    """What is written on a card players can't use, e.g. "Trophy"."""
+    obtainable: bool
+    """False: nobody can be given (more) copies."""
     owned: int
     known: bool
     """False: the player owns it, but it is no longer in the catalog (shown by id)."""
@@ -51,7 +52,7 @@ class AdminCharacter(BaseModel):
     id: str
     name: str
     playable: bool
-    """The player owns it, or it is the default character."""
+    """The player owns it, or it is the default character. Never for a trophy."""
     slots: list[SlotInfo]
     loadout: Loadout
     """As the rules allow it today."""
@@ -110,6 +111,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
             rarity=settings.rarities[card.rarity].name,
             size=card.size if is_equipable(card) else None,
             color=settings.rarities[card.rarity].color,
+            restriction=settings.texts.restrictions.of(settings.availability(card)),
+            obtainable=settings.availability(card) != "unobtainable",
             owned=owned.get(card.id, 0),
             known=True,
         )
@@ -125,6 +128,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
             rarity="?",
             size=None,
             color=None,
+            restriction=None,
+            obtainable=False,
             owned=n,
             known=False,
         )
@@ -140,10 +145,8 @@ def admin_data(db: sqlite3.Connection, settings: CardsGame, player: Viewer) -> A
                 name=character.name,
                 playable=settings.can_play(character.id, owned),
                 slots=slot_infos(character),
-                loadout=clean_loadout(
-                    character,
-                    store.loadout_of(db, player.id, character.id),
-                    settings.card_by_id,
+                loadout=settings.player_loadout(
+                    character, store.loadout_of(db, player.id, character.id)
                 ),
             )
             for character in settings.characters
@@ -179,9 +182,16 @@ def add_player_routes(
     ) -> AdminPlayerData:
         def change(db: sqlite3.Connection) -> AdminPlayerData:
             who = _player(db, player_id)
-            known = card_id in settings.card_by_id
-            if not known and (body.count > 0 or card_id not in store.inventory_of(db, who.id)):
+            owned = store.inventory_of(db, who.id).get(card_id, 0)
+            card = settings.card_by_id.get(card_id)
+            if card is None and (body.count > 0 or owned == 0):
                 raise HTTPException(404, f"There is no card {card_id!r}.")
+            if (
+                card is not None
+                and body.count > owned
+                and settings.availability(card) == "unobtainable"
+            ):
+                raise HTTPException(422, [f"{card.name} is unobtainable: players can't get it."])
             store.set_card_count(db, who.id, card_id, body.count)
             logger.info(
                 "Admin %s set %s's %s to %d",
@@ -202,7 +212,7 @@ def add_player_routes(
         pack = settings.pack_by_id.get(pack_id)
         if pack is None:
             raise HTTPException(404, f"There is no pack {pack_id!r}.")
-        cards = roll_pack(pack, settings.cards, rng)
+        cards = settings.roll(pack, rng)
 
         def give(db: sqlite3.Connection) -> PackOpened:
             who = _player(db, player_id)
@@ -226,6 +236,8 @@ def add_player_routes(
         character = settings.character_by_id.get(body.character)
         if character is None:
             raise HTTPException(422, [f"There is no character {body.character!r}."])
+        if character.id not in settings.usable_by_id:
+            raise HTTPException(422, [f"{character.name} can't be played."])
 
         def choose(db: sqlite3.Connection) -> AdminPlayerData:
             who = _player(db, player_id)
@@ -250,7 +262,7 @@ def add_player_routes(
         def save(db: sqlite3.Connection) -> AdminPlayerData:
             who = _player(db, player_id)
             owned = store.inventory_of(db, who.id)
-            problems = loadout_problems(character, body.slots, owned, settings.card_by_id)
+            problems = settings.player_loadout_problems(character, body.slots, owned)
             if problems:
                 raise HTTPException(422, problems)
             store.replace_loadout(db, who.id, character.id, body.slots)

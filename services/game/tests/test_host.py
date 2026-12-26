@@ -410,3 +410,32 @@ async def test_host_gives_features_their_page_url(tmp_path: Path):
 
     # Setup runs before serving, so the URL comes from the configured port (not the bound one).
     assert seen == [f"http://localhost:{web.settings.port}/f/demo/"]
+
+
+async def test_features_prepare_before_anything_is_offered(tmp_path: Path):
+    loaded = make_feature(tmp_path)
+
+    def setup(ctx: FeatureContext[NoSettings]) -> None:
+        loaded.definition.setup(ctx)
+        ctx.switch_action("wave", on=False)
+
+        async def prepare() -> None:
+            await asyncio.sleep(0)
+            ctx.switch_action("wave", on=True)
+
+        ctx.on_start(prepare)
+
+    feature = replace(loaded, definition=replace(loaded.definition, setup=setup))
+    bus = InMemoryBus()
+    recorder = Recorder(bus)
+    host = GameHost(
+        bus, [feature], ScenarioTable(EVERYTHING, feature.enabled_actions), data_dir=tmp_path
+    )
+    supervisor = Supervisor(bus)
+    supervisor.add(host)
+    await supervisor.start_all()
+    try:
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=5)
+        assert "demo.wave" in recorder.of(ScenarioChanged)[0].actions
+    finally:
+        await supervisor.stop_all()

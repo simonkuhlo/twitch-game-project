@@ -38,6 +38,7 @@ class BossFightStage:
         ctx: FeatureContext[CardsSettings],
         game: CardsGame,
         boss: Combatant,
+        allies: Sequence[Combatant],
         watch: Stopwatch,
     ) -> None:
         """``watch``: started with the sign-up. All times of the cue are seconds on it."""
@@ -45,6 +46,7 @@ class BossFightStage:
         self._game = game
         self._settings = game.boss_fight
         self._boss = boss
+        self._allies = allies
         self._watch = watch
         self._cue: LiveCue | None = None
 
@@ -118,6 +120,8 @@ class BossFightStage:
             "paused": paused,
             "time": self._time(self._watch.time),
             "boss": self._fighter(self._boss, health),
+            "allies": {ally.id: self._fighter(ally, health) for ally in self._allies},
+            "ally_label": overlay.texts.ally,
             "fighters": fighters,
             "detailed_fighters": overlay.detailed_fighters,
             "outro_ms": overlay.outro_ms,
@@ -185,7 +189,11 @@ class BossFightStage:
         return min(round(time, 3), self._watch.time)
 
     def _key_of(self, fighter_id: str) -> str:
-        return "boss" if fighter_id == self._boss.id else _viewer_key(fighter_id)
+        if fighter_id == self._boss.id:
+            return "boss"
+        if any(ally.id == fighter_id for ally in self._allies):
+            return fighter_id
+        return _viewer_key(fighter_id)
 
 
 def _viewer_key(viewer_id: str) -> str:

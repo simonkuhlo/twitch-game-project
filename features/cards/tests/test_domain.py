@@ -435,3 +435,92 @@ def test_copies_count_across_slot_groups():
     loadout = {"weapons": ["stick"], "any": ["stick"]}
     problems = loadout_problems(c.character("hero"), loadout, {"stick": 1}, c.card_by_id)
     assert problems == ["Stick: 2 equipped, but you own 1."]
+
+
+# --- Restricted cards and bosses -------------------------------------------------------
+
+RESTRICTED: dict[str, Any] = {
+    "rarities": {
+        "common": {"name": "Common", "color": "#AAAAAA"},
+        "rare": {"name": "Rare", "color": "#0000FF"},
+        "relic": {"name": "Relic", "color": "#FF0000", "availability": "unobtainable"},
+    },
+    "cards": [
+        weapon("stick"),
+        weapon("cup", availability="trophy"),
+        weapon("claw", "relic"),
+        weapon("shard", "relic", availability="normal"),
+        character("hero"),
+        character("statue", availability="trophy"),
+        character("dragon", kind="boss"),
+    ],
+}
+
+
+def test_a_card_can_differ_from_its_rarity():
+    c = catalog(**RESTRICTED)
+    availability = {card.id: c.availability(card) for card in c.cards}
+    assert availability["claw"] == "unobtainable"
+    assert availability["shard"] == "normal"
+    assert set(c.usable_by_id) == {"stick", "shard", "hero", "dragon"}
+
+
+def test_packs_never_give_unobtainable_cards():
+    pack = {
+        "id": "all",
+        "name": "All",
+        "amounts": {1: 1},
+        "rarities": {"common": 1, "relic": 1},
+        "cards": ["cup", "claw", "shard"],
+    }
+    c = catalog(**RESTRICTED, packs=[pack])
+    rng = random.Random(1)
+    pulled = {c.roll(c.packs[0], rng)[0].id for _ in range(200)}
+    assert pulled == {"cup", "shard"}, "trophies can be pulled"
+
+
+def test_a_rarity_with_only_unobtainable_cards_cant_be_in_a_pack():
+    pack = {"id": "bad", "name": "Bad", "amounts": {1: 1}, "rarities": {"relic": 1}}
+    with pytest.raises(ValidationError, match="all its cards of that rarity are unobtainable"):
+        catalog(**RESTRICTED, packs=[pack | {"cards": ["claw"]}])
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"default_character": "statue"}, "'statue' is trophy, so nobody can play it"),
+        ({"default_character": "dragon"}, "'dragon' is not a character card"),
+        ({"starter_cards": {"claw": 1}}, "contains 'claw', which is unobtainable"),
+    ],
+)
+def test_what_players_start_with_must_be_for_them(change: dict[str, Any], message: str):
+    with pytest.raises(ValidationError, match=message):
+        catalog(**RESTRICTED | {"packs": []} | change)
+
+
+def test_trophies_can_be_starter_cards():
+    assert catalog(**RESTRICTED, packs=[], starter_cards={"cup": 1}).starter_cards == {"cup": 1}
+
+
+def test_bosses_and_trophies_cant_be_played():
+    c = catalog(**RESTRICTED, packs=[])
+    owned = {"statue": 1, "dragon": 1}
+    assert [x.id for x in c.playable(owned)] == ["hero"]
+    assert c.active_character("statue", owned).id == "hero"
+    assert c.active_character("dragon", owned).id == "hero"
+    assert [x.id for x in c.characters] == ["hero", "statue"]
+    assert [x.id for x in c.bosses] == ["dragon"]
+    assert [x.id for x in c.fighters] == ["hero", "statue", "dragon"]
+
+
+def test_restricted_cards_dont_count_in_players_loadouts():
+    c = catalog(**RESTRICTED, packs=[])
+    hero = c.character_by_id["hero"]
+    loadout = {"weapons": ["cup", "stick"]}
+    owned = {"cup": 1, "stick": 1}
+    assert c.player_loadout(hero, loadout)["weapons"] == ["stick"]
+    assert c.player_loadout_problems(hero, loadout, owned) == ["Cup can't be equipped by players."]
+    assert c.player_loadout_problems(hero, {"weapons": ["stick"]}, owned) == []
+    new = [c.card_by_id["cup"], c.card_by_id["stick"]]
+    assert c.equip_new(hero, {}, owned, new) == [("weapons", "stick")]
+    assert loadout_problems(hero, loadout, None, c.card_by_id) == [], "but in other fights"

@@ -4,14 +4,19 @@ import httpx2
 from pydantic import JsonValue
 
 from tg_feature_cards import CardsGame
+from tg_feature_cards.domain import is_equipable
 
 
 async def test_catalog_summary_for_the_balancing_page(
     client: httpx2.AsyncClient, settings: CardsGame
 ):
     data = (await client.get("/admin/catalog")).json()
-    assert [c["id"] for c in data["characters"]] == [c.id for c in settings.characters]
-    assert data["cards"][0]["id"] == settings.by_rarity(settings.cards)[0].id
+    assert [c["id"] for c in data["characters"]] == [c.id for c in settings.fighters]
+    assert [c["id"] for c in data["characters"] if c["kind"] == "boss"] == ["bandit_king"]
+    assert (
+        data["cards"][0]["id"]
+        == settings.by_rarity(c for c in settings.cards if is_equipable(c))[0].id
+    )
     assert data["cards"][0]["image"]
     assert data["cards"][0]["rarity"] in {rarity["key"] for rarity in data["rarities"]}
     slots = data["characters"][0]["slots"]

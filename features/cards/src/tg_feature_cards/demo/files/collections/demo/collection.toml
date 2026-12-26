@@ -188,6 +188,31 @@ duration = 2
 stack = "adrenaline_rush"
 
 [[cards]]
+id = "bandit_king"
+name = "Bandit King"
+kind = "boss"
+rarity = "epic"
+availability = "unobtainable"
+description = "A small boss, to try boss fights out."
+
+[[cards.slots]]
+id = "weapons"
+name = "Weapons"
+amount = 3
+kinds = ["weapon"]
+
+[[cards.slots]]
+id = "traits"
+name = "Traits"
+amount = 2
+
+[cards.stats]
+max_health = 150
+accuracy = 80
+crit_chance = 10
+action_rate = 1.1
+
+[[cards]]
 id = "pocket_pistol"
 name = "Pocket Pistol"
 kind = "weapon"

@@ -19,7 +19,7 @@ from tg_feature_cards.chat import format_loadout, format_player_page, format_pla
 from tg_feature_cards.collections.api import collections_router
 from tg_feature_cards.collections.library import Assembled, CollectionLibrary, assemble_feature
 from tg_feature_cards.collections.rewards import OPEN_PACK, packs_without_trigger
-from tg_feature_cards.domain import Card, Pack, roll_pack
+from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels.replay import ReplaySettings, replay_data
 from tg_feature_cards.duels.stream import setup_duels
@@ -222,7 +222,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             logger.warning("Refused to open pack %r: it doesn't exist", event.args.get("pack"))
             await complete(event, "canceled")
             return
-        cards = roll_pack(pack, settings.cards, rng)
+        cards = settings.roll(pack, rng)
         # If storing fails, the handler raises and the game host refunds the redemption.
         equipped = await storage.run(
             partial(

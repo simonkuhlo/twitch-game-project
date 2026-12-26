@@ -5,7 +5,7 @@ A pack decides three things, all configurable:
 - **How many cards**: ``amounts`` maps a card count to a weight, e.g. ``{1 = 69, 2 = 29, 3 = 2}``.
 - **Which cards can drop**: ``cards`` and ``kinds`` form a whitelist (a card is eligible if
   its id or its kind is listed); both empty means every card.
-  Either way only cards of the pack's own collection.
+  Either way only cards of the pack's own collection, and never unobtainable ones.
 - **How rare**: ``rarities`` maps a rarity to a weight.
 
 Every card of a pack is rolled in two steps, so streamers can think in rarities:
@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from pydantic import Field, field_validator
 
 from tg_feature_cards.domain.base import QUALIFIED_ID_PATTERN, StrictModel, collection_of
-from tg_feature_cards.domain.cards import Card, CardKind
+from tg_feature_cards.domain.cards import Card, CardKind, Rarity, availability_of
 
 
 class Pack(StrictModel):
@@ -73,8 +73,14 @@ class Pack(StrictModel):
         return [card for card in cards if card.rarity == rarity and self.allows(card)]
 
 
+def obtainable(cards: Sequence[Card], rarities: Mapping[str, Rarity]) -> list[Card]:
+    """The cards players can get."""
+    return [card for card in cards if availability_of(card, rarities) != "unobtainable"]
+
+
 def roll_pack(pack: Pack, cards: Sequence[Card], rng: random.Random) -> list[Card]:
-    """The cards one opening of ``pack`` gives. Assumes a validated catalog."""
+    """The cards one opening of ``pack`` gives. ``cards``: the obtainable ones of a validated
+    catalog; use :meth:`~tg_feature_cards.domain.Catalog.roll`, which knows them."""
     [count] = rng.choices(list(pack.amounts), weights=list(pack.amounts.values()))
     return [_roll_card(pack, cards, rng) for _ in range(count)]
 
@@ -86,18 +92,21 @@ def _roll_card(pack: Pack, cards: Sequence[Card], rng: random.Random) -> Card:
     return card
 
 
-def problems(pack: Pack, cards: Sequence[Card], rarities: Mapping[str, object]) -> list[str]:
+def problems(pack: Pack, cards: Sequence[Card], rarities: Mapping[str, Rarity]) -> list[str]:
     """What's wrong with ``pack`` given the catalog; empty if it can always be rolled."""
     found: list[str] = []
     known = {card.id for card in cards}
     if unknown := [card_id for card_id in pack.cards if card_id not in known]:
         found.append(f"pack {pack.id!r} lists unknown cards: {', '.join(unknown)}")
+    available = obtainable(cards, rarities)
     for rarity, weight in pack.rarities.items():
         if rarity not in rarities:
             found.append(f"pack {pack.id!r} has unknown rarity {rarity!r}")
-        elif weight > 0 and not pack.eligible(cards, rarity):
-            found.append(
-                f"pack {pack.id!r} gives rarity {rarity!r} (weight {weight:g}), but none of "
-                "its cards has that rarity"
+        elif weight > 0 and not pack.eligible(available, rarity):
+            why = (
+                "all its cards of that rarity are unobtainable"
+                if pack.eligible(cards, rarity)
+                else "none of its cards has that rarity"
             )
+            found.append(f"pack {pack.id!r} gives rarity {rarity!r} (weight {weight:g}), but {why}")
     return found

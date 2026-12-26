@@ -38,7 +38,8 @@ export function useOpenPicker() {
   };
 }
 
-export function ContenderEditor({ contender, catalog, openGroup, onOpen, onChange, onRandomize, onCopy, onRemove }) {
+/** `label`: what to call a fighter without a name of its own (a boss is called like its card). */
+export function ContenderEditor({ contender, label, catalog, openGroup, onOpen, onChange, onRandomize, onCopy, onRemove }) {
   const cards = useMemo(() => byId(catalog.cards), [catalog]);
   const rarities = useMemo(() => Object.fromEntries(catalog.rarities.map((r) => [r.key, r])), [catalog]);
   const character = characterOf(catalog, contender.character);
@@ -55,9 +56,9 @@ export function ContenderEditor({ contender, catalog, openGroup, onOpen, onChang
     character: id, loadout: refit({ groups: characterOf(catalog, id).slots, cards }, draft),
   });
   return html`
-    <div class="contender" ref=${root} role="group" aria-label=${contender.name}>
+    <div class="contender" ref=${root} role="group" aria-label=${label || contender.name}>
       <div class="row">
-        <input aria-label="Name" value=${contender.name} onInput=${(e) => onChange({ name: e.target.value })} />
+        ${!label && html`<input aria-label="Name" value=${contender.name} onInput=${(e) => onChange({ name: e.target.value })} />`}
         <select aria-label="Character" value=${character.id} onChange=${(e) => play(e.target.value)}>
           ${catalog.characters.map((c) => html`<option value=${c.id}>${c.name}</option>`)}
         </select>

@@ -23,7 +23,7 @@ function Give({ data, change }) {
   const [pack, setPack] = useState(data.packs[0]?.id || "");
   const [cardId, setCardId] = useState("");
   const [notice, setNotice] = useState("");
-  const known = data.cards.filter((c) => c.known);
+  const known = data.cards.filter((c) => c.obtainable);
   const giveCard = async () => {
     const card = known.find((c) => c.id === cardId);
     setNotice("");
@@ -92,7 +92,7 @@ function OwnedCard({ card, change }) {
   const [text, setText] = useState(String(card.owned));
   const [busy, setBusy] = useState(false);
   useEffect(() => setText(String(card.owned)), [card.owned]);
-  const most = card.known ? MAX_COPIES : card.owned; // one that is gone can only be taken away
+  const most = card.obtainable ? MAX_COPIES : card.owned; // others can only be taken away
   const save = async (count) => {
     if (count === card.owned || busy) return;
     setBusy(true);

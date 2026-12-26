@@ -26,7 +26,13 @@ from tg_feature_cards.collections.library import CollectionLibrary
 from tg_feature_cards.collections.rewards_api import add_reward_routes
 from tg_feature_cards.collections.sharing import IMAGE_SUFFIXES
 from tg_feature_cards.collections.sharing_api import add_sharing_routes
-from tg_feature_cards.domain import CARD_KINDS, COLLECTIONS_FOLDER, ID_PATTERN, Collection
+from tg_feature_cards.domain import (
+    CARD_KINDS,
+    COLLECTIONS_FOLDER,
+    ID_PATTERN,
+    Collection,
+    is_playable,
+)
 from tg_feature_cards.domain.traits import (
     BLOCKABLE_TRIGGERS,
     OWN_ATTACK_TRIGGERS,
@@ -57,7 +63,7 @@ class CollectionInfo(BaseModel):
     """As saved; ``restart_needed`` tells whether the system runs with it."""
     cards: int
     characters: int
-    """How many of the cards are characters."""
+    """How many of the cards are characters that players can play."""
     packs: int
     restart_needed: bool
     error: str | None
@@ -100,6 +106,8 @@ class CollectionEdit(BaseModel):
     enabled: bool
     usage: CollectionUsage
     kind_names: dict[str, str]
+    restriction_names: dict[str, str]
+    """What is written on trophies and unobtainable cards."""
     default_images: dict[str, str]
     """Card kind → URL of the image of cards without one."""
     rule_options: RuleOptions
@@ -170,7 +178,7 @@ def collections_router(
                     cards=0 if content is None else len(content.cards),
                     characters=0
                     if content is None
-                    else sum(card.kind == "character" for card in content.cards),
+                    else sum(is_playable(card, content.rarities) for card in content.cards),
                     packs=0 if content is None else len(content.packs),
                     restart_needed=restart_needed(i, content, i in enabled),
                     error=error,
@@ -214,6 +222,10 @@ def collections_router(
             enabled=enabled,
             usage=await admin_.usage(collection_id),
             kind_names={kind: settings.texts.kinds.of(kind) for kind in CARD_KINDS},
+            restriction_names={
+                "trophy": settings.texts.restrictions.trophy,
+                "unobtainable": settings.texts.restrictions.unobtainable,
+            },
             default_images={
                 kind: f"/f/cards/assets/{settings.images.of(kind)}" for kind in CARD_KINDS
             },

@@ -12,7 +12,7 @@ from typing import Annotated, Any, Self
 from pydantic import AfterValidator, Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel, collection_of
-from tg_feature_cards.domain.cards import Card, Rarity
+from tg_feature_cards.domain.cards import Card, Rarity, availability_of
 from tg_feature_cards.domain.catalog import content_problems
 from tg_feature_cards.domain.packs import Pack
 
@@ -67,7 +67,8 @@ def merge(collections: Mapping[str, Collection]) -> dict[str, Any]:
     """The catalog fields of all ``collections`` (id → collection) together, ids prefixed.
 
     A rarity key defined twice means the same rarity: the first collection's name and color
-    count.
+    count. What players can do with a card is decided by the rarity of its own collection, so
+    that no other collection makes a boss's weapon obtainable.
     """
     cards: list[Card] = []
     packs: list[Pack] = []
@@ -78,7 +79,13 @@ def merge(collections: Mapping[str, Collection]) -> dict[str, Any]:
             return None if path is None else f"{COLLECTIONS_FOLDER}/{collection_id}/{path}"
 
         cards += [
-            card.model_copy(update={"id": f"{collection_id}/{card.id}", "image": image(card.image)})
+            card.model_copy(
+                update={
+                    "id": f"{collection_id}/{card.id}",
+                    "image": image(card.image),
+                    "availability": availability_of(card, collection.rarities),
+                }
+            )
             for card in collection.cards
         ]
         packs += [

@@ -7,16 +7,19 @@ import asyncio
 import re
 import shutil
 import threading
-from collections.abc import Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
+from fastapi import FastAPI, Request, Response
 from playwright.sync_api import Locator, Page, expect
 
 from tg_contracts import ActionTriggered, CueClock, Viewer
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
+    Admin,
     ConfigStore,
     FeatureContext,
     InMemoryBus,
@@ -32,7 +35,6 @@ CONFIG = """
 collections = ["demo"]
 starter_cards = { "demo/pocket_pistol" = 1 }
 [settings.boss_fight]
-boss = "demo/survivor"
 sign_up_seconds = 2
 overlay = { outro_ms = 1500 }
 """
@@ -62,6 +64,24 @@ class Arena:
 
     async def _start(self) -> None:
         self.definition.setup(self.ctx)
+        await self.ctx.start()
+        admin = self.ctx.admin_contribution
+        assert admin is not None
+        assert admin.router is not None
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def log_in(  # pyright: ignore[reportUnusedFunction]
+            request: Request, call_next: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            request.state.admin = Admin(login="streamer")
+            return await call_next(request)
+
+        app.include_router(admin.router)
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
+            setup = {"boss": {"character": "demo/bandit_king"}}
+            (await client.put("/boss_fight/setup", json=setup)).raise_for_status()
         await self.supervisor.start("overlay")
         await self.service.listening.wait()
 
@@ -84,7 +104,7 @@ class Arena:
 
         self.do(handle())
 
-    def show(self, fighters: int, detailed: int = 10) -> LiveCue:
+    def show(self, fighters: int, detailed: int = 10, allies: int = 0) -> LiveCue:
         """A running fight of F1, F2, ..., without the feature's own logic."""
         state: dict[str, Any] = {
             "phase": "fight",
@@ -97,6 +117,11 @@ class Arena:
                 f"viewer:{i}": {"name": f"F{i}", "image": "images/character.svg"} | health(100, 100)
                 for i in range(1, fighters + 1)
             },
+            "allies": {
+                f"ally:{i}": {"name": f"A{i}", "image": "images/character.svg"} | health(100, 100)
+                for i in range(1, allies + 1)
+            },
+            "ally_label": "Ally",
             "detailed_fighters": detailed,
             "outro_ms": 500,
         }
@@ -136,7 +161,7 @@ def test_a_whole_fight_is_shown(arena: Arena, page: Page):
     arena.trigger("open_boss_fight", "Streamer")
     headline = page.locator(".boss-fight h1")
     expect(headline).to_contain_text("Join the fight")
-    expect(page.locator(".boss-fight .boss .name")).to_have_text("Survivor")
+    expect(page.locator(".boss-fight .boss .name")).to_have_text("Bandit King")
     expect(page.locator(".boss-fight .timer")).to_have_text(re.compile("0:0[12]"))
     arena.trigger("join_boss_fight", "<b>Ann</b>")
     detailed = page.locator(".detailed .fighter")
@@ -149,7 +174,7 @@ def test_a_whole_fight_is_shown(arena: Arena, page: Page):
     page.reload()
     expect(detailed.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
 
-    expect(headline).to_have_text("Survivor is defeated!", timeout=20_000)
+    expect(headline).to_have_text("Bandit King is defeated!", timeout=20_000)
     expect(page.locator(".boss.dead")).to_be_visible()
     expect(page.locator(".cue")).to_have_count(0)
     assert errors == []
@@ -192,8 +217,8 @@ def test_events_change_health_and_who_died_makes_room(arena: Arena, page: Page):
 def test_everybody_fits_on_the_screen(arena: Arena, page: Page, fighters: int):
     page.set_viewport_size({"width": 1920, "height": 1080})
     page.goto(arena.url)
-    arena.show(fighters)
-    expect(page.locator(".fighter")).to_have_count(fighters)
+    arena.show(fighters, allies=3)
+    expect(page.locator(".fighter")).to_have_count(fighters + 3)
     box = page.locator(".boss-fight").evaluate(
         """box => {
           const { top, left, right, bottom } = box.getBoundingClientRect();
@@ -206,4 +231,24 @@ def test_everybody_fits_on_the_screen(arena: Arena, page: Page, fighters: int):
     assert box["inside"]
     assert not box["cut"]
     assert box["smallest"] >= 15.9
-    assert len(names(page.locator(".detailed"))) == 10
+    assert len(names(page.locator(".detailed.joined"))) == 10
+
+
+def test_allies_are_told_apart_and_show_what_happens_to_them(arena: Arena, page: Page):
+    page.goto(arena.url)
+    cue = arena.show(2, allies=1)
+    ally = page.locator(".allies .fighter")
+    expect(ally.locator(".name")).to_have_text("Ally A1")
+    expect(page.locator(".detailed.joined .name")).to_have_text(["F1", "F2"])
+    hit = {"t": 0.1, "type": "attack", "by": "boss", "fighter": "ally:1"}
+    hit |= {"outcome": "hit", "amount": 100, "health": 0}
+    arena.do(
+        cue.update(
+            {"time": 0.2, "allies": {"ally:1": health(0, 100)}},
+            events=[hit, {"t": 0.1, "type": "died", "fighter": "ally:1"}],
+        )
+    )
+    expect(page.locator(".number.damage")).to_have_text("-100")
+    expect(ally).to_have_class("fighter dead")
+    page.wait_for_timeout(1500)
+    expect(page.locator(".detailed.joined .name")).to_have_text(["F1", "F2"])

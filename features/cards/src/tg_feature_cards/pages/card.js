@@ -20,7 +20,7 @@ export function Card({ card, rarity, variant = "detailed" }) {
   if (variant === "compact") {
     return html`
       <div class=${classes} style=${style} title=${card.name}>
-        <div class="card-image"><img src=${card.image} alt="" draggable=${false} /></div>
+        <${Picture} card=${card} />
         <div class="card-name">${card.name}</div>
       </div>`;
   }
@@ -30,7 +30,7 @@ export function Card({ card, rarity, variant = "detailed" }) {
         <span class="card-name">${card.name}</span>
         ${card.size != null && html`<span class="card-size" title="Slot size">${card.size}</span>`}
       </div>
-      <div class="card-image"><img src=${card.image} alt="" draggable=${false} /></div>
+      <${Picture} card=${card} />
       <div class="card-info">
         <span>${card.kind_name}</span>
         <span class="card-rarity">${rarity?.name || card.rarity}</span>
@@ -38,6 +38,13 @@ export function Card({ card, rarity, variant = "detailed" }) {
       <${Details} card=${card} />
     </div>`;
 }
+
+// The image, with a label on it if players can't use the card (a trophy).
+const Picture = ({ card }) => html`
+  <div class="card-image">
+    <img src=${card.image} alt="" draggable=${false} />
+    ${card.restriction && html`<span class="card-restriction">${card.restriction}</span>`}
+  </div>`;
 
 // A card the page doesn't know (e.g. removed from the catalog), in the compact size.
 export function MissingCard({ id }) {
@@ -127,4 +134,5 @@ const PAGES = {
   trait: descriptionPages,
   burn_trait: descriptionPages,
   character: characterPages,
+  boss: characterPages,
 };

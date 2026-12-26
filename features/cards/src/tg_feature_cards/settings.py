@@ -38,6 +38,8 @@ class DefaultImages(StrictModel):
     pack: str = "images/pack.svg"
     character: str = "images/character.svg"
     """For character cards without their own ``image`` (also in the duel replay)."""
+    boss: str = "images/boss.svg"
+    """For boss cards without their own ``image`` (also in the boss fight)."""
 
     def of(self, kind: CardKind) -> str:
         match kind:
@@ -49,6 +51,8 @@ class DefaultImages(StrictModel):
                 return self.burn_trait
             case "character":
                 return self.character
+            case "boss":
+                return self.boss
 
 
 class BalancingSettings(StrictModel):
