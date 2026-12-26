@@ -1,4 +1,4 @@
-<!-- combat-lab {"data_version": 1, "look": {"layout": "compact", "corner": "bottom-right", "scale": 1.0, "gap": 1.0, "activation": "mixed", "action_rate": "around", "weapon_progress": "ring", "shots": "tracer", "melee": "slash", "intro": "entrance", "result": "spotlight"}} -->
+<!-- combat-lab {"data_version": 2, "look": {"layout": "compact", "corner": "bottom-right", "scale": 1.0, "gap": 1.0, "activation": "mixed", "action_rate": "around", "weapon_progress": "ring", "shots": "tracer", "melee": "slash", "intro": "entrance", "result": "spotlight"}} -->
 <!--
   Cue "cards.duel": replays a fought duel. Made by the combat lab, which can open this file
   again (features/cards/README.md, "Combat lab"). Don't edit the game's own copy: change the
@@ -176,16 +176,16 @@
 }
 .duel-action circle { stroke-width: 50; } /* as wide as twice its radius: a full disc */
 
-/* What was done when the pie was full: a bright pulse for an attack, a grey one if no
-   weapon was ready. */
+/* What was done when the pie was full: a bright pulse for an action, a grey one if no
+   card was ready. */
 .duel-blink { position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
-.duel-blink[data-action="attack"] { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
+.duel-blink:is([data-action="attack"], [data-action="use"]) { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
 .duel-blink[data-action="idle"] { background: #55504a; animation: duel-dim 260ms ease-out var(--at); }
 
 /* --- Loadout --------------------------------------------------------------------- */
 
-.duel-weapons { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
-.duel-traits { display: flex; gap: 8px; justify-content: center; margin-top: 5px; }
+.duel-action-cards { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+.duel-passives { display: flex; gap: 8px; justify-content: center; margin-top: 5px; }
 
 .duel-tile { position: relative; width: 66px; height: 66px; }
 .duel-tile > img {
@@ -199,8 +199,8 @@
 }
 /* Weapon images are long and flat with a wide margin: enlarge them within the circle. */
 .duel-tile[data-kind="weapon"] > img { object-fit: cover; }
-.duel-traits > .duel-tile { width: 32px; height: 32px; }
-.duel-traits > .duel-tile > img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.duel-passives > .duel-tile { width: 32px; height: 32px; }
+.duel-passives > .duel-tile > img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
 
 .duel-used {
   position: absolute;
@@ -218,7 +218,7 @@
   animation: tg-show 300ms ease-out calc(var(--at) + 450ms) both;
 }
 
-.duel-tile > [data-busy="true"]::before { /* the weapon is in constant use */
+.duel-tile > [data-busy="true"]::before { /* the card is in constant use */
   content: "";
   position: absolute;
   inset: -2px;
@@ -226,7 +226,7 @@
   box-shadow: 0 0 12px 4px var(--duel-usual);
 }
 
-/* --- Flashing cards: weapons on the fighter (lane 0), traits beside them ----------- */
+/* --- Flashing cards: action cards on the fighter (lane 0), others beside them ------- */
 
 .duel-flash {
   --step: 92px;
@@ -249,7 +249,7 @@
 .duel-flash > img { display: block; width: 100%; height: 58px; object-fit: contain; }
 .duel-flash[data-kind="weapon"] > img { object-fit: cover; }
 
-/* --- Over the fighter: damage numbers, a blocked hit, saved by a trait ------------- */
+/* --- Over the fighter: damage numbers, a blocked hit, saved by a card ---------------- */
 
 .duel-numbers > b {
   --spread: -1;
@@ -442,11 +442,11 @@
 .duel-info { top: -66px; width: 270px; }
 [data-side="0"] .duel-info { right: 92px; text-align: right; }
 [data-side="1"] .duel-info { left: 92px; }
-[data-side="0"] :is(.duel-weapons, .duel-traits) { justify-content: flex-end; }
-[data-side="1"] :is(.duel-weapons, .duel-traits) { justify-content: flex-start; }
+[data-side="0"] :is(.duel-action-cards, .duel-passives) { justify-content: flex-end; }
+[data-side="1"] :is(.duel-action-cards, .duel-passives) { justify-content: flex-start; }
 
-/* Weapons are always visible, traits flash when used. */
-.duel-traits, .duel-flash[data-lane="0"] { display: none; }
+/* Action cards are always visible, others flash when used. */
+.duel-passives, .duel-flash[data-lane="0"] { display: none; }
 
 /* The time until the next action: a ring around the portrait. */
 .duel-portrait > img { border-radius: 50%; }
@@ -456,8 +456,8 @@
   box-shadow: 0 0 0 2px var(--tg-border);
 }
 
-/* Cycling and reloading: a ring around the weapon. */
-.duel-weapons > .duel-tile { border-radius: 50%; background: var(--tg-track); }
+/* Cycling and reloading: a ring around the card. */
+.duel-action-cards > .duel-tile { border-radius: 50%; background: var(--tg-track); }
 .duel-tile > [data-busy="true"] > i {
   mask: radial-gradient(closest-side, transparent 82%, #000 84%);
 }
@@ -519,18 +519,19 @@
           <i></i>
           {{#each health}}<i style="--at: {{ at_ms }}ms; --pct: {{ pct }}%"></i>{{/each}}
         </div>
-        <div class="duel-weapons">
-          {{#each weapons}}
-          <div class="duel-tile" data-kind="weapon">
+        <div class="duel-action-cards">
+          {{#each action_cards}}
+          <div class="duel-tile" data-kind="{{ kind }}">
             <img src="{{ $assets }}/{{ image }}" alt="">
             {{#each cycling}}<span class="duel-progress" data-state="cycling" data-busy="{{ busy }}" style="--at: {{ at_ms }}ms; --dur: {{ dur_ms }}ms; --fill: {{ fill }}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45.5" pathLength="100"/></svg><i></i></span>{{/each}}
             {{#each reloading}}<span class="duel-progress" data-state="reloading" data-busy="{{ busy }}" style="--at: {{ at_ms }}ms; --dur: {{ dur_ms }}ms; --fill: {{ fill }}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45.5" pathLength="100"/></svg><i></i></span>{{/each}}
             {{#each uses}}<i class="duel-used" style="--at: {{ at_ms }}ms"></i>{{/each}}
+            {{#each used_up}}<i class="duel-burned" style="--at: {{ at_ms }}ms"></i>{{/each}}
           </div>
           {{/each}}
         </div>
-        <div class="duel-traits">
-          {{#each traits}}
+        <div class="duel-passives">
+          {{#each passives}}
           <div class="duel-tile" data-kind="{{ kind }}">
             <img src="{{ $assets }}/{{ image }}" alt="">
             {{#each uses}}<i class="duel-used" style="--at: {{ at_ms }}ms"></i>{{/each}}

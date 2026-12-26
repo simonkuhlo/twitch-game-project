@@ -83,7 +83,7 @@ def test_slots_are_filled_reordered_and_emptied(url: str, page: Page):
 def test_one_picker_at_a_time_and_cards_stay_with_their_fighter(url: str, page: Page):
     a, b = fighters(page, url, {"weapons": ["longbow"]})
     slots(a, "Weapons").get_by_role("button", name="Weapons").click()
-    slots(b, "Traits").get_by_role("button", name="Traits").click()
+    slots(b, "Passives").get_by_role("button", name="Passives").click()
     expect(page.locator(".picker")).to_have_count(1)
     expect(tile(b, "Quick Hand")).to_be_visible()
 
@@ -97,9 +97,9 @@ def test_one_picker_at_a_time_and_cards_stay_with_their_fighter(url: str, page: 
     drag(
         page,
         slots(a, "Weapons").locator(".card-face"),
-        slots(a, "Traits").locator(".empty-slot").first,
+        slots(a, "Passives").locator(".empty-slot").first,
     )
-    expect(slots(a, "Weapons")).to_contain_text("1 / 3")  # no trait
+    expect(slots(a, "Weapons")).to_contain_text("1 / 3")  # no passive
     drag(
         page,
         slots(a, "Weapons").locator(".card-face"),
@@ -113,18 +113,18 @@ def test_another_character_keeps_what_fits(url: str, page: Page):
     a, _ = fighters(
         page,
         url,
-        {"weapons": ["longbow", "pocket_pistol", "golden_revolver"], "traits": ["fanning"]},
+        {"weapons": ["longbow", "pocket_pistol", "golden_revolver"], "passives": ["fanning"]},
     )
     a.get_by_label("Character").select_option("Sharpshooter")  # two weapon slots
     expect(slots(a, "Weapons").locator(".card-name")).to_have_text(["Longbow", "Pocket Pistol"])
     expect(slots(a, "Universal").locator(".card-name")).to_have_text(["Golden Revolver"])
-    expect(slots(a, "Traits").locator(".card-name")).to_have_text(["Fanning"])
+    expect(slots(a, "Passives").locator(".card-name")).to_have_text(["Fanning"])
 
 
 def test_headings_of_small_slot_groups_dont_overlap(url: str, page: Page):
     a, _ = fighters(page, url)
-    a.get_by_label("Character").select_option("Duelist")  # one burn trait slot
-    expect(slots(a, "Burn traits")).to_contain_text("0 / 1")
+    a.get_by_label("Character").select_option("Duelist")  # one consumable slot
+    expect(slots(a, "Consumables")).to_contain_text("0 / 1")
     for head in a.locator(".group-head").all():
         assert head.evaluate("(el) => el.scrollWidth <= el.clientWidth")
 
@@ -135,7 +135,7 @@ def test_a_player_is_added_with_their_slots_and_everyone_randomized(url: str, pa
     page.get_by_role("button", name="Alice").click()
     alice = fighter(page, "Alice")
     expect(slots(alice, "Weapons").locator(".card-name")).to_have_text(["Longbow", "Longbow"])
-    expect(slots(alice, "Traits").locator(".card-name")).to_have_text(["Fanning"])
+    expect(slots(alice, "Passives").locator(".card-name")).to_have_text(["Fanning"])
 
     page.get_by_role("button", name="Randomize everyone").click()
     for name in ("A", "B", "Alice"):
@@ -158,7 +158,9 @@ def test_fighters_saved_as_a_list_of_cards_are_put_into_slots(url: str, page: Pa
         expect(slots(fighter(page, name), "Weapons").locator(".card-name")).to_have_text(
             ["Longbow"]
         )
-        expect(slots(fighter(page, name), "Traits").locator(".card-name")).to_have_text(["Fanning"])
+        expect(slots(fighter(page, name), "Passives").locator(".card-name")).to_have_text(
+            ["Fanning"]
+        )
 
 
 def test_balancing_simulates_and_copies_loadouts(url: str, page: Page):

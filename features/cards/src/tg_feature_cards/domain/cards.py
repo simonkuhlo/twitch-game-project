@@ -3,16 +3,18 @@
 Every card has the base attributes (``id``, ``name``, ``rarity``, ``weight``, ...) and a
 ``kind`` that decides its remaining attributes and how the game uses it:
 
-- ``weapon``: attacks foes when ready.
-- ``trait``: an effect that activates on its own when its trigger happens.
-- ``burn_trait``: like a trait, but used up when it activates (removed from the inventory).
+- ``action``: has effects when the character uses it.
+- ``weapon``: also an action card, but attacks a foe.
+- ``passive``: an effect that activates on its own when its trigger happens.
+- ``consumable``: like a passive card, but used up when it activates (removed from the inventory).
 - ``character``: an archetype a player can play (base stats and slot groups).
 - ``boss``: like a character, but nobody can play it: viewers fight it together.
 
-Weapons and traits are **equipable**: they go into a character's slot groups and take up
-their ``size`` there. Characters are not equipable: a player owning one can choose it.
+All but characters and bosses are **equipable**: they go into a character's slot groups and take
+up their ``size`` there. A player owning a character can choose it instead.
 
-Weapons and characters can have a ``passive``: rules like a trait's that come with the card.
+Action cards (weapons too), characters and bosses can have a ``passive``: rules like those of a
+passive card, but they come with the card.
 
 Rarities and cards can be restricted (:data:`Availability`): trophies can be owned but not used,
 unobtainable cards never reach a player. That only counts for players: bosses, their allies and
@@ -25,22 +27,25 @@ from typing import Annotated, Literal, Self, TypeIs
 from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import ID_PATTERN, QUALIFIED_ID_PATTERN, StrictModel
-from tg_feature_cards.domain.traits import (
+from tg_feature_cards.domain.rules import (
+    BlockEffect,
+    Effect,
+    ModifyEffect,
     Passive,
+    Rule,
     Targeting,
-    TraitRule,
-    check_weapon_passive,
+    check_action_passive,
     refuse_any_weapon,
 )
 
-type EquipableKind = Literal["weapon", "trait", "burn_trait"]
+type EquipableKind = Literal["weapon", "action", "passive", "consumable"]
 type FighterKind = Literal["character", "boss"]
-type CardKind = Literal["weapon", "trait", "burn_trait", "character", "boss"]
+type CardKind = Literal["weapon", "action", "passive", "consumable", "character", "boss"]
 type Availability = Literal["normal", "trophy", "unobtainable"]
 """What players can do with a card. ``trophy``: own it, but not equip or play it.
 ``unobtainable``: not even own it."""
 
-EQUIPABLE_KINDS: tuple[EquipableKind, ...] = ("weapon", "trait", "burn_trait")
+EQUIPABLE_KINDS: tuple[EquipableKind, ...] = ("weapon", "action", "passive", "consumable")
 CARD_KINDS: tuple[CardKind, ...] = (*EQUIPABLE_KINDS, "character", "boss")
 
 
@@ -63,59 +68,90 @@ class _CardBase(StrictModel):
     availability: Availability | None = None
     """What players can do with the card. ``None``: what its rarity says."""
     description: str = ""
-    """Shown to viewers, e.g. what a trait does."""
+    """Shown to viewers, e.g. what a passive does."""
     image: str | None = None
     """Path of the image inside the collection's folder, e.g. ``images/colt.png``. Default per
     kind."""
 
 
 class EquipableCard(_CardBase):
-    """A card that goes into a character's slot groups: a weapon or a trait."""
+    """A card that goes into a character's slot groups: all but characters and bosses."""
 
     size: int = Field(default=1, ge=1)
     """How much of a slot group's capacity the card takes up when equipped."""
 
 
-class WeaponCard(EquipableCard):
+class ActionCard(EquipableCard):
+    """What a character acts with. On its turn, it uses the first one in slot order that is
+    ready. What using it does is up to the subclass: attack (:class:`WeaponCard`) or have
+    effects (:class:`AbilityCard`)."""
+
+    cycle_time: float = Field(ge=0)
+    """Seconds after a use before the card is ready again."""
+    initial_cooldown: float = Field(default=0, ge=0)
+    """Seconds after its owner entered the fight before the card is ready for the first time."""
+    health_below: float | None = Field(default=None, gt=0, le=100)
+    """Only ready while its owner's health is below this percentage of their max health."""
+    max_uses: int | None = Field(default=None, ge=1)
+    """Can be used this often per fight, counted per equipped copy. Omitted: no limit."""
+    passive: Passive | None = None
+    """Works while the card is equipped, ready or not, and only for this card unless its rules
+    say otherwise (``any_weapon``)."""
+
+
+class AbilityCard(ActionCard):
+    """An action card that is no weapon."""
+
+    kind: Literal["action"]
+    effects: tuple[Effect, ...] = Field(min_length=1)
+    """What happens when it is used."""
+
+    @model_validator(mode="after")
+    def _effects_can_work(self) -> Self:
+        if any(isinstance(effect, BlockEffect) for effect in self.effects):
+            raise ValueError("`block` stops a hit, so it only works in a rule")
+        if any(isinstance(effect, ModifyEffect) and effect.any_weapon for effect in self.effects):
+            raise ValueError("`any_weapon` only works in the passive of an action card")
+        if self.passive is not None:
+            check_action_passive(self.passive, None)
+        return self
+
+
+class WeaponCard(ActionCard):
     kind: Literal["weapon"] = "weapon"
     weapon_type: str
     """One of ``weapon_types``. Other cards' effects can refer to it."""
-    action_type: str
-    """One of ``action_types``. Other cards' effects can refer to it."""
+    fire_mode: str
+    """One of ``fire_modes``. Other cards' effects can refer to it."""
     damage: float = Field(ge=0)
     """Base damage of a hit."""
     accuracy: float = Field(ge=0, le=100)
     """In percent. Part of the hit chance."""
-    cycle_time: float = Field(ge=0)
-    """Seconds after a shot before the weapon is ready again."""
     reload_time: float = Field(ge=0)
     """Seconds to reload once the loaded ammo is used up."""
     max_loaded_ammo: int = Field(ge=0)
     """Shots before a reload. 0: never needs reloading (e.g. melee)."""
     crit_multiplier: float = Field(ge=1)
     """Damage multiplier of a critical hit."""
-    passive: Passive | None = None
-    """Works while the weapon is equipped, and only for this weapon unless its rules say
-    otherwise (``any_weapon``)."""
 
     @model_validator(mode="after")
     def _passive_can_work(self) -> Self:
         if self.passive is not None:
-            check_weapon_passive(self.passive, self.weapon_type, self.action_type)
+            check_action_passive(self.passive, (self.weapon_type, self.fire_mode))
         return self
 
 
-class TraitCard(EquipableCard):
-    kind: Literal["trait", "burn_trait"]
-    """``burn_trait``: used up when its effect activates."""
-    rules: tuple[TraitRule, ...] = ()
-    """What the trait does in combat (see :mod:`tg_feature_cards.domain.traits`)."""
+class RuleCard(EquipableCard):
+    kind: Literal["passive", "consumable"]
+    """``consumable``: used up when its effect activates."""
+    rules: tuple[Rule, ...] = ()
+    """What the card does in combat (see :mod:`tg_feature_cards.domain.rules`)."""
 
     @model_validator(mode="after")
     def _rules_fit_the_kind(self) -> Self:
         refuse_any_weapon(self.rules)
-        if self.kind == "burn_trait" and any(rule.max_fires is not None for rule in self.rules):
-            raise ValueError("a burn trait fires only once, so it can't have `max_fires`")
+        if self.kind == "consumable" and any(rule.max_fires is not None for rule in self.rules):
+            raise ValueError("a consumable fires only once, so it can't have `max_fires`")
         return self
 
 
@@ -164,7 +200,7 @@ class Character(_CardBase):
         return self
 
 
-type Card = Annotated[WeaponCard | TraitCard | Character, Field(discriminator="kind")]
+type Card = Annotated[WeaponCard | AbilityCard | RuleCard | Character, Field(discriminator="kind")]
 """Any card. The ``kind`` field tells Pydantic which model to use."""
 
 
@@ -181,21 +217,21 @@ def is_playable(card: Card, rarities: Mapping[str, Rarity]) -> bool:
     return card.kind == "character" and availability_of(card, rarities) == "normal"
 
 
-def is_equipable(card: Card) -> TypeIs[WeaponCard | TraitCard]:
-    """Whether the card goes into slot groups (a weapon or a trait, not a character). Whether
+def is_equipable(card: Card) -> TypeIs[WeaponCard | AbilityCard | RuleCard]:
+    """Whether the card goes into slot groups (not a character or boss). Whether
     players may equip it is another question, see :func:`availability_of`."""
     return isinstance(card, EquipableCard)
 
 
-def rules_of(card: Card) -> tuple[TraitRule, ...]:
-    """What the card does in combat besides its stats: a trait's rules or the passive's."""
-    if isinstance(card, TraitCard):
+def rules_of(card: Card) -> tuple[Rule, ...]:
+    """What the card does in combat by itself: its rules or those of its ``passive``."""
+    if isinstance(card, RuleCard):
         return card.rules
     return card.passive.rules if card.passive else ()
 
 
 def effect_name(card: Card) -> str:
-    """What to call the card's rules when they fire: the passive's name, or the trait's."""
-    if isinstance(card, TraitCard) or card.passive is None:
+    """What to call the card's rules when they fire: the name of its ``passive``, or its own."""
+    if isinstance(card, RuleCard) or card.passive is None:
         return card.name
     return card.passive.name

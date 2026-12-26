@@ -21,7 +21,7 @@ MID = Contender("Mid", "sharpshooter", {"weapons": ["hunting_rifle"]})
 def test_equip_places_cards_like_auto_equip(settings: CardsGame):
     assert equip(settings, "gunslinger", ["longbow", "fanning"]) == {
         "weapons": ["longbow"],
-        "traits": ["fanning"],
+        "passives": ["fanning"],
     }
     with pytest.raises(ValueError, match="no character"):
         equip(settings, "nobody", [])

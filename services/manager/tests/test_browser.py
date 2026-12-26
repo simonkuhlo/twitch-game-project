@@ -641,7 +641,7 @@ def test_every_card_is_saved_as_it_was(live: LiveSystem, page: Page):
 
 def test_the_rule_builder_writes_every_effect(live: LiveSystem, page: Page):
     log_in(live, page)
-    open_catalog(live, page, "/demo/new/trait")
+    open_catalog(live, page, "/demo/new/passive")
     page.get_by_label("Name", exact=True).fill("Everything")
     page.get_by_role("button", name="Add a rule").click()
     first = page.get_by_role("region", name="Rule 1")
@@ -739,6 +739,38 @@ def test_the_rule_builder_writes_every_effect(live: LiveSystem, page: Page):
     assert left == ["modify", "reset", "set_health", "set_targeting", "modify"]
 
 
+def test_an_action_card_and_when_it_is_ready(live: LiveSystem, page: Page):
+    log_in(live, page)
+    open_catalog(live, page, "/demo/new/action")
+    page.get_by_label("Name", exact=True).fill("Hot Soup")
+    page.get_by_label("Cycle time (s)").fill("6")
+    page.get_by_label("Only below % health").fill("50")
+    page.get_by_label("Uses per fight").fill("2")
+    page.get_by_label("First ready after (s)").fill("3")
+    used = page.get_by_role("region", name="When used")
+    kind = used.get_by_label("Kind of effect 1")
+    expect(kind.locator("option[value=block]")).to_have_count(0)
+    used.get_by_label("Amount of effect 1").fill("30")
+    used.get_by_role("button", name="Add an effect").click()
+    used.get_by_label("Kind of effect 2").select_option("damage")
+    # Its passive concerns this card only, and it has no attacks of its own.
+    page.get_by_role("button", name="Add a passive").click()
+    page.get_by_label("Passive name").fill("Practice")
+    save(page, "Hot Soup was created.")
+    saved = saved_card(live, "hot_soup")
+    assert saved["cycle_time"] == 6
+    assert (saved["health_below"], saved["max_uses"], saved["initial_cooldown"]) == (50, 2, 3)
+    assert saved["effects"] == [
+        {"type": "heal", "amount": 30},
+        {"type": "damage", "amount": 10, "target": "enemies"},
+    ]
+    assert saved["passive"]["name"] == "Practice"
+    # An empty field removes the condition.
+    page.get_by_label("Uses per fight").fill("")
+    save(page, "Hot Soup was saved.")
+    assert "max_uses" not in saved_card(live, "hot_soup")
+
+
 def test_a_weapons_passive_and_a_characters_slots(live: LiveSystem, page: Page):
     log_in(live, page)
     open_catalog(live, page, "/demo/cards/pocket_pistol")
@@ -783,8 +815,8 @@ def test_a_weapons_passive_and_a_characters_slots(live: LiveSystem, page: Page):
     slots = gunslinger["slots"]
     assert [slot["id"] for slot in slots] == [
         "weapons",
-        "traits",
-        "burn_traits",
+        "passives",
+        "consumables",
         "side_arms",
         "universal",
     ]

@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel
 from tg_feature_cards.domain.cards import (
+    AbilityCard,
     Availability,
     Card,
     Character,
@@ -26,13 +27,13 @@ from tg_feature_cards.domain.characters import (
     loadout_problems,
 )
 from tg_feature_cards.domain.packs import Pack, obtainable, problems, roll_pack
-from tg_feature_cards.domain.traits import WeaponFilter
+from tg_feature_cards.domain.rules import WeaponFilter
 
 
 def content_problems(
     rarities: Mapping[str, Rarity],
     weapon_types: Sequence[str],
-    action_types: Sequence[str],
+    fire_modes: Sequence[str],
     cards: Sequence[Card],
     packs: Sequence[Pack],
 ) -> list[str]:
@@ -50,25 +51,27 @@ def content_problems(
         if isinstance(card, WeaponCard):
             if card.weapon_type not in weapon_types:
                 found.append(f"card {card.id!r}: unknown weapon_type {card.weapon_type!r}")
-            if card.action_type not in action_types:
-                found.append(f"card {card.id!r}: unknown action_type {card.action_type!r}")
+            if card.fire_mode not in fire_modes:
+                found.append(f"card {card.id!r}: unknown fire_mode {card.fire_mode!r}")
         if isinstance(card, Character):
             slot_ids = [group.id for group in card.slots]
             if any(n > 1 for n in Counter(slot_ids).values()):
                 found.append(f"character {card.id!r}: slot ids must be unique")
-        found.extend(_filter_problems(card, weapon_types, action_types))
+        found.extend(_filter_problems(card, weapon_types, fire_modes))
     for pack in packs:
         found.extend(problems(pack, cards, rarities))
     return found
 
 
 def _filter_problems(
-    card: Card, weapon_types: Sequence[str], action_types: Sequence[str]
+    card: Card, weapon_types: Sequence[str], fire_modes: Sequence[str]
 ) -> list[str]:
     """Weapon filters in a card's rules and effects must name known types."""
     found: list[str] = []
     rules = rules_of(card)
     effects = [effect for rule in rules for effect in rule.effects]
+    if isinstance(card, AbilityCard):
+        effects += card.effects
     filters: list[WeaponFilter] = [
         *rules,
         *(effect for effect in effects if isinstance(effect, WeaponFilter)),
@@ -76,7 +79,7 @@ def _filter_problems(
     for item in filters:
         for field, values, known in (
             ("weapon_types", item.weapon_types, weapon_types),
-            ("action_types", item.action_types, action_types),
+            ("fire_modes", item.fire_modes, fire_modes),
         ):
             if unknown := [value for value in values if value not in known]:
                 found.append(f"card {card.id!r}: unknown {field} {', '.join(unknown)}")
@@ -88,8 +91,8 @@ class Catalog(StrictModel):
     """Rarity key → rarity, from most common to rarest."""
     weapon_types: tuple[str, ...] = ()
     """Allowed ``weapon_type`` values of weapon cards, e.g. ``rifle``."""
-    action_types: tuple[str, ...] = ()
-    """Allowed ``action_type`` values of weapon cards, e.g. ``single``."""
+    fire_modes: tuple[str, ...] = ()
+    """Allowed ``fire_mode`` values of weapon cards, e.g. ``single``."""
     cards: tuple[Card, ...] = Field(min_length=1)
     """Every card, characters included. Players must be able to play at least one."""
     default_character: str
@@ -103,7 +106,7 @@ class Catalog(StrictModel):
     @model_validator(mode="after")
     def _is_consistent(self) -> Self:
         found = content_problems(
-            self.rarities, self.weapon_types, self.action_types, self.cards, self.packs
+            self.rarities, self.weapon_types, self.fire_modes, self.cards, self.packs
         )
         default = next((c for c in self.cards if c.id == self.default_character), None)
         if default is None or default.kind != "character":

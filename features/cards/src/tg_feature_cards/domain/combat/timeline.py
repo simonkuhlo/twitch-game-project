@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from tg_feature_cards.domain.base import StrictModel
-from tg_feature_cards.domain.traits import Preference, Stat, Trigger
+from tg_feature_cards.domain.rules import Preference, Stat, Trigger
 
 
 class _Event(StrictModel):
@@ -28,10 +28,10 @@ class FighterInfo(StrictModel):
     character: str
     max_health: float
     """After ``combat_start`` effects."""
-    weapons: tuple[str, ...]
-    """Equipped weapon card ids, in the order they are tried."""
-    traits: tuple[str, ...]
-    """Equipped trait and burn trait card ids."""
+    action_cards: tuple[str, ...]
+    """Equipped action card ids (weapons included), in the order they are tried."""
+    passives: tuple[str, ...]
+    """Equipped passive and consumable card ids."""
 
 
 class CombatStarted(_Event):
@@ -62,18 +62,18 @@ class Waiting(_Event):
 
 
 class Idled(_Event):
-    """A fighter's turn came, but none of their weapons was ready."""
+    """A fighter's turn came, but none of their action cards was ready."""
 
     type: Literal["idled"] = "idled"
     fighter: str
 
 
-class TraitFired(_Event):
-    type: Literal["trait_fired"] = "trait_fired"
+class RuleFired(_Event):
+    type: Literal["rule_fired"] = "rule_fired"
     fighter: str
-    """The owner of the trait, or of the weapon or character with the passive."""
+    """The owner of the card."""
     card: str
-    """The trait card, or the weapon or character card whose passive fired."""
+    """The passive card or consumable, or the card whose passive fired."""
     trigger: Trigger
 
 
@@ -88,10 +88,10 @@ class ModifierAdded(_Event):
     add: float
     multiply: float
     weapon_types: tuple[str, ...]
-    action_types: tuple[str, ...]
+    fire_modes: tuple[str, ...]
     """With these: only counts for such weapons."""
     only_slot: int | None = None
-    """Set: only counts for the fighter's weapon in this slot (a weapon's own passive)."""
+    """Set: only counts for the fighter's action card in this slot (its own passive)."""
     until: float | None
     """When it ends; ``None``: at the end of the fight."""
     stacks: int
@@ -116,17 +116,17 @@ class Attack(_Event):
     target: str
     weapon: str
     slot: int
-    """Position of the weapon among the fighter's weapons (0 = first)."""
+    """Position of the weapon among the fighter's action cards (0 = first)."""
     hit_chance: float
     """In percent."""
     hit: bool
     crit: bool
     blocked: bool = False
-    """It would have hit (critically, with ``crit``), but a trait of the target blocked it."""
+    """It would have hit (critically, with ``crit``), but a card of the target blocked it."""
     damage: float
     """0 on a miss or when blocked."""
     target_health: float
-    """The target's health after the damage, at least 0 (traits may still save them)."""
+    """The target's health after the damage, at least 0 (their cards may still save them)."""
     ammo: int | None
     """Ammo left in the weapon; ``None``: never needs reloading."""
 
@@ -140,13 +140,33 @@ class Attack(_Event):
         return "crit" if self.crit else "hit"
 
 
+class ActionUsed(_Event):
+    """An action card that is no weapon was used. What its effects do follows."""
+
+    type: Literal["action_used"] = "action_used"
+    fighter: str
+    card: str
+    slot: int
+
+
+class UsedUp(_Event):
+    """An action card reached its ``max_uses``: it can't be used any more in this fight."""
+
+    type: Literal["used_up"] = "used_up"
+    fighter: str
+    card: str
+    slot: int
+
+
 class Cycling(_Event):
+    """The cooldown of an action card: after a use, or its ``initial_cooldown``."""
+
     type: Literal["cycling"] = "cycling"
     fighter: str
-    weapon: str
+    card: str
     slot: int
     until: float
-    """When the weapon is ready again."""
+    """When the card is ready again."""
 
 
 class Reloading(_Event):
@@ -198,7 +218,7 @@ class DamageDealt(_Event):
     card: str
     damage: float
     health: float
-    """Their health after it, at least 0 (traits may still save them)."""
+    """Their health after it, at least 0 (their cards may still save them)."""
 
 
 class TargetingSet(_Event):
@@ -248,10 +268,12 @@ type TimelineEvent = Annotated[
     | FighterJoined
     | Waiting
     | Idled
-    | TraitFired
+    | RuleFired
     | ModifierAdded
     | ModifierEnded
     | Attack
+    | ActionUsed
+    | UsedUp
     | Cycling
     | Reloading
     | Reloaded
@@ -275,5 +297,5 @@ class CombatResult(StrictModel):
     health: dict[str, float]
     """Fighter id → health at the end."""
     burned: dict[str, tuple[str, ...]]
-    """Fighter id → burn trait card ids used up (one entry per copy)."""
+    """Fighter id → consumable card ids used up (one entry per copy)."""
     timeline: tuple[TimelineEvent, ...]

@@ -82,7 +82,7 @@ function Editor({ character, data, setData }) {
       setProblems([]);
     } catch (e) {
       setProblems(problemsOf(e));
-      // Cards may be gone since the page was loaded (a burn trait used up in a duel).
+      // Cards may be gone since the page was loaded (a consumable used up in a duel).
       if (e.status === 422) api("GET", `${API}/player`).then(setData).catch(() => {});
     } finally {
       setSaving(false);
@@ -107,8 +107,8 @@ function Editor({ character, data, setData }) {
       <div class="slots-pane">
         <section class="card">
           <${About} character=${character} active=${character.id === data.active_character} onPlay=${play} />
-          ${groups.some((g) => g.amount > 1 && (g.kinds.length === 0 || g.kinds.includes("weapon"))) && html`
-            <p class="muted small">Order matters: your character attacks with the first weapon that is ready, from left to right.</p>`}
+          ${groups.some((g) => g.amount > 1 && (g.kinds.length === 0 || g.kinds.some((kind) => kind === "weapon" || kind === "action"))) && html`
+            <p class="muted small">Order matters: your character uses the first weapon or action card that is ready, from left to right.</p>`}
           <div class="groups">
             ${groups.map((group) => html`
               <${SlotRow} key=${group.id} group=${group} selected=${group === row} onSelect=${() => select(group)} ...${shared} />`)}

@@ -3,7 +3,7 @@
 import { html, useState, navigate, useLocation, Choice } from "/static/player.js";
 import { Card } from "../card.js";
 import { NumberField } from "../fields.js";
-import { PREFERENCES, PassiveEditor, RuleList, withText, withoutLimits } from "./rules.js";
+import { EffectList, PREFERENCES, PassiveEditor, RuleList, withText, withoutLimits } from "./rules.js";
 import { AVAILABILITY, availabilityOf } from "./availability.js";
 import { EditorHead, Refusal, clone, slug, useDraft, useSave } from "./saving.js";
 import { ImageField } from "./sharing.js";
@@ -12,10 +12,15 @@ import { SlotTable } from "./slots.js";
 const WEAPON_FIELDS = [
   ["damage", "Damage", "Base damage of a hit"],
   ["accuracy", "Accuracy %", "Part of the hit chance (0–100)"],
-  ["cycle_time", "Cycle time (s)", "Seconds after a shot before the weapon is ready again"],
   ["reload_time", "Reload time (s)", "Seconds to reload once the loaded ammo is used up"],
   ["max_loaded_ammo", "Ammo", "Shots before a reload; 0: never reloads"],
   ["crit_multiplier", "Crit multiplier", "Damage multiplier of a critical hit (≥ 1)"],
+];
+// Of every action card, weapons too. Without a value, the condition doesn't exist.
+const CONDITION_FIELDS = [
+  ["health_below", "Only below % health", "Only ready while the character has less than this share of their max health", { min: 0, max: 100 }],
+  ["max_uses", "Uses per fight", "Can't be used more often in one fight", { min: 1, step: 1 }],
+  ["initial_cooldown", "First ready after (s)", "Seconds after the character entered the fight", { min: 0 }],
 ];
 const STAT_FIELDS = [
   ["max_health", "Max health", "Health at the start of a fight (> 0)"],
@@ -85,16 +90,17 @@ function Editor({ initial, version, base, loaded, setImages, reload, onSaved }) 
 
 function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved }) {
   const { collection, kind_names: kinds } = loaded;
-  const { rarities = {}, weapon_types = [], action_types = [] } = collection;
+  const { rarities = {}, weapon_types = [], fire_modes = [] } = collection;
   const text = (key) => (e) => update({ [key]: e.target.value });
   const number = (key, label, props = {}) => html`
     <${NumberField} aria-label=${label} value=${card[key]} onChange=${(value) => update({ [key]: value })} ...${props} />`;
   const weapon = card.kind === "weapon";
   const character = isFighter(card.kind);
-  const trait = !weapon && !character;
+  const ability = card.kind === "action";
+  const passive = !weapon && !ability && !character;
   const dps = weapon ? damagePerSecond(card) : null;
-  const context = { kind: card.kind, weapon_types, action_types, options: loaded.rule_options };
-  const switchKind = (kind) => update({ kind, ...(kind === "burn_trait" && { rules: withoutLimits(card.rules || []) }) });
+  const context = { kind: card.kind, weapon_types, fire_modes, options: loaded.rule_options };
+  const switchKind = (kind) => update({ kind, ...(kind === "consumable" && { rules: withoutLimits(card.rules || []) }) });
   return html`
     <div class="grow">
       <div class="fields">
@@ -105,9 +111,9 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
           ? html`<input aria-label="Id" pattern="[a-z0-9_]+" value=${card.id} onInput=${(e) => setId(e.target.value)} />
             <span class="hint">a–z, 0–9 and _. Players' copies refer to it, so it can't be changed later.</span>`
           : html`<span><code>${card.id}</code>${owned > 0 && html` <span class="muted small">Players own ${owned} ${owned === 1 ? "copy" : "copies"}</span>`}</span>`}
-        ${trait && html`
+        ${passive && html`
           <label>Kind</label>
-          <${Choice} label="Kind" value=${card.kind} options=${[["trait", kinds.trait], ["burn_trait", kinds.burn_trait]]} onChange=${switchKind} />`}
+          <${Choice} label="Kind" value=${card.kind} options=${[["passive", kinds.passive], ["consumable", kinds.consumable]]} onChange=${switchKind} />`}
         <label>Rarity</label>
         <${Pick} label="Rarity" value=${card.rarity} options=${Object.entries(rarities).map(([key, r]) => [key, r.name])} onChange=${(rarity) => update({ rarity })} />
         <label title="Bosses, their allies and the simulators can use every card">Players can</label>
@@ -126,11 +132,18 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
         ${weapon && html`
           <label>Weapon type</label>
           <${Pick} label="Weapon type" value=${card.weapon_type} options=${weapon_types.map((t) => [t, t])} onChange=${(weapon_type) => update({ weapon_type })} />
-          <label>Action type</label>
-          <${Pick} label="Action type" value=${card.action_type} options=${action_types.map((t) => [t, t])} onChange=${(action_type) => update({ action_type })} />
+          <label>Fire mode</label>
+          <${Pick} label="Fire mode" value=${card.fire_mode} options=${fire_modes.map((t) => [t, t])} onChange=${(fire_mode) => update({ fire_mode })} />
           ${WEAPON_FIELDS.map(([key, label, hint]) => html`<label title=${hint}>${label}</label>${number(key, label, { title: hint })}`)}
           <label>≈ Damage/second</label>
-          <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits, traits and passives)</span>`}
+          <span class="muted">${dps === null ? "–" : dps.toFixed(1)} (before accuracy, crits and what other cards do)</span>`}
+        ${(weapon || ability) && html`
+          <label title="Seconds after a use before the card is ready again">Cycle time (s)</label>
+          ${number("cycle_time", "Cycle time (s)", { min: 0 })}
+          ${CONDITION_FIELDS.map(([key, label, hint, props]) => html`
+            <label title=${hint}>${label}</label>
+            <${NumberField} aria-label=${label} title=${hint} placeholder="–" value=${card[key]} ...${props}
+              onChange=${(value) => update({ [key]: value ?? undefined })} />`)}`}
         ${character && STAT_FIELDS.map(([key, label, hint, preset]) => html`
           <label title=${hint}>${label}</label>
           <${NumberField} aria-label=${label} title=${hint} value=${card.stats?.[key] === undefined ? preset : card.stats[key]}
@@ -141,10 +154,13 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
       ${character && html`
         <h3>Slots</h3>
         <${SlotTable} slots=${card.slots || []} saved=${saved?.slots || []} kinds=${kinds} onChange=${(slots) => update({ slots })} />`}
-      ${trait && html`
+      ${passive && html`
         <h3>What it does</h3>
         <${RuleList} rules=${card.rules || []} context=${context} onChange=${(rules) => update({ rules })} />`}
-      ${!trait && html`
+      ${ability && html`
+        <h3>What it does</h3>
+        <${EffectList} effects=${card.effects || []} context=${context} onChange=${(effects) => update({ effects })} />`}
+      ${!passive && html`
         <h3>Passive</h3>
         <${PassiveEditor} passive=${card.passive} context=${context} onChange=${(passive) => update({ passive })} />`}
     </div>`;
@@ -189,11 +205,22 @@ function previewOf(card, loaded) {
     size: isFighter(card.kind) ? null : card.size ?? 1,
     description: card.description || "",
     image: card.image ? `${loaded.assets}${card.image}` : loaded.default_images[card.kind],
+    action: ["weapon", "action"].includes(card.kind)
+      ? { cycle_time: card.cycle_time ?? "–", conditions: conditionsOf(card, loaded.condition_texts) } : null,
     weapon: card.kind === "weapon" ? filled(card) : null,
     character: isFighter(card.kind) ? { stats: filled(card.stats), slots: (card.slots || []).map(filled) } : null,
     passive: card.passive || null,
     restriction: loaded.restriction_names[availabilityOf(card, loaded.collection.rarities)],
   };
+}
+
+// ConditionTexts.of in chat.py.
+function conditionsOf(card, texts) {
+  return [
+    card.health_below != null && texts.health_below.replace("{percent}", card.health_below),
+    card.max_uses != null && texts.max_uses.replace("{uses}", card.max_uses),
+    card.initial_cooldown > 0 && texts.initial_cooldown.replace("{seconds}", card.initial_cooldown),
+  ].filter(Boolean);
 }
 
 // --- new cards -------------------------------------------------------------------------------
@@ -203,7 +230,7 @@ function copyOf(card, cards) {
   return { ...clone(card), name, id: slug(name, cards.map((c) => c.id)) };
 }
 
-function blank(kind, { cards = [], rarities = {}, weapon_types = [], action_types = [] }) {
+function blank(kind, { cards = [], rarities = {}, weapon_types = [], fire_modes = [] }) {
   const base = {
     id: slug("New card", cards.map((c) => c.id)), name: "New card",
     rarity: Object.keys(rarities)[0] || "", weight: 1, description: "", image: null, kind,
@@ -212,12 +239,13 @@ function blank(kind, { cards = [], rarities = {}, weapon_types = [], action_type
     return {
       // Players could do nothing with a boss, so it isn't in their packs unless somebody wants that.
       ...base, ...(kind === "boss" && { availability: "unobtainable" }), stats: { max_health: kind === "boss" ? 1000 : 100, accuracy: 80, crit_chance: 10, action_rate: 1 },
-      slots: [{ id: "weapons", name: "Weapons", amount: 3, kinds: ["weapon"] }],
+      slots: [{ id: "actions", name: "Actions", amount: 3, kinds: ["weapon", "action"] }],
     };
   }
+  if (kind === "action") return { ...base, size: 1, cycle_time: 5, effects: [{ type: "heal", amount: 20 }] };
   if (kind !== "weapon") return { ...base, size: 1, rules: [] };
   return {
-    ...base, size: 1, weapon_type: weapon_types[0] || "", action_type: action_types[0] || "",
+    ...base, size: 1, weapon_type: weapon_types[0] || "", fire_mode: fire_modes[0] || "",
     damage: 10, accuracy: 70, cycle_time: 1, reload_time: 2, max_loaded_ammo: 6, crit_multiplier: 2,
   };
 }

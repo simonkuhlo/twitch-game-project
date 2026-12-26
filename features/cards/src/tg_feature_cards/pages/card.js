@@ -92,16 +92,27 @@ function weaponPages(card) {
   const stats = w && html`
     <${StatTable} rows=${[
       ["Type", w.weapon_type],
-      ["Action", w.action_type],
+      ["Fires", w.fire_mode],
       ["Damage", w.damage],
       ["Accuracy", `${w.accuracy}%`],
-      ["Cycle", `${w.cycle_time}s`],
+      ["Cycle", `${card.action.cycle_time}s`],
       ["Reload", `${w.reload_time}s`],
       ["Ammo", w.max_loaded_ammo],
       ["Crit", `×${w.crit_multiplier}`],
     ]} />`;
-  return [...statsPages(stats), ...passivePages(card), ...descriptionPages(card)];
+  const { conditions } = card.action;
+  const use = conditions.length ? [{ label: "Use", content: html`<${Conditions} list=${conditions} />` }] : [];
+  return [...statsPages(stats), ...use, ...passivePages(card), ...descriptionPages(card)];
 }
+
+function actionPages(card) {
+  const { cycle_time, conditions } = card.action;
+  const use = html`<${StatTable} rows=${[["Cycle", `${cycle_time}s`]]} /><${Conditions} list=${conditions} />`;
+  return [...descriptionPages(card), { label: "Use", content: use }, ...passivePages(card)];
+}
+
+// When an action card can be used.
+const Conditions = ({ list }) => list.map((text) => html`<p class="card-text">${text}</p>`);
 
 function characterPages(card) {
   const c = card.character;
@@ -131,8 +142,9 @@ function StatTable({ rows }) {
 
 const PAGES = {
   weapon: weaponPages,
-  trait: descriptionPages,
-  burn_trait: descriptionPages,
+  action: actionPages,
+  passive: descriptionPages,
+  consumable: descriptionPages,
   character: characterPages,
   boss: characterPages,
 };

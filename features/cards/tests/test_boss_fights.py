@@ -299,7 +299,7 @@ async def test_who_has_no_weapon_does_not_fight(make_lair: MakeLair):
     await lair.open()
     await lair.join(ALICE)
     assert lair.completed == {"alice": "canceled"}
-    assert lair.chat[-1] == "Alice, you need a weapon equipped to fight."
+    assert lair.chat[-1] == "Alice, you need a weapon or another action card equipped to fight."
 
 
 async def test_who_unequips_during_the_sign_up_is_refunded_and_may_come_back(
@@ -793,7 +793,7 @@ BURNING = CONFIG.replace(
     '"demo/pocket_pistol" = 1',
     '"demo/pocket_pistol" = 1, "demo/smoke_bomb" = 1, "demo/resilience" = 1',
 )
-"""Everybody has two burn traits: one fires when they enter, the other only if they'd die."""
+"""Everybody has two consumables: one fires when they enter, the other only if they'd die."""
 
 
 def rows(lair: Lair, query: str) -> list[Any]:
@@ -806,7 +806,7 @@ def cards_of(lair: Lair, viewer: Viewer) -> set[str]:
     return {card_id for (card_id,) in rows(lair, query)}
 
 
-async def test_a_finished_fight_is_stored_and_uses_up_burn_traits(make_lair: MakeLair):
+async def test_a_finished_fight_is_stored_and_uses_up_consumables(make_lair: MakeLair):
     lair = await make_lair(BURNING)
     await lair.start(ALICE)
     await lair.pass_time(1)

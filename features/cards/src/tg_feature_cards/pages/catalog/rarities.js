@@ -12,7 +12,7 @@ export function Lists({ loaded, reload, onSaved }) {
   const { draft, setDraft, changed, discard } = useDraft({
     rarities: Object.entries(collection.rarities || {}).map(([key, rarity]) => ({ key, ...rarity })),
     weapon_types: collection.weapon_types || [],
-    action_types: collection.action_types || [],
+    fire_modes: collection.fire_modes || [],
   }, "the rarities and types");
   const [result, save, clear] = useSave();
   const submit = async () => {
@@ -63,9 +63,9 @@ export function Lists({ loaded, reload, onSaved }) {
         allies can have all of them. A single card can differ from its rarity.</p>
       <${Types} title="Weapon types" hint="e.g. rifle" values=${draft.weapon_types} used=${(type) => used("weapon_type", type)}
         onChange=${(weapon_types) => setDraft({ ...draft, weapon_types })} />
-      <${Types} title="Action types" hint="e.g. single" values=${draft.action_types} used=${(type) => used("action_type", type)}
-        onChange=${(action_types) => setDraft({ ...draft, action_types })} />
-      <p class="muted small">Weapons have one type of each. Rules of traits and passives can be limited to them.</p>
+      <${Types} title="Fire modes" hint="e.g. single" values=${draft.fire_modes} used=${(type) => used("fire_mode", type)}
+        onChange=${(fire_modes) => setDraft({ ...draft, fire_modes })} />
+      <p class="muted small">Weapons have one type of each. Rules and effects can be limited to them.</p>
     </section>`;
 }
 

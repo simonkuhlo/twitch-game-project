@@ -357,7 +357,7 @@ class DuelRecord:
 
 
 def record_duel(db: sqlite3.Connection, duel: DuelRecord) -> None:
-    """Store a duel's result and use up the burn traits that fired, in one transaction."""
+    """Store a duel's result and use up the consumables that fired, in one transaction."""
     db.execute(
         "INSERT INTO duels (fought_at, seed, player_a, player_b, character_a, character_b,"
         " winner, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -456,7 +456,7 @@ def save_boss_setup(db: sqlite3.Connection, setup: str) -> None:
 
 
 def record_boss_fight(db: sqlite3.Connection, fight: BossFightRecord) -> None:
-    """Store a finished boss fight and use up the burn traits that fired, in one transaction."""
+    """Store a finished boss fight and use up the consumables that fired, in one transaction."""
     fight_id = db.execute(
         "INSERT INTO boss_fights (fought_at, seed, boss, outcome, duration, boss_health,"
         " boss_max_health) VALUES (?, ?, ?, ?, ?, ?, ?)",

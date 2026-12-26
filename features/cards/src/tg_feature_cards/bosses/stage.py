@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import JsonValue
 
 from tg_feature_cards.domain.combat import (
+    ActionUsed,
     Attack,
     Combat,
     Combatant,
@@ -154,6 +155,12 @@ class BossFightStage:
                     "outcome": event.outcome,
                     "amount": round(event.damage, 1),
                     "health": round(event.target_health, 1),
+                }
+            case ActionUsed():
+                shown = {
+                    "type": "action",
+                    "fighter": self._key_of(event.fighter),
+                    "name": self._game.card_by_id[event.card].name,
                 }
             case DamageDealt():
                 shown = {

@@ -27,7 +27,7 @@ def demo_game(tmp_path: Path) -> CardsGame:
         **{name: getattr(rules, name) for name in CardsRules.model_fields},
         rarities=demo.rarities,
         weapon_types=demo.weapon_types,
-        action_types=demo.action_types,
+        fire_modes=demo.fire_modes,
         cards=demo.cards,
         packs=demo.packs,
         default_character="gunslinger",

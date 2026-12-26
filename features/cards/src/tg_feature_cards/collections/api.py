@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, JsonValue
 
 from tg_contracts import TriggerSpec
+from tg_feature_cards.chat import ConditionTexts
 from tg_feature_cards.collections.admin import CollectionAdmin, CollectionUsage
 from tg_feature_cards.collections.editing import PartVersions, add_editing_routes, part_versions
 from tg_feature_cards.collections.library import CollectionLibrary
@@ -33,8 +34,9 @@ from tg_feature_cards.domain import (
     Collection,
     is_playable,
 )
-from tg_feature_cards.domain.traits import (
+from tg_feature_cards.domain.rules import (
     BLOCKABLE_TRIGGERS,
+    OF_ANY_ACTION,
     OWN_ATTACK_TRIGGERS,
     PREFERENCES,
     STATS,
@@ -84,12 +86,14 @@ class NewCollectionRequest(BaseModel):
 
 
 class RuleOptions(BaseModel):
-    """What the rules of traits and passives can say."""
+    """What the rules and effects of cards can say."""
 
     triggers: list[Trigger] = list(TRIGGERS)
     stats: list[Stat] = list(STATS)
     targets: list[Target] = list(TARGETS)
     preferences: list[Preference] = list(PREFERENCES)
+    of_any_action: list[Stat] = [s for s in STATS if s in OF_ANY_ACTION]
+    """Those that count for every action card, not only for weapons."""
     own_attacks: list[Trigger] = [t for t in TRIGGERS if t in OWN_ATTACK_TRIGGERS]
     """Those about the owner's own attacks."""
     blockable: list[Trigger] = [t for t in TRIGGERS if t in BLOCKABLE_TRIGGERS]
@@ -108,6 +112,8 @@ class CollectionEdit(BaseModel):
     kind_names: dict[str, str]
     restriction_names: dict[str, str]
     """What is written on trophies and unobtainable cards."""
+    condition_texts: ConditionTexts
+    """How the card face shows when an action card can be used."""
     default_images: dict[str, str]
     """Card kind → URL of the image of cards without one."""
     rule_options: RuleOptions
@@ -226,6 +232,7 @@ def collections_router(
                 "trophy": settings.texts.restrictions.trophy,
                 "unobtainable": settings.texts.restrictions.unobtainable,
             },
+            condition_texts=settings.texts.conditions,
             default_images={
                 kind: f"/f/cards/assets/{settings.images.of(kind)}" for kind in CARD_KINDS
             },

@@ -33,8 +33,9 @@ class DefaultImages(StrictModel):
     """Overlay images (relative to the assets folder) for cards and packs without their own."""
 
     weapon: str = "images/weapon.svg"
-    trait: str = "images/trait.svg"
-    burn_trait: str = "images/burn_trait.svg"
+    action: str = "images/action.svg"
+    passive: str = "images/passive.svg"
+    consumable: str = "images/consumable.svg"
     pack: str = "images/pack.svg"
     character: str = "images/character.svg"
     """For character cards without their own ``image`` (also in the duel replay)."""
@@ -45,10 +46,12 @@ class DefaultImages(StrictModel):
         match kind:
             case "weapon":
                 return self.weapon
-            case "trait":
-                return self.trait
-            case "burn_trait":
-                return self.burn_trait
+            case "action":
+                return self.action
+            case "passive":
+                return self.passive
+            case "consumable":
+                return self.consumable
             case "character":
                 return self.character
             case "boss":
@@ -92,7 +95,7 @@ class NewCollection(StrictModel):
     rarities: dict[str, Rarity] = Field(default_factory=dict[str, Rarity])
     """From most common to rarest."""
     weapon_types: tuple[str, ...] = ()
-    action_types: tuple[str, ...] = ()
+    fire_modes: tuple[str, ...] = ()
 
 
 class CardsRules(StrictModel):
@@ -137,7 +140,7 @@ def image_url(settings: CardsRules, card: Card) -> str:
     return f"/f/cards/assets/{settings.image_of(card)}"
 
 
-_MOVED = ("rarities", "weapon_types", "action_types", "cards", "packs")
+_MOVED = ("rarities", "weapon_types", "fire_modes", "cards", "packs")
 
 
 class CardsSettings(CardsRules):

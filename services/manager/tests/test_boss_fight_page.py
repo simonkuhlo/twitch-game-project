@@ -80,7 +80,8 @@ class Arena:
         app.include_router(admin.router)
         transport = httpx2.ASGITransport(app=app)
         async with httpx2.AsyncClient(transport=transport, base_url="http://test") as client:
-            setup = {"boss": {"character": "demo/bandit_king"}}
+            boss = {"character": "demo/bandit_king", "loadout": {"weapons": ["demo/dynamite"]}}
+            setup = {"boss": boss}
             (await client.put("/boss_fight/setup", json=setup)).raise_for_status()
         await self.supervisor.start("overlay")
         await self.service.listening.wait()
@@ -171,6 +172,7 @@ def test_a_whole_fight_is_shown(arena: Arena, page: Page):
     arena.trigger("join_boss_fight", "Bob")  # late
     expect(detailed.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
     expect(page.locator(".number.boss").first).to_be_visible()  # the boss was hit
+    expect(page.locator(".effects .used").first).to_have_text("Dynamite", timeout=15_000)
     page.reload()
     expect(detailed.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
 

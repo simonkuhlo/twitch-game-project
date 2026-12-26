@@ -121,9 +121,9 @@ def test_random_and_chosen_fighters_can_be_mixed(demo_game: CardsGame, tmp_path:
     _, fight = load_fights(demo_game, path)
     a, b = fight.fighters
     assert (a.name, b.name) == ("A", "B")
-    assert a.weapons
+    assert a.action_cards
     assert b.character.id == "gunslinger"
-    assert not b.weapons
+    assert not b.action_cards
 
 
 @pytest.fixture

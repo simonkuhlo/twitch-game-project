@@ -20,7 +20,12 @@ async def test_catalog_summary_for_the_balancing_page(
     assert data["cards"][0]["image"]
     assert data["cards"][0]["rarity"] in {rarity["key"] for rarity in data["rarities"]}
     slots = data["characters"][0]["slots"]
-    assert [slot["kinds"] for slot in slots] == [["weapon"], ["trait"], ["burn_trait"], []]
+    assert [slot["kinds"] for slot in slots] == [
+        ["weapon", "action"],
+        ["passive"],
+        ["consumable"],
+        [],
+    ]
     assert data["default_runs"] == settings.balancing.default_runs
 
 

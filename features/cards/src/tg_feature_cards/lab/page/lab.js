@@ -16,7 +16,7 @@ const OPTIONS = [
   { tab: "show", look: true, key: "layout", label: "Layout", choices: [["compact", "Compact"], ["full", "Full screen"], ["corner", "Corner"]] },
   { tab: "show", look: true, key: "corner", label: "Which corner", choices: [["bottom-right", "Bottom right"], ["bottom-left", "Bottom left"], ["top-right", "Top right"], ["top-left", "Top left"]] },
   { tab: "show", key: "background", label: "Background", start: "dark", choices: [["dark", "Dark"], ["bright", "Bright"], ["busy", "Busy"]] },
-  { tab: "parts", look: true, key: "activation", label: "Card activation", choices: [["cards", "Cards flash"], ["loadout", "Loadout row"], ["mixed", "Weapon row, traits flash"]] },
+  { tab: "parts", look: true, key: "activation", label: "Card activation", choices: [["cards", "Cards flash"], ["loadout", "Loadout row"], ["mixed", "Action card row, others flash"]] },
   { tab: "parts", look: true, key: "action_rate", label: "Action rate", choices: [["around", "Around portrait"], ["badge", "Badge"], ["off", "Off"]] },
   { tab: "parts", look: true, key: "weapon_progress", label: "Cycling and reloading", choices: [["ring", "Ring"], ["bar", "Bar"], ["off", "Off"]] },
   { tab: "parts", setting: "usual_rate", key: "usual", label: "Green and red compare with", start: gameReplay.usual_rate, choices: [["card", "Character card"], ["lasting", "Rate without temporary effects"]] },

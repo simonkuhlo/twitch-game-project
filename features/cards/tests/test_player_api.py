@@ -176,15 +176,15 @@ async def test_saving_a_loadout(
     client: httpx2.AsyncClient, storage: FeatureStorage, settings: CardsGame
 ):
     await give(storage, settings, "pocket_pistol", "longbow", "fanning")
-    slots = {"weapons": ["longbow", "pocket_pistol"], "traits": ["fanning"]}
+    slots = {"weapons": ["longbow", "pocket_pistol"], "passives": ["fanning"]}
     response = await client.put("/api/loadout/gunslinger", json={"slots": slots})
 
     assert response.status_code == 200
     saved = response.json()["loadouts"]["gunslinger"]
     assert saved["weapons"] == ["longbow", "pocket_pistol"]
-    assert saved["traits"] == ["fanning"]
+    assert saved["passives"] == ["fanning"]
     loadout = await storage.run(lambda db: store.loadout_of(db, ALICE.id, "gunslinger"))
-    assert loadout == {"weapons": ["longbow", "pocket_pistol"], "traits": ["fanning"]}
+    assert loadout == {"weapons": ["longbow", "pocket_pistol"], "passives": ["fanning"]}
 
 
 async def test_a_loadout_breaking_the_rules_is_refused_with_reasons(

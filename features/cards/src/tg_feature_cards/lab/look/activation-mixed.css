@@ -1,2 +1,2 @@
-/* Weapons are always visible, traits flash when used. */
-.duel-traits, .duel-flash[data-lane="0"] { display: none; }
+/* Action cards are always visible, others flash when used. */
+.duel-passives, .duel-flash[data-lane="0"] { display: none; }

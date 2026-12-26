@@ -5,7 +5,7 @@ from itertools import batched
 
 from pydantic import JsonValue
 
-from tg_feature_cards.domain import Card, Character, Pack, WeaponCard, is_equipable
+from tg_feature_cards.domain import ActionCard, Card, Character, Pack, WeaponCard, is_equipable
 from tg_feature_cards.settings import CardsGame
 
 
@@ -24,17 +24,24 @@ def reveal_data(
             "description": card.description,
             "passive": (
                 {"name": card.passive.name, "description": card.passive.description}
-                if isinstance(card, WeaponCard | Character) and card.passive
+                if isinstance(card, ActionCard | Character) and card.passive
                 else None
             ),
             "size": card.size if is_equipable(card) else None,
+            "action": (
+                {
+                    "cycle_time": card.cycle_time,
+                    "conditions": list[JsonValue](settings.texts.conditions.of(card)),
+                }
+                if isinstance(card, ActionCard)
+                else None
+            ),
             "weapon": (
                 {
                     "weapon_type": card.weapon_type,
-                    "action_type": card.action_type,
+                    "fire_mode": card.fire_mode,
                     "damage": card.damage,
                     "accuracy": card.accuracy,
-                    "cycle_time": card.cycle_time,
                     "reload_time": card.reload_time,
                     "max_loaded_ammo": card.max_loaded_ammo,
                     "crit_multiplier": card.crit_multiplier,

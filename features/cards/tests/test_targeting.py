@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from tg_feature_cards.domain import Character, TraitCard, WeaponCard
+from tg_feature_cards.domain import Character, RuleCard, WeaponCard
 from tg_feature_cards.domain.combat import (
     Attack,
     Candidate,
@@ -21,7 +21,7 @@ from tg_feature_cards.domain.combat import (
     simulate,
     target_weights,
 )
-from tg_feature_cards.domain.traits import PREFERENCES, Preference, Targeting
+from tg_feature_cards.domain.rules import PREFERENCES, Preference, Targeting
 from tg_feature_cards.simulate import format_event
 
 RULES = CombatRules(time_limit=400)
@@ -35,7 +35,7 @@ def gun(**fields: Any) -> WeaponCard:
             "name": "Gun",
             "rarity": "common",
             "weapon_type": "rifle",
-            "action_type": "single",
+            "fire_mode": "single",
             "damage": 1,
             "accuracy": 100,
             "cycle_time": 0,
@@ -47,15 +47,15 @@ def gun(**fields: Any) -> WeaponCard:
     )
 
 
-def trait(*rules: dict[str, Any]) -> TraitCard:
-    return TraitCard.model_validate(
-        {"id": "card", "name": "Card", "kind": "trait", "rarity": "common", "rules": rules}
+def passive(*rules: dict[str, Any]) -> RuleCard:
+    return RuleCard.model_validate(
+        {"id": "card", "name": "Card", "kind": "passive", "rarity": "common", "rules": rules}
     )
 
 
 def fighter(
     name: str,
-    *traits: TraitCard,
+    *passives: RuleCard,
     weapons: tuple[WeaponCard, ...] = (),
     targeting: dict[str, Any] | None = None,
     **stats: float,
@@ -71,11 +71,11 @@ def fighter(
             "targeting": targeting or {},
         }
     )
-    return Combatant(name=name, character=character, weapons=weapons, traits=traits)
+    return Combatant(name=name, character=character, action_cards=weapons, passives=passives)
 
 
-def boss(*traits: TraitCard, damage: float = 1, **targeting: Any) -> Combatant:
-    return fighter("Boss", *traits, weapons=(gun(damage=damage),), targeting=targeting)
+def boss(*passives: RuleCard, damage: float = 1, **targeting: Any) -> Combatant:
+    return fighter("Boss", *passives, weapons=(gun(damage=damage),), targeting=targeting)
 
 
 def fight(team: Sequence[Combatant], enemy: Combatant, seed: int = 1) -> CombatResult:
@@ -137,7 +137,7 @@ def test_attacks_are_spread_by_threat():
 
 
 def test_a_taunt_draws_attacks_for_a_while():
-    taunt = trait(
+    taunt = passive(
         {
             "on": "combat_start",
             "effects": [{"type": "modify", "stat": "threat", "multiply": 1e9, "duration": 50}],
@@ -207,7 +207,7 @@ def set_targeting(on: str, prefer: str, **fields: Any) -> dict[str, Any]:
 
 
 def test_targeting_can_change_during_a_fight():
-    vengeful = trait(
+    vengeful = passive(
         set_targeting("damage_taken", "most_damage", strength=1e9, health_below=50, max_fires=1)
     )
     team = [fighter("A"), fighter("B", weapons=(gun(damage=100),))]
@@ -229,7 +229,7 @@ def test_targeting_can_change_during_a_fight():
 
 
 def test_the_newest_targeting_counts_and_gives_way_when_it_runs_out():
-    card = trait(
+    card = passive(
         set_targeting("combat_start", "last_target", duration=20),
         set_targeting("combat_start", "lowest_health", duration=10),
     )
@@ -245,7 +245,7 @@ def test_the_newest_targeting_counts_and_gives_way_when_it_runs_out():
 
 
 def test_the_same_effect_twice_ends_twice():
-    again = trait(set_targeting("after_attack", "last_target", duration=1.5))
+    again = passive(set_targeting("after_attack", "last_target", duration=1.5))
     combat = Combat([[fighter("A")], [boss(again)]], RULES, random.Random(1))
     combat.advance(2)
     assert len(combat.fighters[1].targeting) == 2
@@ -254,7 +254,7 @@ def test_the_same_effect_twice_ends_twice():
 
 
 def test_a_lasting_targeting_replaces_those_before_it():
-    card = trait(
+    card = passive(
         set_targeting("combat_start", "last_target", duration=5),
         set_targeting("combat_start", "none"),
     )
@@ -291,7 +291,7 @@ def test_broken_targeting_is_refused(targeting: dict[str, Any]):
 def test_threat_never_concerns_a_weapon():
     effect = {"type": "modify", "stat": "threat", "add": 1}
     with pytest.raises(ValidationError, match="can't filter weapons"):
-        trait({"on": "hit", "effects": [effect | {"weapon_types": ["rifle"]}]})
+        passive({"on": "hit", "effects": [effect | {"weapon_types": ["rifle"]}]})
 
     def loud(**fields: Any) -> WeaponCard:
         rules = [{"on": "hit", "effects": [effect | fields]}]

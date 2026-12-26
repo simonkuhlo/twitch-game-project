@@ -10,6 +10,7 @@ import { html, render } from "/static/common/kit.js";
 const DEAD_STAYS_S = 1.5; // then a living fighter gets the place among the detailed ones
 const SHOT_MS = 140;
 const NUMBER_MS = 1000;
+const USED_MS = 1200;
 const ONE_NUMBER_MS = 300; // damage within this time is added up, or nobody could read it
 const TOO_LATE_S = 1; // e.g. while OBS didn't show the page: no effects for what is long over
 const FADE_MS = 500;
@@ -95,6 +96,10 @@ const STYLE = `
 }
 .boss-fight .number.boss { font-size: 2.4em; }
 .boss-fight .number.heal { color: var(--tg-success); }
+.boss-fight .used {
+  padding: 0.1em 0.5em; border-radius: var(--tg-radius); background: var(--tg-panel);
+  color: var(--tg-accent); font-size: 1.1em; font-weight: bold; white-space: nowrap;
+}
 `;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -234,6 +239,23 @@ class Effects {
     );
   }
 
+  // The name of the action card a fighter uses, on the edge of their box: above the boss, below
+  // the others, where it covers neither name nor health.
+  used(id, name) {
+    const place = this.#middle(id);
+    if (!place || place.compact) return;
+    const element = this.#add("used");
+    element.textContent = name;
+    const at = `translate(${place.x}px, ${place.y + (id === "boss" ? -place.height : place.height) / 2}px) translate(-50%, -50%)`;
+    const frames = [
+      { transform: `${at} scale(0.6)`, opacity: 0 },
+      { transform: at, opacity: 1, offset: 0.15 },
+      { transform: at, opacity: 1, offset: 0.8 },
+      { transform: at, opacity: 0 },
+    ];
+    this.#play(element, frames, { duration: USED_MS });
+  }
+
   #add(className) {
     const element = document.createElement("div");
     element.className = className;
@@ -254,6 +276,7 @@ class Effects {
       x: left - box.left - this.#box.clientLeft + width / 2,
       y: top - box.top - this.#box.clientTop + height / 2,
       width,
+      height,
       compact: element.parentElement.classList.contains("compact"),
     };
   }
@@ -312,6 +335,7 @@ export function start({ element, state: first, assets, clock }) {
     drawSoon();
     if (clock.time - event.t > TOO_LATE_S) return;
     if (event.type === "attack") effects.shot(event.by, event.fighter, event.outcome);
+    if (event.type === "action") effects.used(event.fighter, event.name);
     if (event.amount > 0) {
       effects.number(event.fighter, event.amount, event.type === "heal" ? "heal" : "damage");
     }

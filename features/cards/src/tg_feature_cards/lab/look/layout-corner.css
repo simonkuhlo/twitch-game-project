@@ -25,10 +25,10 @@
 .duel-info { top: 70px; left: -120px; width: 240px; text-align: center; }
 .duel-name { font-size: 22px; }
 /* Many cards share the width: they get smaller instead of leaving the box. */
-:is(.duel-weapons, .duel-traits) { gap: 6px; }
-.duel-weapons > .duel-tile { flex: 0 1 48px; height: auto; aspect-ratio: 1; }
-.duel-traits > .duel-tile { flex: 0 1 28px; height: auto; aspect-ratio: 1; }
-/* No room beside the fighter: traits are small and below each other, next to the portrait. */
+:is(.duel-action-cards, .duel-passives) { gap: 6px; }
+.duel-action-cards > .duel-tile { flex: 0 1 48px; height: auto; aspect-ratio: 1; }
+.duel-passives > .duel-tile { flex: 0 1 28px; height: auto; aspect-ratio: 1; }
+/* No room beside the fighter: the other cards are small and below each other, next to the portrait. */
 .duel-flash { scale: 0.7; }
 .duel-flash:not([data-lane="0"]) {
   left: calc(var(--toward) * 68px - 44px);

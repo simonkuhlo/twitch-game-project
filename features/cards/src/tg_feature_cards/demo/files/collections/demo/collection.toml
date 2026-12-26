@@ -3,7 +3,7 @@
 name = "Demo"
 author = "Tests"
 weapon_types = ["rifle", "revolver", "pistol", "shotgun", "arrow", "melee"]
-action_types = ["single", "double", "triple"]
+fire_modes = ["single", "double", "triple"]
 
 [rarities.common]
 name = "Common"
@@ -31,19 +31,19 @@ rarity = "common"
 id = "weapons"
 name = "Weapons"
 amount = 3
-kinds = ["weapon"]
+kinds = ["weapon", "action"]
 
 [[cards.slots]]
-id = "traits"
-name = "Traits"
+id = "passives"
+name = "Passives"
 amount = 3
-kinds = ["trait"]
+kinds = ["passive"]
 
 [[cards.slots]]
-id = "burn_traits"
-name = "Burn traits"
+id = "consumables"
+name = "Consumables"
 amount = 3
-kinds = ["burn_trait"]
+kinds = ["consumable"]
 
 [[cards.slots]]
 id = "universal"
@@ -66,19 +66,19 @@ rarity = "rare"
 id = "weapons"
 name = "Weapons"
 amount = 2
-kinds = ["weapon"]
+kinds = ["weapon", "action"]
 
 [[cards.slots]]
-id = "traits"
-name = "Traits"
+id = "passives"
+name = "Passives"
 amount = 4
-kinds = ["trait"]
+kinds = ["passive"]
 
 [[cards.slots]]
-id = "burn_traits"
-name = "Burn traits"
+id = "consumables"
+name = "Consumables"
 amount = 2
-kinds = ["burn_trait"]
+kinds = ["consumable"]
 
 [[cards.slots]]
 id = "universal"
@@ -101,19 +101,19 @@ rarity = "epic"
 id = "weapons"
 name = "Weapons"
 amount = 3
-kinds = ["weapon"]
+kinds = ["weapon", "action"]
 
 [[cards.slots]]
-id = "traits"
-name = "Traits"
+id = "passives"
+name = "Passives"
 amount = 2
-kinds = ["trait"]
+kinds = ["passive"]
 
 [[cards.slots]]
-id = "burn_traits"
-name = "Burn traits"
+id = "consumables"
+name = "Consumables"
 amount = 2
-kinds = ["burn_trait"]
+kinds = ["consumable"]
 
 [[cards.slots]]
 id = "universal"
@@ -148,19 +148,19 @@ rarity = "rare"
 id = "weapons"
 name = "Weapons"
 amount = 3
-kinds = ["weapon"]
+kinds = ["weapon", "action"]
 
 [[cards.slots]]
-id = "traits"
-name = "Traits"
+id = "passives"
+name = "Passives"
 amount = 3
-kinds = ["trait"]
+kinds = ["passive"]
 
 [[cards.slots]]
-id = "burn_traits"
-name = "Burn traits"
+id = "consumables"
+name = "Consumables"
 amount = 1
-kinds = ["burn_trait"]
+kinds = ["consumable"]
 
 [[cards.slots]]
 id = "universal"
@@ -199,11 +199,11 @@ description = "A small boss, to try boss fights out."
 id = "weapons"
 name = "Weapons"
 amount = 3
-kinds = ["weapon"]
+kinds = ["weapon", "action"]
 
 [[cards.slots]]
-id = "traits"
-name = "Traits"
+id = "passives"
+name = "Passives"
 amount = 2
 
 [cards.stats]
@@ -218,7 +218,7 @@ name = "Pocket Pistol"
 kind = "weapon"
 rarity = "common"
 weapon_type = "pistol"
-action_type = "single"
+fire_mode = "single"
 damage = 8
 accuracy = 75
 cycle_time = 0.4
@@ -232,7 +232,7 @@ name = "Rusty Revolver"
 kind = "weapon"
 rarity = "common"
 weapon_type = "revolver"
-action_type = "double"
+fire_mode = "double"
 damage = 12
 accuracy = 70
 cycle_time = 0.6
@@ -246,7 +246,7 @@ name = "Sawed-off Shotgun"
 kind = "weapon"
 rarity = "common"
 weapon_type = "shotgun"
-action_type = "double"
+fire_mode = "double"
 damage = 25
 accuracy = 55
 cycle_time = 0.8
@@ -260,7 +260,7 @@ name = "Bowie Knife"
 kind = "weapon"
 rarity = "common"
 weapon_type = "melee"
-action_type = "single"
+fire_mode = "single"
 damage = 6
 accuracy = 90
 cycle_time = 0.5
@@ -274,7 +274,7 @@ name = "Hunting Rifle"
 kind = "weapon"
 rarity = "uncommon"
 weapon_type = "rifle"
-action_type = "single"
+fire_mode = "single"
 damage = 30
 accuracy = 85
 cycle_time = 1.5
@@ -288,7 +288,7 @@ name = "Longbow"
 kind = "weapon"
 rarity = "uncommon"
 weapon_type = "arrow"
-action_type = "single"
+fire_mode = "single"
 damage = 18
 accuracy = 80
 cycle_time = 0.2
@@ -302,7 +302,7 @@ name = "Marksman Rifle"
 kind = "weapon"
 rarity = "rare"
 weapon_type = "rifle"
-action_type = "single"
+fire_mode = "single"
 damage = 40
 accuracy = 90
 cycle_time = 1.8
@@ -316,7 +316,7 @@ name = "Golden Revolver"
 kind = "weapon"
 rarity = "epic"
 weapon_type = "revolver"
-action_type = "double"
+fire_mode = "double"
 damage = 18
 accuracy = 80
 cycle_time = 0.5
@@ -330,7 +330,7 @@ name = "Heirloom Rifle"
 kind = "weapon"
 rarity = "rare"
 weapon_type = "rifle"
-action_type = "single"
+fire_mode = "single"
 damage = 24
 accuracy = 85
 cycle_time = 1.4
@@ -365,7 +365,7 @@ name = "Parade Sabre"
 kind = "weapon"
 rarity = "uncommon"
 weapon_type = "melee"
-action_type = "single"
+fire_mode = "single"
 damage = 7
 accuracy = 85
 cycle_time = 0.6
@@ -392,7 +392,7 @@ name = "Backup Derringer"
 kind = "weapon"
 rarity = "uncommon"
 weapon_type = "pistol"
-action_type = "double"
+fire_mode = "double"
 damage = 26
 accuracy = 70
 cycle_time = 0.4
@@ -416,9 +416,38 @@ stack = "covering_fire"
 max_stacks = 4
 
 [[cards]]
+id = "field_dressing"
+name = "Field Dressing"
+description = "Bandages for 25 health."
+kind = "action"
+rarity = "common"
+cycle_time = 3
+health_below = 60
+max_uses = 2
+effects = [{ type = "heal", amount = 25 }]
+
+[[cards]]
+id = "dynamite"
+name = "Dynamite"
+description = "15 damage to every enemy. The fuse takes its time."
+kind = "action"
+rarity = "rare"
+cycle_time = 8
+initial_cooldown = 5
+effects = [{ type = "damage", amount = 15, target = "enemies" }]
+
+[cards.passive]
+name = "Short Fuse"
+description = "Every hit you take makes you throw the next one sooner."
+
+[[cards.passive.rules]]
+on = "damage_taken"
+effects = [{ type = "modify", stat = "cycle_time", multiply = 0.9 }]
+
+[[cards]]
 id = "quick_hand"
 name = "Quick Hand"
-kind = "trait"
+kind = "passive"
 rarity = "uncommon"
 description = "Makes your action rate faster."
 
@@ -433,7 +462,7 @@ multiply = 0.8
 [[cards]]
 id = "scoped_weapon"
 name = "Scoped Weapon"
-kind = "trait"
+kind = "passive"
 rarity = "uncommon"
 description = "Increases rifle accuracy and crit chance, but slows your action rate."
 
@@ -460,7 +489,7 @@ multiply = 1.15
 [[cards]]
 id = "fanning"
 name = "Fanning"
-kind = "trait"
+kind = "passive"
 rarity = "rare"
 description = "Double action revolvers fire much faster, but less accurately."
 
@@ -472,26 +501,26 @@ type = "modify"
 stat = "action_rate"
 multiply = 0.5
 weapon_types = ["revolver"]
-action_types = ["double"]
+fire_modes = ["double"]
 
 [[cards.rules.effects]]
 type = "modify"
 stat = "cycle_time"
 multiply = 0.5
 weapon_types = ["revolver"]
-action_types = ["double"]
+fire_modes = ["double"]
 
 [[cards.rules.effects]]
 type = "modify"
 stat = "weapon_accuracy"
 multiply = 0.7
 weapon_types = ["revolver"]
-action_types = ["double"]
+fire_modes = ["double"]
 
 [[cards]]
 id = "unnamed"
 name = "Unnamed"
-kind = "trait"
+kind = "passive"
 rarity = "rare"
 description = "Every hit raises your crit chance; a miss resets it."
 
@@ -515,7 +544,7 @@ stack = "unnamed"
 [[cards]]
 id = "thick_skull"
 name = "Thick Skull"
-kind = "trait"
+kind = "passive"
 rarity = "rare"
 description = "The first critical hit against you in every fight deals no damage. Not used up."
 
@@ -529,7 +558,7 @@ type = "block"
 [[cards]]
 id = "smoke_bomb"
 name = "Smoke Bomb"
-kind = "burn_trait"
+kind = "consumable"
 rarity = "uncommon"
 description = "At the start of combat, your enemies' accuracy drops for 3 seconds. Used up."
 
@@ -546,7 +575,7 @@ target = "enemies"
 [[cards]]
 id = "resilience"
 name = "Resilience"
-kind = "burn_trait"
+kind = "consumable"
 rarity = "epic"
 description = "An attack that would kill you leaves you at 1 health instead. Used up."
 
@@ -590,7 +619,7 @@ epic = 3
 [[packs]]
 id = "tricks"
 name = "Bag of Tricks"
-kinds = ["trait", "burn_trait"]
+kinds = ["passive", "consumable"]
 
 [packs.amounts]
 1 = 70
