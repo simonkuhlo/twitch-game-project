@@ -179,14 +179,16 @@ class CurrentSceneRequested(Event):
 
 
 class ScenarioChanged(Event):
-    """The active scenario changed (or is being reported). ``None``: no scenario is active.
+    """The active scenario or its available actions changed (or are being reported). ``None``: no
+    scenario is active.
 
     Gateways make exactly these triggers available on their platform and disable all others.
     """
 
     scenario: str | None
     actions: tuple[str, ...]
-    """Fully qualified keys of all actions available now, with or without triggers."""
+    """Fully qualified keys of all actions available now, with or without triggers: those the
+    scenario offers, without those their feature has switched off."""
     bindings: tuple[ActionTriggerBinding, ...]
 
 

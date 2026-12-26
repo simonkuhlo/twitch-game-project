@@ -25,6 +25,7 @@ class DuelTexts(StrictModel):
     nothing_to_accept: str = "{viewer}, there is no challenge for you right now."
     declined: str = "{target} declined {challenger}'s challenge."
     busy: str = "{viewer}, the arena is full. Try again in a moment."
+    paused: str = "{viewer}, there are no duels during a boss fight."
     starting: str = "⚔️ {a} vs {b}: the duel begins!"
     """Posted when the replay starts in the overlay."""
     won: str = "🏆 {winner} defeats {loser}!{burned}"
@@ -48,6 +49,7 @@ class DuelTexts(StrictModel):
             self.nothing_to_accept.format(viewer="v")
             self.declined.format(challenger="c", target="t")
             self.busy.format(viewer="v")
+            self.paused.format(viewer="v")
             self.starting.format(a="a", b="b")
             self.won.format(winner="w", loser="l", burned="")
             self.draw.format(a="a", b="b", burned="")

@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from tg_contracts import ActionTriggered, CompleteRedemption, SendChatMessage
 from tg_feature_cards import store
 from tg_feature_cards.admin import admin_router
+from tg_feature_cards.bosses.fight import JOIN, OPEN, setup_boss_fights
 from tg_feature_cards.chat import format_loadout, format_player_page, format_player_page_unavailable
 from tg_feature_cards.collections.api import collections_router
 from tg_feature_cards.collections.library import Assembled, CollectionLibrary, assemble_feature
@@ -109,6 +110,8 @@ def _set_up_without_cards(
 
     for name in ctx.feature.config.actions:
         ctx.action(name, refuse)
+    for name in (OPEN, JOIN):  # only offered while a boss fight is possible
+        ctx.switch_action(name, on=False)
 
 
 def setup(ctx: FeatureContext[CardsSettings]) -> None:
@@ -143,7 +146,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             color_of=lambda card: settings.rarities[card.rarity].color,
         )
 
-    replays = setup_duels(
+    duels = setup_duels(
         ctx,
         settings,
         settings.combat,
@@ -152,6 +155,8 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         storage,
         auto_equip=settings.auto_equip,
     )
+
+    boss_fights = setup_boss_fights(ctx, storage, settings, duels)
 
     async def preview_pack(*, viewer: str, pack: Pack, cards: Sequence[Card]) -> None:
         pages = -(-len(cards) // settings.reveal.cards_per_page)
@@ -165,7 +170,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
     ) -> None:
         cue, duration_ms = duel_cue(result, fighters, replay)
-        await replays.add_preview(cue=cue, duration_ms=duration_ms)
+        await duels.replays.add_preview(cue=cue, duration_ms=duration_ms)
 
     router = admin_router(
         settings,
@@ -174,6 +179,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         preview_pack=preview_pack,
         preview_duel=preview_duel,
         access=ctx,
+        boss_fights=boss_fights,
     )
     router.include_router(_collections(ctx, library, assembled, storage))
     labels = settings.admin_labels
@@ -185,6 +191,7 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             labels.inventory_tab: "player/inventory.js",
             labels.characters_tab: "player/characters.js",
             labels.duels_tab: "player/duels.js",
+            labels.boss_fights_tab: "player/boss_fights.js",
         },
         find_players=find_players,
         columns={
@@ -192,7 +199,10 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             "won": labels.wins_column,
             "lost": labels.losses_column,
         },
-        pages={settings.catalog_title: "catalog.js"},
+        pages={
+            settings.boss_fight_title: "boss_fight.js",
+            settings.catalog_title: "catalog.js",
+        },
         tools={
             settings.balancing_title: "balance.js",
             settings.simulators_title: "simulators.js",

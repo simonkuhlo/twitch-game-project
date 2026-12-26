@@ -1,0 +1,32 @@
+"""The boss fight as it is now, for the admin area."""
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+class BossFighterStatus(BaseModel):
+    id: str
+    name: str
+    character: str
+    """Name of their character."""
+    health: float | None
+    """``None`` before the fight."""
+    max_health: float | None
+
+
+class BossFightStatus(BaseModel):
+    boss: str | None
+    """Name of the boss; ``None``: none is set, so there can't be a boss fight."""
+    phase: Literal["none", "sign_up", "waiting", "fight", "over"]
+    """``waiting``: for the last duel replays. ``over``: the result is shown, or it is just being
+    cancelled; the next fight is possible once this is ``none``."""
+    paused: bool = False
+    seconds_left: float | None = None
+    """Until the fight starts, or until its time limit."""
+    boss_health: float | None = None
+    boss_max_health: float | None = None
+    fighters: list[BossFighterStatus] = []
+    """In the order they joined."""
+    places: int
+    """``max_fighters``."""

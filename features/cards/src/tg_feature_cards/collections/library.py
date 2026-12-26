@@ -22,6 +22,7 @@ from tg_contracts import TriggerSpec
 from tg_feature_cards.collections.rewards import OPEN_PACK
 from tg_feature_cards.collections.sharing import COLLECTION_FILE, allowed_image, collection_toml
 from tg_feature_cards.domain.base import ID_PATTERN, collection_of
+from tg_feature_cards.domain.characters import loadout_problems
 from tg_feature_cards.domain.collections import COLLECTIONS_FOLDER, Collection, merge
 from tg_feature_cards.settings import CardsGame, CardsRules, CardsSettings
 from tg_runtime import ConfigError, LoadedFeature
@@ -239,11 +240,20 @@ def assemble(
     default = settings.default_character
     if default is not None and not usable("settings.default_character", default, set(characters)):
         default = None
+    boss_fight = settings.boss_fight
+    if boss_fight.boss is not None:
+        there = usable("settings.boss_fight.boss", boss_fight.boss, set(characters))
+        for group, ids in boss_fight.loadout.items():
+            for card_id in ids:
+                there &= usable(f"settings.boss_fight.loadout.{group}", card_id, card_ids)
+        if not there:
+            boss_fight = boss_fight.model_copy(update={"boss": None})
     if not characters:
         warnings.append("No enabled collection has a character, so the card game is not set up")
         return Assembled(None, enabled, warnings)
 
     rules: dict[str, Any] = {name: getattr(settings, name) for name in CardsRules.model_fields}
+    rules["boss_fight"] = boss_fight
     try:
         game = CardsGame(
             **rules,
@@ -253,4 +263,8 @@ def assemble(
         )
     except ValidationError as error:
         raise ConfigError(format_validation_error(error, "the enabled collections")) from error
+    if boss_fight.boss is not None:
+        boss = game.character_by_id[boss_fight.boss]
+        if found := loadout_problems(boss, boss_fight.loadout, None, game.card_by_id):
+            raise ConfigError(f"settings.boss_fight.loadout: {' '.join(found)}")
     return Assembled(game, enabled, warnings)

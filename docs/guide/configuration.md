@@ -124,6 +124,8 @@ What happens on a scene switch:
 - **Into a scene of no scenario:** the `fallback` becomes active, or nothing.
 - **Into another scene of the same scenario:** nothing changes.
 
+A feature can also switch off some of its actions for a while, e.g. those that only make sense while something is running. Listing an action here means it is available whenever its feature allows it.
+
 An action triggered while it isn't available is ignored. If it was a channel point redemption, the points are refunded.
 
 ## `obs.toml`

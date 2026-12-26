@@ -186,6 +186,23 @@ async def test_unconfigured_action_or_cue_is_an_error(tmp_path: Path, config_dir
         await ctx.play_cue("typo")
 
 
+def test_switching_actions_reports_only_changes(tmp_path: Path, config_dir: Path):
+    loaded = make_feature(tmp_path).load(ConfigStore(config_dir, environ={}))
+    switches: list[set[str]] = []
+    ctx = FeatureContext(
+        loaded, InMemoryBus(), on_switched=lambda: switches.append(set(ctx.switched_off))
+    )
+
+    ctx.switch_action("wave", on=True)  # on from the start
+    ctx.switch_action("wave", on=False)
+    ctx.switch_action("wave", on=False)
+    ctx.switch_action("wave", on=True)
+
+    assert switches == [{"demo.wave"}, set()]
+    with pytest.raises(ConfigError, match="no action 'typo'"):
+        ctx.switch_action("typo", on=False)
+
+
 async def test_spawned_tasks_run_and_are_cancelled_on_close(
     tmp_path: Path, config_dir: Path, caplog: pytest.LogCaptureFixture
 ):

@@ -177,3 +177,58 @@ async def test_duel_history_and_deleting_duels(client: httpx2.AsyncClient, stora
     data = (await client.delete(f"{URL}/duels")).json()
     assert data["duels"] == []
     assert data["stats"] == {"wins": 0, "losses": 0, "draws": 0}
+
+
+async def boss_fight(storage: FeatureStorage, day: int, *fighters: Viewer) -> None:
+    record = store.BossFightRecord(
+        fought_at=f"2026-12-0{day}T10:00:00+00:00",
+        seed=1,
+        boss="survivor",
+        outcome="lost",
+        duration=80,
+        boss_health=30,
+        boss_max_health=120,
+        fighters=tuple(
+            store.BossFighterRecord(
+                player_id=f.id, character="gunslinger", joined_at=5 * i, health=0
+            )
+            for i, f in enumerate(fighters)
+        ),
+    )
+    await storage.run(lambda db: store.record_boss_fight(db, record))
+
+
+async def test_boss_fights_are_listed_and_deleted_per_player(
+    client: httpx2.AsyncClient, storage: FeatureStorage
+):
+    await boss_fight(storage, 1, BOB, ALICE)
+    await boss_fight(storage, 2, ALICE)
+    await boss_fight(storage, 3, BOB)
+
+    data = (await client.get(URL)).json()
+    assert data["boss_fights_shown"] == 50
+    latest, first = data["boss_fights"]
+    assert (latest["fighters"], latest["joined_at"]) == (1, 0)
+    assert first == {
+        "id": first["id"],
+        "fought_at": "2026-12-01T10:00:00+00:00",
+        "boss": "Survivor",
+        "outcome": "lost",
+        "duration": 80,
+        "boss_health": 30,
+        "boss_max_health": 120,
+        "fighters": 2,
+        "character": "Gunslinger",
+        "joined_at": 5,
+        "health": 0,
+    }
+
+    data = (await client.delete(f"{URL}/boss_fights/{first['id']}")).json()
+    assert [f["id"] for f in data["boss_fights"]] == [latest["id"]]
+    assert (await client.delete(f"{URL}/boss_fights/{first['id']}")).status_code == 404
+    bobs = (await client.get(f"/admin/players/{BOB.id}")).json()["boss_fights"]
+    assert [f["fighters"] for f in bobs] == [1, 1], "the others keep theirs"
+
+    assert (await client.delete(f"{URL}/boss_fights")).json()["boss_fights"] == []
+    left = await storage.run(lambda db: db.execute("SELECT COUNT(*) FROM boss_fights").fetchone())
+    assert left == (2,), "a fight without fighters is gone"

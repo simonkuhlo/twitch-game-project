@@ -149,6 +149,7 @@ The overlay's countdown (`services/overlay/src/tg_overlay/countdown.py` and `ass
 | `ctx.key` | The feature key |
 | `ctx.settings` | The validated settings model instance (type `S`) |
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
+| `ctx.switch_action(name, on=...)` | Make an action available or not while the game runs, see [below](#switching-actions-on-and-off) |
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
 | `await ctx.start_live_cue(name, *, clock=None, **state)` | Show `[live_cues.<name>]` until it is ended; returns a `LiveCue`. See [below](#live-cues) |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
@@ -173,6 +174,27 @@ If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; pu
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
 
 `event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
+
+### Switching actions on and off
+
+Some actions only make sense at certain times, e.g. joining something that is running right now. Switch such an action off in `setup`, and on when its time comes:
+
+```python
+def setup(ctx: FeatureContext[RaceSettings]) -> None:
+    ctx.action("join", join)
+    ctx.switch_action("join", on=False)  # until a race starts
+
+
+# later, when a race starts:
+ctx.switch_action("join", on=True)
+ctx.switch_action("practice", on=False)
+```
+
+- An action is available only if it is switched on **and** the active [scenario](../guide/configuration.md#scenariostoml) offers it. Every action is on until the feature switches it off; this isn't remembered across restarts.
+- The switch applies at once: the handler isn't called while the action is off. Its reward and chat command follow in the background. `switch_action` isn't `async` and never waits for Twitch, which takes a moment to show or hide a reward.
+- So a viewer may still redeem a reward that was just switched off. The game host refunds it; the feature has nothing to do.
+- Redemptions the handler accepted *before* the switch stay the feature's to complete or refund.
+- An action with `enabled = false` in the config stays off whatever the feature switches.
 
 ### Checking the configuration
 

@@ -328,14 +328,6 @@ def _fighter_data(
     }
 
 
-def _outcome(attack: Attack) -> Literal["miss", "blocked", "crit", "hit"]:
-    if not attack.hit:
-        return "miss"
-    if attack.blocked:
-        return "blocked"
-    return "crit" if attack.crit else "hit"
-
-
 def replay_data(
     result: CombatResult,
     fighters: Sequence[Combatant],
@@ -388,7 +380,7 @@ def replay_data(
         attacks.append(
             {
                 "at_ms": clock.at(event.t),
-                "outcome": _outcome(event),
+                "outcome": event.outcome,
                 "fighter_image": image_of(combatants[event.fighter].character),
                 "weapon_image": image_of(weapon),
                 "weapon_type": weapon.weapon_type if isinstance(weapon, WeaponCard) else "",

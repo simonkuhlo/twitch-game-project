@@ -1,6 +1,6 @@
 # Cards
 
-The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76 and later rows about cards).
+The card game. Viewers open **packs** with channel points, collect **cards** (characters included) and equip them on their **character**. On the [player page](../../docs/guide/player-page.md) they choose one of their characters and equip cards. Viewers **duel** each other from chat: the [combat engine](#combat) simulates the fight and the overlay replays it ([Duels](#duels)). Together they fight a boss in real time ([Boss fights](#boss-fights)); the [`tgame-duel`](#dev-command-tgame-duel) dev command simulates fights without the rest of the system. Why it works the way it does is in the [decisions](../../docs/decisions.md) (#41–#76 and later rows about cards).
 
 | | |
 |---|---|
@@ -292,7 +292,7 @@ Default trigger: chat command **`!loadout`**. Dev console: `show_loadout Alice`.
 
 `!duel @name` challenges a viewer; `!duel` alone, or the channel point reward, is an **open challenge**: the viewer waits for anyone. If somebody who fits waits already, the two are matched and fight at once, see [Duels](#duels). Refused (with a chat reply) if the viewer names themselves or someone who has never played, has no weapon equipped, is still in their `cooldown` and nobody fits, or if somebody fits but the arena is full (`max_waiting`). A new challenge replaces the viewer's pending one.
 
-Redemptions are **fulfilled when the viewer gets a duel**, by a match or because someone accepts. In every other case the points are refunded: refused, declined, replaced by a new challenge, nobody came within `challenge_timeout`, or the system (or its Twitch service) is stopped. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
+Redemptions are **fulfilled when the viewer gets a duel**, by a match or because someone accepts. In every other case the points are refunded: refused, declined, replaced by a new challenge, nobody came within `challenge_timeout`, a [boss fight](#boss-fights) opens, or the system (or its Twitch service) is stopped. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
 
 Default triggers: chat command **`!duel`** and the channel point reward **Wait for a duel** (100 points). To change the reward's title or cost, or to remove it, edit the action's triggers in the manager's settings or `config/features/cards.toml`. The list there replaces the default one, so keep the command in it:
 
@@ -307,7 +307,7 @@ title = "Wait for a duel"
 cost = 250
 ```
 
-The reward is on your channel whenever the action is available, also before you have any cards; redeeming it is refunded then. A reward with `requires_input = true` works like `!duel @name`: the viewer types who they challenge.
+The reward is on your channel whenever the action is available (not during a boss fight), also before you have any cards; redeeming it is refunded then. A reward with `requires_input = true` works like `!duel @name`: the viewer types who they challenge.
 
 Dev console: `duel Alice @bob`, `duel Alice`.
 
@@ -343,6 +343,20 @@ Replies with the `leaderboard_size` players with the most wins (then fewest loss
 
 Default trigger: chat command **`!leaderboard`**.
 
+### `cards.open_boss_fight`
+
+Opens the sign-up for a [boss fight](#boss-fights). Available while a `boss` is set and no boss fight is going on. A redemption is fulfilled at once.
+
+Usually you open it on the admin area's [Boss fight](#boss-fight-page) page instead. No default triggers: whoever can use a command or reward for this action can start a boss fight. Dev console: `open_boss_fight`.
+
+### `cards.join_boss_fight`
+
+The viewer joins the [boss fight](#boss-fights): during the sign-up, or later while the fight runs. Refused with a chat message if they take part already (each viewer joins once per fight, also after dying), have no weapon equipped, or the fight is full.
+
+The action, and with it the reward, is available **only from the sign-up to the end of the fight**, and not while it is full. Redemptions are **fulfilled when the fight has ended**. The points are refunded if the viewer is refused or no longer has a weapon when the fight starts, if the fight fails, or if the system (or its Twitch service) is stopped. If only the Twitch service is restarted, the fight goes on, and who was refunded still takes part. Only after a crash do you have to [refund by hand](../../docs/guide/twitch.md#redemptions-are-handled-exactly-once).
+
+Default trigger: the channel point reward **Join boss fight** (100 points). Change it like [the reward for duels](#cardsduel). Dev console: `join_boss_fight Alice`.
+
 ## Pack rolls
 
 A pack first rolls **how many cards** (`amounts`, a weight per count). Then each card is rolled in two steps:
@@ -373,13 +387,31 @@ Loadouts are stored by card and slot group `id`. If the config changes (a card o
 4. **Replay.** The [`cards.duel`](#cardsduel) cue replays the fight in the overlay. Replays play **one after another**: at most `max_waiting` wait while one plays; accepting more is refused ("the arena is full"). Chat gets `starting` when a replay begins and the result (`won` or `draw`) when it ends, so chat doesn't spoil the fight. `!duelstats` already counts a duel whose replay is still waiting.
 5. **Glory only.** Duels change no cards except used-up burn traits; they count wins, losses and draws.
 
+**During a [boss fight](#boss-fights)**, from the opening of its sign-up to its end, there are no duels: the actions `duel`, `accept_duel` and `decline_duel` are off, and so is the reward. Challenges that wait when the sign-up opens are cancelled, and paid ones refunded. Duels fought before are still shown, before the boss fight starts. The admin area plays no test duels meanwhile.
+
 **Replay speed** is set in `[settings.duels.replay]`: `speed = 1` replays in real combat time (the default), `speed = 2` twice as fast. With `max_seconds` set, longer fights are sped up so the fight part takes at most that long.
 
 **What the replay looks like** is up to the cue's template, which you design in the [combat lab](#combat-lab): layout, how used cards are shown, how fighters and weapons show their progress, and the look of attacks. The settings only say what the replay tells: its speed and times, what counts as fast, and what is too fast to follow. The [Simulators](#simulators) page plays a test duel with settings you haven't saved yet.
 
+## Boss fights
+
+Viewers fight a boss together, in real time. The boss is a normal character card with cards in its slots, set in [`settings.boss_fight`](#settings). It fights by the same rules as everybody else, and doesn't get stronger with more fighters.
+
+1. **Sign-up.** [`open_boss_fight`](#cardsopen_boss_fight) opens it for `sign_up_seconds`. Viewers join with the reward *Join boss fight*. There are [no duels](#duels) from now until the end. If duel replays are still playing when the time is up, the fight waits for them, and viewers can still sign up. If nobody can fight at the end, there is no fight.
+2. **Start.** Everybody who signed up fights with their active character and the loadout they have **at this moment**, so they can still change it during the sign-up. Who has no weapon equipped any more is left out and refunded, but may join again.
+3. **Joining late.** Until the end, others can join with the same reward. They enter at once, with full health and the loadout they have then ([details](#step-by-step)). There is room for `max_fighters` in total: those who died count too.
+4. **The fight** runs on the [combat engine](#combat), kept in step with the real clock. A loadout changed during the fight counts only for the next one.
+5. **The end.** The viewers win if the boss dies. The boss wins if all fighters are dead, or if it is still alive after `time_limit` seconds. If the boss and the last fighter die together, it is a draw. The fight is [stored](#data), and the burn traits that fired are used up, both or neither. The result is posted in chat and shown in the overlay for `overlay.outro_ms`. Only then are duels and the next boss fight possible.
+
+The overlay shows all of it, from the sign-up to the result, with the live cue [`cards.boss_fight`](#cardsboss_fight).
+
+The [admin area](#boss-fight-page) opens the sign-up, starts the fight before the time is up, pauses it and cancels it. During a **pause**, the time of the sign-up or the fight stands still, but viewers can still join. A **cancelled** fight has no result: everybody is refunded, no burn traits are used up, and nothing is stored.
+
+There is one boss fight at a time. It lives in memory: if the system stops, the fight is lost and everybody is refunded. A fight that doesn't reach its end is not stored and uses up no burn traits. The [admin area](#admin-area) shows the finished ones of each player.
+
 ## Combat
 
-Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings). The same engine can also run a fight [step by step](#step-by-step); no part of the game uses that yet.
+Fights are **simulated instantly** on a virtual clock and produce a **timeline** of events, which the overlay replays (see [Duels](#duels)). The engine is pure code without IO (`domain/combat/`): the same seed always gives the same fight. Rules are in [`settings.combat`](#settings). The same engine can also run a fight [step by step](#step-by-step), as [boss fights](#boss-fights) do.
 
 ### How a fight runs
 
@@ -400,6 +432,7 @@ combat = Combat(sides, rules, random.Random(seed))
 combat.advance(12.5)  # everything up to and including 12.5 s of combat time
 combat.join(fighter, side=0)  # somebody enters the running fight
 events = combat.take_events()  # what happened since the last call
+health = combat.health()  # fighter id → health and max health now
 if combat.ended:
     result = combat.result()
 ```
@@ -528,7 +561,7 @@ Effects, told apart by `type`:
 | `"set_targeting"` | `prefer` (see [Targets](#targets)), `strength` (≥ 1, default `5`), `duration` (seconds; omitted: until the fight ends) | Changes whom the owner prefers to attack. The newest one counts; when it runs out, the one before it does again, and in the end the character's own `targeting` |
 | `"block"` | | Only with `incoming_hit` / `incoming_crit`: stops that hit, so it deals no damage |
 
-**Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels), one copy each is then removed from the inventory). Each equipped copy fires on its own.
+**Burn traits** (`kind = "burn_trait"`) are used up the first time any of their rules fires: they don't fire again in that fight, and the fight's result lists them per fighter (after a [duel](#duels) or a finished [boss fight](#boss-fights), one copy each is then removed from the inventory). Each equipped copy fires on its own.
 
 An effect on the whole team, owner included, is two effects, one for `self` and one for `allies`:
 
@@ -761,12 +794,13 @@ The card only draws the card: counts (*×2*, *1 of 2 free*), buttons and drag an
 
 ## Admin area
 
-In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds four tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
+In the player page's [admin area](../../docs/guide/player-page.md#admin-area), the feature adds five tabs to every player (their names and the columns below are `admin_labels`; if other features have tabs too, `admin_title` is put in front):
 
 - **Overview**: active character, cards owned, duel results.
 - **Inventory**: the cards with their copies, editable (character cards included: setting a count gives or takes a character), filters, *Give card*, *Open pack for them*, *Take all cards*.
 - **Characters**: the characters the player can play and those whose loadout is still kept, with *Make active* (only for characters they own; a stored choice they no longer own is pointed out) and every loadout, drawn as slots like on the cards page: used and total per slot group, each card as wide as its size.
 - **Duels**: the latest `duels.admin_history` duels, to delete.
+- **Boss fights**: the latest `boss_fight.admin_history` boss fights they took part in, with the result, when they joined and whether they survived, to delete.
 
 The player list finds every player in `players` by login or display name and gets three columns: cards owned (every copy), duels won and lost. What admins see and can do is described in the guide.
 
@@ -774,14 +808,18 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 
 | Route | Body | Answer / effect |
 |-------|------|-----------------|
-| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown` |
+| `GET /players/<id>` | | `player`, `cards` (the whole catalog rarest first with `owned`, `kind` and `image` URL, then cards owned but no longer in the catalog with `known: false` and both `null`; `size` is the slots a card takes, `null` for characters), `characters` (every character: `playable`, slot groups and cleaned `loadout`), `active_character` (the one they play), `chosen_character` (the stored choice, `null` if none; differs while they don't own it), `packs`, `stats` (`wins`, `losses`, `draws`), `duels` (latest first: `id`, `fought_at`, `character`, `opponent`, `opponent_character`, `result` `win`/`loss`/`draw`, `duration`), `duels_shown`, `boss_fights` (latest first: `id`, `fought_at`, `boss`, `outcome` `won`/`lost`/`time_up`/`draw` for the viewers, `duration`, `boss_health` at the end, `boss_max_health`, `fighters` (how many), and the player's `character`, `joined_at` (combat seconds) and `health` at the end), `boss_fights_shown` |
 | `PUT /players/<id>/cards/<card>` | `{"count": n}` (0–10000) | Owns exactly `n` copies; copies no longer owned are unequipped (the last ones first). A card no longer in the catalog can only be set to 0 |
 | `POST /players/<id>/packs/<pack>` | | Rolls the pack and gives the cards like a redemption would (with `auto_equip`), but without cue or chat. Answers `{"cards": [names], "data": ...}` |
 | `PUT /players/<id>/character` | `{"character": "<id>"}` | `422` for an unknown character or one the player doesn't own |
 | `PUT /players/<id>/loadout/<character>` | `{"slots": {...}}` | Checked like the player page's; `422` with the problems |
-| `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels stay |
+| `DELETE /players/<id>/cards` | | Removes every card and loadout and forgets the chosen character; duels and boss fights stay |
 | `DELETE /players/<id>/duels/<duel>` | | Forgets one of the player's duels (both players' stats change; burned cards stay used up); `404` if it isn't theirs |
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
+| `DELETE /players/<id>/boss_fights/<fight>` | | Forgets that the player took part in this boss fight; the others keep theirs, and a fight nobody is left in is deleted (burned cards stay used up); `404` if they didn't take part |
+| `DELETE /players/<id>/boss_fights` | | The same for all of the player's boss fights |
+| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if none is set), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `places` |
+| `POST /boss_fight/<command>` | | `open`, `start`, `pause`, `resume` or `cancel`. Answers like `GET`; `409` with the reason if it isn't possible now |
 | `GET /catalog` | | For the balancing/simulator pages: `characters` (with slot groups and the `kinds` each accepts), `rarities`, `cards` (the equipable ones, rarest first, with everything the player page shows about a card), `all_cards` (every card), `packs`, `default_runs`, `max_duels`, `max_per_side` |
 | `POST /balance` | `{"contenders": [{"name", "character", "loadout": {group: [ids]}}, ...], "runs": n, "seed": s}` (2–20 contenders; `seed` optional) | `names`, `runs`, `seed`, `matchups[i][j]` (row against column: `wins`, `losses`, `draws`, `win_rate`, `average_duration`; `null` on the diagonal), `overall` per contender. `422` with the reason if a loadout breaks a rule (nobody has to own the cards) or it would be more than `balancing.max_duels` duels |
 | `POST /simulate/pack` | `{"pack": id, "viewer": name, "cards": [ids]}` (`viewer` default `"Preview"`; `cards` empty/omitted: roll from the pack) | Plays the `pack_opened` overlay cue and returns `{"pack", "viewer", "cards"}` (names). No inventory change, no redemption. `404` unknown pack, `422` unknown card ids |
@@ -811,7 +849,20 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin/` (routes of the player tabs, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/balance.js` and `pages/simulators.js` with `pages/contenders.js` (the fighters), and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
+Code: `admin/` (routes of the player tabs, Boss fight, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `boss_fights_of`, `delete_boss_fights`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/boss_fight.js`, `pages/balance.js` and `pages/simulators.js` with `pages/contenders.js` (the fighters), and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
+
+### Boss fight page
+
+The admin area's **Boss fight** page (title `boss_fight_title`) shows the current [boss fight](#boss-fights) and controls it. It has the phase, the time left, the boss's health, and everybody who takes part with their character and health, refreshed every second.
+
+| Button | When | What it does |
+|--------|------|--------------|
+| *Open sign-up* | No boss fight, and a `boss` is set | Like the action [`open_boss_fight`](#cardsopen_boss_fight) |
+| *Start now* | Sign-up, once somebody has joined | Ends the sign-up. If duel replays are still playing, the fight waits for them. Goes on if it was paused |
+| *Pause*, *Continue* | Until the end | Stops the time, and lets it go on. The overlay shows `overlay.texts.paused` |
+| *Cancel fight* | Until the end | Asks first, then ends it without a result: points back, no burn traits used up |
+
+They take effect within `step_ms`. After the end or a cancellation, the page says *Over* until the overlay has shown it (`overlay.outro_ms`); then the next one can be opened.
 
 ### Balancing
 
@@ -868,6 +919,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `player_page_url` | text (URL) or omit | none (use the player page address from `config/web.toml`) | Link the `show_inventory` command posts in chat. Set it only to override the address built from `config/web.toml` (e.g. a custom/public URL). |
 | `combat` | table | see below | Rules for every fight |
 | `duels` | table | see below | Challenges, the replay queue and speed, duel texts |
+| `boss_fight` | table | see below | The boss, sign-up, limits and texts of [boss fights](#boss-fights) |
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards, characters and packs without their own |
 | `texts` | table | see below | Chat replies and the names of card kinds |
@@ -877,6 +929,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `catalog_title` | text | `"Card catalog"` | Name of the admin area's [catalog editor](#card-catalog-editor) |
 | `setup_title` | text | `"Trading card game"` | What the [guided setup](#before-anyone-can-play) is for. The manager and the admin area show it as *Setup: Trading card game* |
 | `balancing_title` | text | `"Balancing"` | Name of the admin area's [balancing page](#balancing) |
+| `boss_fight_title` | text | `"Boss fight"` | Name of the admin area's page that controls the [boss fight](#boss-fight-page) |
 | `simulators_title` | text | `"Simulators"` | Name of the admin area's [overlay simulators](#simulators) page |
 | `balancing` | table | see below | Limits of the [balancing page](#balancing) |
 | `simulators` | table | see below | Limits of the [Simulators](#simulators) page |
@@ -908,6 +961,7 @@ The admin area's **Card catalog** page (title `catalog_title`) creates and edits
 | `inventory_tab` | `"Inventory"` | Tab with their cards |
 | `characters_tab` | `"Characters"` | Tab with their characters and loadouts |
 | `duels_tab` | `"Duels"` | Tab with their duels |
+| `boss_fights_tab` | `"Boss fights"` | Tab with their boss fights |
 | `owned_column` | `"Cards"` | Column of the player list: cards owned |
 | `wins_column` | `"Won"` | Column of the player list: duels won |
 | `losses_column` | `"Lost"` | Column of the player list: duels lost |
@@ -968,6 +1022,7 @@ What it looks like isn't a setting: see [Combat lab](#combat-lab).
 | `nothing_to_accept` | `{viewer}` | `!accept` / `!decline` without a challenge |
 | `declined` | `{challenger}`, `{target}` | A challenge was declined |
 | `busy` | `{viewer}` | The arena is full (`max_waiting`) |
+| `paused` | `{viewer}` | A viewer asked for a duel just when a boss fight opened |
 | `starting` | `{a}`, `{b}` | A replay starts in the overlay |
 | `won` | `{winner}`, `{loser}`, `{burned}` | The replay ended with a winner |
 | `draw` | `{a}`, `{b}`, `{burned}` | The replay ended in a draw |
@@ -978,6 +1033,61 @@ What it looks like isn't a setting: see [Combat lab](#combat-lab).
 | `leaderboard_empty` | | No duels yet |
 
 The defaults are in [`duels/settings.py`](src/tg_feature_cards/duels/settings.py) (class `DuelTexts`).
+
+`[settings.boss_fight]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `boss` | not set | Id of the character card that is the boss, e.g. `"western/outlaw"`. Not set: there are no boss fights. If its collection isn't enabled, that is a warning and there are none either |
+| `loadout` | `{}` | The boss's cards: slot group `id` of its character → card ids in slot order, e.g. `{ weapons = ["western/colt"] }`. They have to fit into the slots; nobody has to own them |
+| `sign_up_seconds` | `60` | How long viewers can sign up before the fight starts. It starts later if duel replays are still playing |
+| `time_limit` | `300` | Seconds the fight may take. If the boss is still alive then, it has won. Replaces `time_limit` and `time_limit_winner` of `[settings.combat]`; `min_action_rate` applies as everywhere |
+| `max_fighters` | `30` | Most viewers in one fight, those who died included |
+| `step_ms` | `200` | How often the running fight is brought up to the current time, in milliseconds (20–1000). It doesn't change the fight, only how soon its events are known. Keep it below the `buffer_ms` of the [live cue](#cardsboss_fight), or the overlay shows them late |
+| `admin_history` | `50` | Latest boss fights of a player the [admin area](#admin-area) lists (1–1000) |
+| `overlay` | see below | What the overlay shows |
+| `texts` | see below | Chat texts of boss fights |
+
+`[settings.boss_fight.overlay]`:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `detailed_fighters` | `10` | How many fighters are shown with picture and health in numbers. The others are compact: name and health bar |
+| `outro_ms` | `6000` | How long the result is shown, in milliseconds (at most `14000`: the overlay removes every live cue 15 seconds after its end) |
+| `texts` | see below | Texts in the overlay |
+
+`[settings.boss_fight.overlay.texts]`. All get `{boss}`, except `fighters`:
+
+| Key | When |
+|-----|------|
+| `sign_up` | During the sign-up |
+| `waiting` | The sign-up time is over, but duel replays are still playing |
+| `fight` | During the fight |
+| `paused` | While it is paused, instead of the one for the phase |
+| `fighters` | Always, next to the headline: `{fighters}` (how many) and `{places}` (`max_fighters`) |
+| `won`, `lost`, `time_up`, `draw` | The result, as for the chat texts below |
+| `nobody` | Nobody can fight |
+| `cancelled` | The fight failed because of an error |
+
+`[settings.boss_fight.texts]`, chat texts. `{placeholders}` are filled in; an unknown one fails at startup.
+
+| Key | Placeholders | When |
+|-----|--------------|------|
+| `sign_up` | `{boss}`, `{seconds}` | The sign-up opens |
+| `nobody` | `{boss}` | The sign-up is over and nobody can fight |
+| `waiting_for_duels` | `{boss}` | The sign-up time is over, but duel replays are still playing |
+| `started` | `{boss}`, `{fighters}` (how many) | The fight starts |
+| `won` | `{boss}`, `{survivors}` (names), `{fighters}` | The boss is dead |
+| `lost` | `{boss}`, `{fighters}` | All fighters are dead |
+| `time_up` | `{boss}`, `{fighters}` | The boss is alive after `time_limit` |
+| `draw` | `{boss}`, `{fighters}` | The boss and the last fighters died together |
+| `cancelled` | `{boss}` | The fight failed because of an error; everybody is refunded |
+| `no_fight` | `{viewer}` | Joining when there is no fight any more |
+| `already_joined` | `{viewer}` | Joining twice |
+| `full` | `{viewer}` | `max_fighters` take part |
+| `no_weapon` | `{viewer}` | Joining, or starting, without a weapon equipped |
+
+The defaults are in [`bosses/settings.py`](src/tg_feature_cards/bosses/settings.py) (classes `BossFightTexts` and `BossFightOverlayTexts`).
 
 `[settings.reveal]`:
 
@@ -1072,6 +1182,46 @@ A *progress* fills from `{{ at_ms }}` for `{{ dur_ms }}`, up to `{{ fill }}` (`1
 
 The template is one file, [`assets/cues/duel.html`](src/tg_feature_cards/assets/cues/duel.html), with style and markup. Make your own with the [combat lab](#combat-lab), or write one by hand and put it at `assets/cards/cues/duel.html`. Character images go to `assets/cards/images/`.
 
+### `cards.boss_fight`
+
+A [live cue](../../docs/guide/overlay.md#live-cues): shows a [boss fight](#boss-fights) from the opening of the sign-up to its result. The boss is on the left. Next to it are the first `detailed_fighters` who joined, with picture and health; everybody else is below them with name and health bar. If a detailed fighter dies, a living one gets the place after a moment. A shot flies from the attacker to the target (grey if it misses or is blocked, red if critical), and damage and healing appear as numbers over the boss and the detailed fighters. Damage within a short time is added up to one number. Who is dead turns grey. In the corner, the time left: until the fight starts, then until the time limit.
+
+Sizes are made for a 1920x1080 browser source and scale to others. It stays readable with 100 fighters, but takes up more of the screen the more there are.
+
+| Config (`[live_cues.boss_fight]`) | Default |
+|-----------------------------------|---------|
+| `script` | `"cues/boss_fight.js"` |
+| `buffer_ms` | `500`; keep it above `step_ms` |
+
+The state:
+
+| Key | Value |
+|-----|-------|
+| `phase` | `sign_up`, `waiting` (for the last duel replays), `fight` or `over` |
+| `outcome` | Only when `over`: `won`, `lost`, `time_up`, `draw`, `nobody` or `cancelled` |
+| `headline`, `count` | Texts from `[settings.boss_fight.overlay.texts]`, filled in |
+| `time` | When the state was like this. All times are seconds on the cue's `clock`, which starts with the sign-up |
+| `paused` | Whether the time stands still. The `clock` does too |
+| `until` | When the phase ends. Missing if nobody knows, and when `over` |
+| `boss` | A fighter, see below |
+| `fighters` | Key → fighter, in the order they joined. A key stays the same during the fight; it is no name to show |
+| `detailed_fighters`, `outro_ms` | From the settings |
+
+A fighter has `name` and `image` (below `assets`; the character's). From the start of the fight also `health`, `max_health` and `alive`.
+
+The events, each with `t` (when) and `type`. `fighter` is who it happens to: a key of `fighters`, or `boss`.
+
+| `type` | Also has |
+|--------|----------|
+| `attack` | `by` (the attacker), `outcome` (`miss`, `blocked`, `hit` or `crit`), `amount` of damage, `health` after it |
+| `damage` | `amount`, `health`: damage by a trait or passive |
+| `heal` | `amount`, `health` |
+| `saved` | `health`: a trait set it |
+| `joined` | Somebody joined late |
+| `died` | |
+
+An update brings the events since the last one, and the state after them. So show each event at its `t`, then the state at `time`, as [`boss_fight.js`](src/tg_feature_cards/assets/cues/boss_fight.js) does. To change the look, copy that file to `assets/cards/cues/boss_fight.js` in the project folder and edit the copy.
+
 ## Code layout
 
 The game's rules are a pure core; everything around it talks to Twitch, the database and the web (decision [#41](../../docs/decisions.md)).
@@ -1085,6 +1235,8 @@ src/tg_feature_cards/
   feature.py      connects everything: actions, cues, player page, admin area
   reveal.py       an opened pack → the data of the `cards.pack_opened` cue
   chat.py         chat replies from configured texts
+  replies.py      what goes back to Twitch: chat messages, fulfilled and refunded redemptions
+  fighters.py     a player as they would fight now, from the database
   store.py        the database (see Data)
   player_api.py   player page API
   saving.py       changing the feature's own settings through the manager
@@ -1095,11 +1247,15 @@ src/tg_feature_cards/
                   (admin.py: what they share)
   duels/          stream.py connects the parts: matchmaking.py: finding an opponent; waiting.py:
                   unanswered challenges and their refunds; fight.py: the fight and its result;
-                  queue.py: the replay queue; stats.py: the stats commands; chat.py: messages and
-                  redemptions; settings.py: settings and texts; replay.py: a fight's timeline → the
+                  queue.py: the replay queue; stats.py: the stats commands; chat.py: what they read
+                  from chat; settings.py: settings and texts; replay.py: a fight's timeline → the
                   data of the `cards.duel` cue; history.py: fought duels for the pages
-  admin/          the rest of the admin area's API, one module per tool: players.py, balancing.py,
-                  simulators.py (catalog.py: what they choose from)
+  bosses/         fight.py: a boss fight from sign-up to result; stage.py: what the overlay shows of
+                  it, the data of the `cards.boss_fight` live cue; history.py: fought boss
+                  fights for the admin area; status.py: the current one for the admin area;
+                  settings.py: settings and texts
+  admin/          the rest of the admin area's API, one module per tool: players.py, boss_fight.py,
+                  balancing.py, simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command
   lab/            the `tgame-combat-lab` dev command: its page, and the duel look in parts
   pages/          player page and admin modules, setup.js: the guided setup; assets/: cue templates and card images
@@ -1115,6 +1271,8 @@ src/tg_feature_cards/
 | `inventory` | player id, card `id`, count |
 | `loadouts` | player id, character `id`, slot group `id`, position, card `id` |
 | `duels` | time (UTC), the engine's random seed, both player ids and character ids, winner's player id (empty: a draw), duration in combat seconds |
+| `boss_fights` | finished boss fights: time (UTC), the engine's random seed, the boss's character id, outcome for the viewers (`won`, `lost`, `time_up`, `draw`), duration in combat seconds, the boss's health at the end and its max health |
+| `boss_fighters` | who took part: fight id, player id, character id, when they joined (combat seconds, `0`: from the start), health at the end (`0`: died) |
 
 Card and character ids are the prefixed ones (`western/colt`). Copies of cards that no enabled collection has are kept and ignored. A database from before collections is converted once, see [Moving an old card list](#moving-an-old-card-list).
 

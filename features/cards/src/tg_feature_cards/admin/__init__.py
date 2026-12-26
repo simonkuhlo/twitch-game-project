@@ -14,6 +14,11 @@ player, by id (``404`` if the feature has never seen them); changes answer with 
 - ``DELETE /players/{id}/cards``               take every card and loadout away
 - ``DELETE /players/{id}/duels/{duel}``        forget one duel (both players' stats change)
 - ``DELETE /players/{id}/duels``               forget all their duels
+- ``DELETE /players/{id}/boss_fights/{fight}`` forget that they took part in this boss fight
+- ``DELETE /players/{id}/boss_fights``         the same for all of them
+- ``GET    /boss_fight``                       the boss fight as it is now
+- ``POST   /boss_fight/{command}``             ``open``, ``start``, ``pause``, ``resume`` or
+  ``cancel`` it (``409`` if that isn't possible now)
 - ``GET    /catalog``                          characters and equipable cards, for loadouts
 - ``POST   /balance``                          simulate every pair of loadouts (see
   :class:`BalanceRequest`); ``422`` if a loadout can't be built or it's too many duels
@@ -30,9 +35,11 @@ import random
 from fastapi import APIRouter
 
 from tg_feature_cards.admin.balancing import add_balancing_routes
+from tg_feature_cards.admin.boss_fight import add_boss_fight_routes
 from tg_feature_cards.admin.catalog import add_catalog_routes
 from tg_feature_cards.admin.players import add_player_routes
 from tg_feature_cards.admin.simulators import DuelPreviewer, PackPreviewer, add_simulator_routes
+from tg_feature_cards.bosses.fight import BossFights
 from tg_feature_cards.saving import SettingsAccess
 from tg_feature_cards.settings import CardsGame
 from tg_runtime import FeatureStorage
@@ -46,6 +53,7 @@ def admin_router(
     preview_pack: PackPreviewer | None = None,
     preview_duel: DuelPreviewer | None = None,
     access: SettingsAccess | None = None,
+    boss_fights: BossFights | None = None,
 ) -> APIRouter:
     router = APIRouter()
     add_player_routes(router, settings, storage, rng)
@@ -59,6 +67,8 @@ def admin_router(
         preview_duel=preview_duel,
         access=access,
     )
+    if boss_fights is not None:
+        add_boss_fight_routes(router, boss_fights)
     return router
 
 

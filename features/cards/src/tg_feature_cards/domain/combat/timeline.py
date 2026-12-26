@@ -130,6 +130,15 @@ class Attack(_Event):
     ammo: int | None
     """Ammo left in the weapon; ``None``: never needs reloading."""
 
+    @property
+    def outcome(self) -> Literal["miss", "blocked", "crit", "hit"]:
+        """What to show of it, in one word."""
+        if not self.hit:
+            return "miss"
+        if self.blocked:
+            return "blocked"
+        return "crit" if self.crit else "hit"
+
 
 class Cycling(_Event):
     type: Literal["cycling"] = "cycling"

@@ -526,6 +526,19 @@ async def test_canceled_redemption_is_refunded(tmp_path: Path):
         assert api.redemption_updates == [(reward_id, "r-1", "CANCELED")]
 
 
+async def test_a_redemption_after_its_reward_was_disabled_still_reaches_the_game(tmp_path: Path):
+    api = FakeTwitchApi()
+    store_token(tmp_path)
+    async with running_gateway(tmp_path, api) as (bus, eventsub, triggered):
+        reward_id = next(iter(api.rewards))
+        await bus.publish(NOTHING)
+        await eventsub.notify(REDEMPTION_ADDED, redemption("r-1", reward_id))
+        await wait_for(lambda: triggered)  # the game host refunds what isn't available
+
+        assert triggered[0].action == "looter.open_chest"
+        assert triggered[0].redemption_id == "r-1"
+
+
 async def test_duplicate_notifications_are_handled_once(tmp_path: Path):
     api = FakeTwitchApi()
     store_token(tmp_path)

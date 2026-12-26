@@ -4,6 +4,7 @@ The host is deliberately ignorant of what any feature does. It only knows the ge
 feature API (settings, actions, handlers) and the scenario table from config.
 """
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Sequence
@@ -66,14 +67,29 @@ class GameHost:
             for key, action in feature.enabled_actions.items()
         }
         self._scenario: Scenario | None = None
+        self._contexts: list[FeatureContext[Any]] = []
+        self._announced: tuple[str, ...] | None = None
+        """The available actions last published; ``None`` while the host isn't serving."""
+        self._announcements: set[asyncio.Task[None]] = set()
 
     @property
     def scenario(self) -> Scenario | None:
         """The active scenario, ``None`` if none is."""
         return self._scenario
 
+    @property
+    def available_actions(self) -> tuple[str, ...]:
+        """What viewers can do now: the actions the active scenario offers, without those
+        their feature has switched off."""
+        if self._scenario is None:
+            return ()
+        return tuple(a for a in self._scenario.actions if not self._is_switched_off(a))
+
+    def _is_switched_off(self, action: str) -> bool:
+        return any(action in context.switched_off for context in self._contexts)
+
     async def run(self) -> None:
-        contexts: list[FeatureContext[Any]] = []
+        contexts = self._contexts = []
         subscriptions: list[Subscription] = []
         try:
             for feature in self._features:
@@ -108,10 +124,15 @@ class GameHost:
                         await context.report_setup(ready=guided.ready)
                 await self._serve()
         finally:
+            self._announced = None  # switches made while closing are not announced any more
             for subscription in subscriptions:
                 subscription.cancel()
+            for task in self._announcements:
+                task.cancel()
+            await asyncio.gather(*self._announcements, return_exceptions=True)
             for context in contexts:
                 await context.close()
+            self._contexts = []
             self._handlers.clear()
             self._scenario = None
 
@@ -132,7 +153,13 @@ class GameHost:
 
     def _create_context(self, feature: LoadedFeature[Any]) -> FeatureContext[Any]:
         page_url = partial(self._web.page_url, feature.key) if self._web is not None else None
-        return FeatureContext(feature, self._bus, data_dir=self._data_dir, page_url=page_url)
+        return FeatureContext(
+            feature,
+            self._bus,
+            data_dir=self._data_dir,
+            page_url=page_url,
+            on_switched=self._on_switched,
+        )
 
     def _set_up(self, feature: LoadedFeature[Any], context: FeatureContext[Any]) -> None:
         feature.definition.setup(context)
@@ -170,8 +197,23 @@ class GameHost:
     async def _on_scenario_requested(self, _: CurrentScenarioRequested) -> None:
         await self._publish_scenario()
 
+    def _on_switched(self) -> None:
+        """A feature switched an action. Announced in a task of its own: publishing takes until
+        the rewards on Twitch are updated, and the feature must not wait for that."""
+        if self._announced is None:
+            return  # still starting (the first announcement includes it), or stopping
+        task = asyncio.create_task(self._announce_switched())
+        self._announcements.add(task)
+        task.add_done_callback(self._announcements.discard)
+
+    async def _announce_switched(self) -> None:
+        # Several switches in a row are one change: the first task announces them all. Nothing
+        # to tell either if the scenario doesn't offer the action.
+        if self._announced is not None and self.available_actions != self._announced:
+            await self._publish_scenario()
+
     async def _publish_scenario(self) -> None:
-        actions = self._scenario.actions if self._scenario else ()
+        actions = self._announced = self.available_actions
         await self._bus.publish(
             ScenarioChanged(
                 scenario=self._scenario.name if self._scenario else None,
@@ -198,10 +240,13 @@ class GameHost:
         if handler is None:
             logger.warning("Ignoring unknown or disabled action %s", event.action)
             return
-        if self._scenario is None or event.action not in self._scenario.actions:
-            logger.info(
-                "Ignoring %s: not available in scenario %s", event.action, _name(self._scenario)
-            )
+        if event.action not in self.available_actions:
+            if self._is_switched_off(event.action):
+                logger.info("Ignoring %s: switched off by its feature", event.action)
+            else:
+                logger.info(
+                    "Ignoring %s: not available in scenario %s", event.action, _name(self._scenario)
+                )
             if event.redemption_id is not None:
                 # The reward was still visible (e.g. the scene just changed): refund it.
                 await self._bus.publish(

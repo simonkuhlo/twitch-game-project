@@ -12,20 +12,18 @@ from pydantic import JsonValue
 
 from tg_contracts import Viewer
 from tg_feature_cards import store
-from tg_feature_cards.domain import Catalog, Loadout
-from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, combatant, simulate
+from tg_feature_cards.domain import Catalog
+from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenge
 from tg_feature_cards.duels.queue import Replay, ReplayQueue
 from tg_feature_cards.duels.settings import DuelTexts
+from tg_feature_cards.fighters import read_fighter, read_viewer
 from tg_runtime import FeatureStorage, log_fields
 
 logger = logging.getLogger(__name__)
 
 type Fighters = tuple[Combatant, Combatant]
 """The challenger and who answers the challenge."""
-
-type PlayerView = tuple[dict[str, int], str, Loadout]
-"""What :func:`store.player_view` returns."""
 
 
 class ReplayCue(Protocol):
@@ -60,28 +58,19 @@ class Fights:
 
     async def load_fighter(self, viewer: Viewer) -> Combatant:
         """The viewer as they would fight now. New players get their starter cards."""
-
-        def view(db: sqlite3.Connection) -> PlayerView:
-            store.ensure_player(db, self._catalog, viewer, equip=self._auto_equip)
-            return store.player_view(db, self._catalog, viewer.id)
-
-        return self._fighter(await self._storage.run(view), viewer.id, viewer.display_name)
+        return await self._storage.run(
+            partial(read_viewer, catalog=self._catalog, viewer=viewer, equip=self._auto_equip)
+        )
 
     async def load_fighters(self, challenge: Challenge, viewer: Viewer) -> Fighters:
         """The challenger and ``viewer``, who answers, as they would fight now."""
         challenger = challenge.challenger
 
-        def both_views(db: sqlite3.Connection) -> tuple[PlayerView, PlayerView]:
-            store.ensure_player(db, self._catalog, viewer, equip=self._auto_equip)
-            a = store.player_view(db, self._catalog, challenger.id)
-            b = store.player_view(db, self._catalog, viewer.id)
-            return a, b
+        def both(db: sqlite3.Connection) -> Fighters:
+            answering = read_viewer(db, self._catalog, viewer, equip=self._auto_equip)
+            return read_fighter(db, self._catalog, challenger.id, challenger.name), answering
 
-        a_view, b_view = await self._storage.run(both_views)
-        return (
-            self._fighter(a_view, challenger.id, challenger.name),
-            self._fighter(b_view, viewer.id, viewer.display_name),
-        )
+        return await self._storage.run(both)
 
     async def fight(self, challenge: Challenge, viewer: Viewer, fighters: Fighters) -> None:
         a, b = fighters
@@ -120,16 +109,6 @@ class Fights:
                 starting=self._texts.starting.format(a=a.name, b=b.name),
                 result=self._result_text(result, fighters),
             )
-        )
-
-    def _fighter(self, view: PlayerView, viewer_id: str, name: str) -> Combatant:
-        _, character_id, loadout = view
-        return combatant(
-            name,
-            self._catalog.character(character_id),
-            loadout,
-            self._catalog.card_by_id,
-            id=viewer_id,
         )
 
     def _result_text(self, result: CombatResult, fighters: Fighters) -> str:

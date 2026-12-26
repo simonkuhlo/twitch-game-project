@@ -48,6 +48,8 @@ def test_shipped_defaults_are_valid_and_their_files_exist(tmp_path: Path):
         "decline_duel",
         "duel_stats",
         "duel_leaderboard",
+        "open_boss_fight",
+        "join_boss_fight",
     }
     assert (loaded.assets_dir / loaded.config.cues["pack_opened"].template).is_file()
     for variant in get_args(RevealSettings.model_fields["card_variant"].annotation):
