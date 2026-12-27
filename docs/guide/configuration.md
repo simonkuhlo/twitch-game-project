@@ -235,8 +235,8 @@ assets_override_dir = "assets"
 | `assets_override_dir` | path or omit | `"assets"` | Folder whose files replace feature assets; see [Overlay → Overriding assets](overlay.md#overriding-assets). The same folder as [`overlay.toml`](#overlaytoml). Relative paths are relative to the **current directory** when starting `tgame`, not to the config folder |
 | `admins` | list of texts | `[]` | Twitch logins (any case) who may use the [admin area](player-page.md#admin-area), besides the broadcaster, who always may. Dev logins count only when listed as `dev-<name>`. A renamed Twitch account loses access until you update its login here |
 | `admin_from_internet` | `true`/`false` | `false` | Offer the admin area at an HTTPS `public_url` too. When off, admins use it on this computer or in your network only |
-| `theme` | text or omit | omitted (shipped file: `"parchment"`) | Key of the theme for viewers who haven't chosen one. Omitted: the standard look |
-| `themes` | tables | none (shipped file: `parchment`, `night`, `winter`) | The looks viewers can choose from; without any, the page offers no choice. See below |
+| `theme` | text or omit | omitted (shipped file: `"default"`) | Key of the theme for viewers who haven't chosen one. Omitted: the standard look |
+| `themes` | tables | none (shipped file: `default`, `night`, `winter`) | The looks viewers can choose from; without any, the page offers no choice. See below |
 | `seasons` | list of tables | none (shipped file: `winter`, 1 December to 6 January) | Days on which another theme takes the place of `theme`. See below |
 
 ### `[themes.<key>]`

@@ -35,12 +35,12 @@ operator_hours = 12
 admin_from_internet = false
 
 # The theme of viewers who haven't chosen one at the top of the page.
-theme = "parchment"
+theme = "default"
 
 # The themes to choose from. `css` is a file in assets/themes/, or one the game ships (night.css,
 # winter.css); without it: the standard look. Guide: docs/guide/player-page.md#themes
-[themes.parchment]
-title = "Parchment"
+[themes.default]
+title = "Default"
 
 [themes.night]
 title = "Night"

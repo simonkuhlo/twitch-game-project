@@ -26,7 +26,7 @@ A viewer's data is the same everywhere: cards pulled on stream appear on the pag
 
 ## Themes
 
-Viewers choose a look under **Theme** at the top of every page, also without logging in: *Parchment*, *Night* (dark) or *Winter*. It applies at once and also to the admin area. The browser remembers it (cookie `tgame_theme`, for a year); the game stores nothing about the player. *Default theme* follows the streamer's choice again.
+Viewers choose a look under **Theme** at the top of every page, also without logging in: *Default*, *Night* (dark) or *Winter*. It applies at once and also to the admin area. The browser remembers it (cookie `tgame_theme`, for a year); the game stores nothing about the player. *Streamer's choice* follows the streamer's theme and seasons again.
 
 **The default** is `theme` in [`config/web.toml`](configuration.md#webtoml), also in the manager's settings; it applies after restarting the system. **Seasons** replace it on certain days of the year; the game comes with *Winter* from 1 December to 6 January:
 
