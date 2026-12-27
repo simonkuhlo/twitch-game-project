@@ -24,7 +24,7 @@ Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_
 
 Anyone who finds a bug files it with the **Bug** form. It asks for what happened and what should have, the steps to reproduce, how the game was running (`tgame run`, `tgame dev`, tests or CI), the version (`tgame --version`), the operating system, the feature or area, and log output and configuration with secrets removed.
 
-1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; [housekeeping](../housekeeping/tracker.md) catches the ones that were missed.
+1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; the [issue check](#checking-the-issues) catches the ones that were missed.
 2. **Triage**: reproduce it, add the `area:*`/`feature:*` label, ask in the comments if something is missing. Once it is reproduced it gets an `Estimate` and is *Ready* like a task; a fix bigger than 8 points becomes a goal.
 3. A bug that can't be reproduced any more is closed *as not planned* with a comment.
 
@@ -80,6 +80,14 @@ Under the Project's *Workflows*: **Auto-add to project** for `is:issue,pr is:ope
 4. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now); `Estimate` for tasks and goals.
 5. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).
 
+### Checking the issues
+
+```powershell
+uv run python .github/scripts/check_issues.py
+```
+
+lists the open issues that miss a field or label or don't fit their goal, each with its number and what is wrong. Every [housekeeping session](../housekeeping/tracker.md) runs it; run it yourself after filing several issues. It only reads, with your own `gh` login, and doesn't run on CI: a workflow's token can't read the fields of a user-owned Project ([decision #89](../decisions.md)). If GitHub refuses, let `gh` read Projects: `gh auth refresh -s read:project`. The rules are in [`check_issues.py`](../../.github/scripts/check_issues.py); change them there when they change on this page.
+
 ### Rebuilding the Project
 
 The Project has no version history and no file in the repository. If it ever has to be rebuilt: create it (`gh project create`), add the fields above with `gh project field-create`, link it with `gh project link`, add the open issues, then create the views and workflows above in the web UI (GitHub has no API for those). Housekeeping reports keep a snapshot of the Roadmap view, so they are its history.
@@ -91,7 +99,7 @@ GitHub Actions runs every check on every pull request, on every push to `main`, 
 | Job | Runs on | Steps |
 |-----|---------|-------|
 | **Lint and types** | Ubuntu | `uv sync --locked` (fails if `uv.lock` is out of date: run `uv lock` and commit it), `ruff check`, `ruff format --check`, `pyright`, `lint-imports`. The four checks all run even if one fails, so one run lists every problem |
-| **Tests (ubuntu-latest)**, **Tests (windows-latest)** | Ubuntu, Windows | `uv sync --locked`, install Chromium, `pytest`. Windows because streamers run the game there |
+| **Tests (ubuntu-latest)**, **Tests (windows-latest)** | Ubuntu, Windows | `uv sync --locked`, install Chromium, `pytest -n auto` (one process per core, see [Testing](architecture.md#testing)). Windows because streamers run the game there |
 
 - uv comes from `astral-sh/setup-uv`, which also caches downloaded packages between runs; uv installs the Python version from `.python-version`.
 - On CI (the `CI` environment variable is set) the browser tests **fail** if Chromium is missing instead of being skipped.

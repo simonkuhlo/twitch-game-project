@@ -2,7 +2,7 @@
 
 A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except registering it in the root `pyproject.toml` (installation and import rules) and enabling it in `config/app.toml`.
 
-The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `settings.py`, `defaults.toml`, `store.py` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO, and `admin/`, `collections/` and `duels/` how to group a larger feature by topic. Once other modules need the settings, move them out of `feature.py` into `settings.py`: `feature.py` imports everything, so nothing can import it back.
+The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `settings.py`, `defaults.toml`, `store/` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO, and `admin/`, `collections/` and `duels/` how to group a larger feature by topic. Once other modules need the settings, move them out of `feature.py` into `settings.py`: `feature.py` imports everything, so nothing can import it back.
 
 ## 1. Create the package
 
@@ -12,6 +12,7 @@ Pick a short key, lowercase with no spaces (e.g. `duel`). The layout:
 features/duel/
   pyproject.toml
   README.md                      user-facing docs for this feature (required, see step 7)
+  docs/<topic>.md                more pages, once the README gets long
   src/tg_feature_duel/
     __init__.py                  exports `feature`
     feature.py                   settings model + setup()
@@ -140,6 +141,15 @@ await cue.end({"winner": "Boss"})
 
 The overlay's countdown (`services/overlay/src/tg_overlay/countdown.py` and `assets/cues/countdown.js`) is a complete small example.
 
+### Looks stay out of code
+
+`test_boundaries.py` fails with file and line for:
+
+- **Names of images, sounds, stylesheets and fonts, and colours, in Python.** Make them settings: defaults in a settings model are fine, and so is code that handles file types (`".png"`). It doesn't notice sizes or markup.
+- **Colours that aren't the theme's in the [player page and admin area](#player-page)** (`#fff`, `rgb(…)`, `red`): they would stay the same in every theme. Use the variables of `/static/player.css`, e.g. `var(--muted)`; for a shade, `color-mix(in srgb, var(--accent) 80%, black)`. Cue templates, themes and dev tools aren't searched.
+
+If a line is right as it is, e.g. a colour that is data and not a look, say why at its end: `const FIRST = "#9147FF"; // look-ok: saved in the reward`.
+
 ## 5. What the context offers
 
 `FeatureContext[S]` is everything a feature may use:
@@ -174,7 +184,7 @@ If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; pu
 
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
 
-`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
+`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature's documentation, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
 
 ### Switching actions on and off
 
@@ -280,7 +290,7 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - The **router** is served under `/f/<key>/api/`, here `GET /f/duel/api/wins`. A route that takes a `CurrentViewer` parameter gets the logged-in `Viewer` (the same `id` as `ActionTriggered.viewer.id` from Twitch); without a login the request is answered with `401` before the route runs.
 - **Changes** (`POST`, `PUT`, `DELETE`) only reach a route with the `X-Tgame` header; the shared `api()` helper sends it. Check every rule on the server again: the page is only a convenience.
 - **`pages`** is a folder in the feature package with an `index.html`, served under `/f/<key>/` and listed on the start page with `title`. The feature's `assets/` folder is served under `/f/<key>/assets/` too (images for cards etc.); files in the project's override folder (`assets/<key>/...`) replace them, like in the overlay.
-- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables, never with colours of your own: viewers can choose a dark [theme](../guide/player-page.md#themes); `<Page wide>` uses more of a large screen.
+- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables, never with colours of your own ([a test checks it](#looks-stay-out-of-code)): viewers can choose a dark [theme](../guide/player-page.md#themes); `<Page wide>` uses more of a large screen.
 - **Addresses:** a page can have addresses below its own, e.g. a tab per topic at `/f/<key>/<tab>`. Every address there that names no file shows the same `index.html`, which reads it: call `useRouter("/f/<key>")` once, then use plain links, `pathBelow(useLocation().path, "/f/<key>")`, `useQueryState` for search and filters, and `useLeaveGuard` for unsaved changes ([frontend kit](architecture.md#frontend-kit)). Style the links between tabs with `.tab-links`. A Twitch login returns to the address it started from. Name scripts and styles by absolute URL (`/f/<key>/app.js`), since the page is shown at any depth; `api` and `assets` can't be used as names. Example: `features/cards/src/tg_feature_cards/pages/app.js`.
 - A form for a settings-like model (admin tools, for example) needn't be written by hand: the kit's [schema form](architecture.md#the-schema-form) builds one from a JSON schema (`import { SchemaForm } from "/static/common/form/form.js";`).
 - Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`. To try the pages in a browser, serve them with `PageFiles` from `tg_runtime`, like the game host does; see `features/cards/tests/test_card_pages.py`.
@@ -424,7 +434,7 @@ A feature can ship its own command line tools as scripts in its `pyproject.toml`
 duel-sim = "tg_feature_duel.simulate:main"
 ```
 
-Example: the cards feature's [`tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel). Keep the logic such a tool exercises pure (no bus, no IO), so tests and the tool share it.
+Example: the cards feature's [`tgame-duel`](../../features/cards/docs/combat.md#dev-command-tgame-duel). Keep the logic such a tool exercises pure (no bus, no IO), so tests and the tool share it.
 
 ### Extending the API
 
@@ -441,13 +451,25 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## 7. Document and test
 
-- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue with its state and events. Use the [cards README](../../features/cards/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue with its state and events. Once it gets long, split it by topic into pages in `features/duel/docs/`, and keep the README as the overview that links to them, like the [cards feature](../../features/cards/README.md). Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing, or if a setting, action or cue is on none of the pages. When code or an error message points to a page, write `features/duel/docs/settings.md#a-heading`: the test checks that it exists.
 - **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/cards/tests/test_feature.py`. At minimum:
   - the feature is discoverable: `discover_features()["duel"] is feature`
   - the shipped defaults are valid and every cue template and live cue script exists
   - each action publishes what it should
   - if the feature stores player data: its admin routes (see [Admin area](#admin-area))
+- **Tests with the overlay or a whole system** also belong into the feature's `tests/`. Don't import a service; use the fixtures every test has (types in `tg_runtime.testing`, all of them in [Testing](architecture.md#testing)):
+
+  ```python
+  @pytest.mark.browser
+  def test_the_challenge_is_shown(start_system: StartSystem, page: Page):
+      system = start_system({"duel": "[settings]\nwinner_text = '{winner}!'\n"})
+      page.goto(system.overlay_url)
+      system.trigger("duel.challenge", "Ann")
+      expect(page.get_by_text("Ann")).to_be_visible()
+  ```
+
+  `show_overlay(loaded_feature)` is faster and enough for a cue alone; see `features/cards/tests/system/test_boss_fight_cue.py`, and `test_system.py` next to it for a whole system.
 
 ## Removing a feature
 
-Remove it from `config/app.toml` to disable it. To uninstall it, also remove its lines from the root `pyproject.toml` (dependency, source and the three `[tool.importlinter]` entries), its row in `docs/README.md`, and its folder, then run `uv sync`.
+Remove it from `config/app.toml` to disable it. To uninstall it, also remove its lines from the root `pyproject.toml` (dependency, source and the three `[tool.importlinter]` entries), its row in `docs/README.md`, and its folder, then run `uv sync`. Its tests go with it; all others still pass. Pages in `docs/` that link to it as an example need another one: the link check skips features that aren't there.

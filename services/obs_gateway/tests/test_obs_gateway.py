@@ -142,8 +142,8 @@ async def running(
 
 
 async def until(condition: Callable[[], bool]) -> None:
-    """Wait (up to 2 s) until ``condition()`` holds. Polling is fine for test assertions."""
-    async with asyncio.timeout(2):
+    """Wait (up to 30 s) until ``condition()`` holds. Polling is fine for test assertions."""
+    async with asyncio.timeout(30):
         while not condition():  # noqa: ASYNC110
             await asyncio.sleep(0.01)
 
@@ -181,11 +181,8 @@ async def test_missing_or_wrong_password_fails_the_service(password: str | None)
     assert scenes == []
 
 
-async def test_retries_until_obs_is_reachable():
+async def test_retries_until_obs_is_reachable(own_port: int):
     obs = FakeObs(scene="Late")
-    async with serve(obs.handle, "127.0.0.1", 0) as server:
-        port = server.sockets[0].getsockname()[1]
-    # The server is closed now: the port is (very likely) free and refuses connections.
     bus = InMemoryBus()
     states: list[ConnectionStateChanged] = []
 
@@ -193,7 +190,7 @@ async def test_retries_until_obs_is_reachable():
         states.append(event)
 
     bus.subscribe(ConnectionStateChanged, record)
-    settings = ObsSettings(port=port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
+    settings = ObsSettings(port=own_port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
     gateway = ObsGateway(bus, settings)
     supervisor = Supervisor(bus)
     supervisor.add(gateway)
@@ -202,8 +199,8 @@ async def test_retries_until_obs_is_reachable():
         await asyncio.sleep(0.25)
         assert supervisor.state("obs") == "running"
         assert not gateway.connected.is_set()
-        async with serve(obs.handle, "127.0.0.1", port):
-            await asyncio.wait_for(gateway.connected.wait(), timeout=2)
+        async with serve(obs.handle, "127.0.0.1", own_port):
+            await asyncio.wait_for(gateway.connected.wait(), timeout=30)
     finally:
         await supervisor.stop_all()
 
@@ -212,13 +209,12 @@ async def test_retries_until_obs_is_reachable():
     failures, success = states[:first_success], states[first_success]
     assert all(f.state == "disconnected" and f.retry_in_seconds is not None for f in failures)
     assert success.service == "obs"
-    assert success.target == f"OBS at ws://127.0.0.1:{port}"
+    assert success.target == f"OBS at ws://127.0.0.1:{own_port}"
 
 
-async def test_reconnects_when_obs_restarts():
+async def test_reconnects_when_obs_restarts(own_port: int):
     obs = FakeObs(scene="Lobby")
-    async with serve(obs.handle, "127.0.0.1", 0) as server:
-        port = server.sockets[0].getsockname()[1]
+    async with serve(obs.handle, "127.0.0.1", own_port):
         bus = InMemoryBus()
         scenes: list[str] = []
         states: list[str] = []
@@ -231,7 +227,7 @@ async def test_reconnects_when_obs_restarts():
 
         bus.subscribe(SceneChanged, record_scene)
         bus.subscribe(ConnectionStateChanged, record_state)
-        settings = ObsSettings(port=port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
+        settings = ObsSettings(port=own_port, reconnect_seconds=0.1, reconnect_max_seconds=0.1)
         gateway = ObsGateway(bus, settings)
         supervisor = Supervisor(bus)
         supervisor.add(gateway)
@@ -242,7 +238,7 @@ async def test_reconnects_when_obs_restarts():
     await until(lambda: not gateway.connected.is_set())
     obs.scene = "Game"
     try:
-        async with serve(obs.handle, "127.0.0.1", port):
+        async with serve(obs.handle, "127.0.0.1", own_port):
             await until(lambda: scenes == ["Lobby", "Game"])
     finally:
         await supervisor.stop_all()

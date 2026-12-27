@@ -1,59 +1,157 @@
-"""Fakes of OBS and Twitch, and fixtures for the browser tests.
-
-The browser tests (``@pytest.mark.browser``) need Chromium for Playwright, installed once with
-``uv run playwright install chromium``; without it they are skipped with that hint. On CI (the
-``CI`` environment variable is set, as GitHub Actions does) a missing Chromium is an error
-instead, so the tests can't be skipped there by accident.
-
-Playwright's sync API runs its own event loop in this thread while it is started, and
-pytest-asyncio can't run async tests while that loop exists. So Playwright is started per
-test *module* (and stopped when the module is done), not per session as the
-``pytest-playwright`` plugin does it.
-"""
+"""Fakes of OBS and Twitch, and the feature the manager's tests play with."""
 
 import asyncio
 import json
-import os
 import threading
 from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
-from playwright.sync_api import Browser, Page, sync_playwright
-from playwright.sync_api import Error as PlaywrightError
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from websockets.asyncio.server import ServerConnection, serve
 
-from tg_runtime import EmbeddedServer
-
-MISSING_BROWSER = (
-    "Chromium for Playwright isn't installed: run `uv run playwright install chromium`"
+from tg_contracts import ActionTriggered, Viewer
+from tg_runtime import (
+    ConfigError,
+    CurrentViewer,
+    EmbeddedServer,
+    FeatureContext,
+    FeatureDefinition,
+    FeatureDemo,
+    FeatureStorage,
+    LoadedFeature,
+    PlayerRow,
 )
+from tg_runtime.features import ENTRY_POINT_GROUP
+
+# --- the toys: a feature for the tests of the manager --------------------------------------
+
+TOYS = Path(__file__).parent / "toys"
+"""Its files. The code is below, because a ``conftest.py`` can't import its neighbours."""
+MIGRATIONS = ["CREATE TABLE players (id TEXT PRIMARY KEY, login TEXT, display_name TEXT)"]
 
 
-@pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    with sync_playwright() as playwright:
+class _Strict(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ToyTexts(_Strict):
+    greeting: str
+
+    @field_validator("greeting")
+    @classmethod
+    def _only_known_names(cls, text: str) -> str:
         try:
-            launched = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error):
-                if os.environ.get("CI"):
-                    pytest.fail(MISSING_BROWSER)
-                pytest.skip(MISSING_BROWSER)
-            raise
-        yield launched
-        launched.close()
+            text.format(name="")
+        except (KeyError, IndexError) as error:
+            raise ValueError(f"unknown placeholder {error}") from None
+        return text
 
 
-@pytest.fixture
-def page(browser: Browser) -> Iterator[Page]:
-    """A fresh browser context (no cookies from other tests) with one page."""
-    context = browser.new_context()
-    yield context.new_page()
-    context.close()
+class ToyShelf(_Strict):
+    places: int = Field(ge=1)
+
+
+class ToySettings(_Strict):
+    page_title: str = Field(min_length=1)
+    texts: ToyTexts
+    shelf: ToyShelf
+
+
+def _validate(feature: LoadedFeature[ToySettings]) -> None:
+    """A trigger of ``open_box`` says which box, as ``<shelf>/<box>``."""
+    for number, trigger in enumerate(feature.triggers("open_box")):
+        key = f"actions.open_box.triggers.{number}.args.box"
+        if "box" not in trigger.args:
+            raise ConfigError(f"{key} is missing")
+        if "/" not in trigger.args["box"]:
+            raise ConfigError(f"{key}: {trigger.args['box']!r} is not <shelf>/<box>")
+
+
+async def _add_player(storage: FeatureStorage, viewer: Viewer) -> None:
+    row = (viewer.id, viewer.login, viewer.display_name)
+    await storage.run(lambda db: db.execute("INSERT OR REPLACE INTO players VALUES (?, ?, ?)", row))
+
+
+def _setup(ctx: FeatureContext[ToySettings]) -> None:
+    storage = ctx.open_storage(MIGRATIONS)
+    router = APIRouter()
+
+    @router.get("/me")
+    async def me(viewer: CurrentViewer) -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
+        return {"name": viewer.display_name}
+
+    async def find_players(query: str) -> list[PlayerRow]:
+        rows = await storage.run(
+            lambda db: db.execute("SELECT id, login, display_name FROM players").fetchall()
+        )
+        return [
+            PlayerRow(Viewer(id=id_, login=login, display_name=name))
+            for id_, login, name in rows
+            if query.lower() in login
+        ]
+
+    async def open_box(event: ActionTriggered) -> None:
+        await _add_player(storage, event.viewer)
+        await ctx.play_cue(
+            "box_opened", viewer=event.viewer.display_name, box=event.args.get("box", "")
+        )
+
+    async def wave(event: ActionTriggered) -> None:
+        await _add_player(storage, event.viewer)
+
+    ctx.web(title=ctx.settings.page_title, router=router, pages="pages")
+    ctx.admin(title="Toys", find_players=find_players)
+    ctx.guided_setup(title="Toys", module="setup.js", ready=True)
+    ctx.action("open_box", open_box)
+    ctx.action("wave", wave)
+
+
+async def _fill(ctx: FeatureContext[ToySettings]) -> None:
+    storage = ctx.open_storage(MIGRATIONS)
+    for name in ("Alice", "Newcomer"):
+        viewer = Viewer(id=f"dev-{name}", login=name.lower(), display_name=name)
+        await _add_player(storage, viewer)
+
+
+@dataclass(frozen=True)
+class ToysEntryPoint:
+    """Announces the toys like an installed package would."""
+
+    name: str = "toys"
+    value: str = "toys:feature"
+    dist: None = None
+
+    def load(self) -> FeatureDefinition[ToySettings]:
+        return FeatureDefinition(
+            key="toys",
+            root=TOYS,
+            settings_model=ToySettings,
+            setup=_setup,
+            validate=_validate,
+            demo=FeatureDemo(config=TOYS / "demo.toml", files=TOYS / "files", fill=_fill),
+        )
+
+
+@pytest.fixture(autouse=True)
+def only_the_toys_are_installed(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The manager's tests must pass whatever features there are, so they don't see them. Tests
+    that check the installed features are marked with ``installed_features``."""
+    if request.node.get_closest_marker("installed_features") is not None:
+        return
+
+    def entry_points(*, group: str) -> list[ToysEntryPoint]:
+        assert group == ENTRY_POINT_GROUP
+        return [ToysEntryPoint()]
+
+    for module in ("tg_runtime.features", "tg_manager.system"):
+        monkeypatch.setattr(f"{module}.entry_points", entry_points)
 
 
 # --- fakes of the outside world ------------------------------------------------------------

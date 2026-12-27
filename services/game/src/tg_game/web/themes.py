@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 THEMES_DIR = Path(__file__).parent / "themes"
 OVERRIDE_FOLDER = "themes"
 """Folder in ``assets_override_dir`` with the streamer's own stylesheets."""
-SHARED_THEME = '@import url("/static/common/theme.css");\n'
+SHARED_THEME = '@import url("/static/common/theme.css");\n'  # look-ok: the kit's own
 COOKIE_SECONDS = 365 * 86400
 
 
@@ -82,7 +82,7 @@ def theme_router(
 ) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/theme.css", include_in_schema=False)
+    @router.get("/theme.css", include_in_schema=False)  # look-ok: the address to swap it at
     def stylesheet(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
         css = themes.stylesheet(themes.chosen(request) or themes.default())
         return Response(css, media_type="text/css", headers=NO_STORE)

@@ -19,9 +19,10 @@ Keep a task list with the phases. All GitHub work uses `gh` on `simonkuhlo/twitc
 
 1. Work on the current `origin/main` (a clean checkout or worktree; never mix in unmerged work).
 2. Go through each checklist in `docs/housekeeping/`. For large checklists you may run one subagent per checklist (read-only), giving it the checklist path, the range from phase 1 and the finding format; merge and de-duplicate their results yourself and verify each finding before you show it.
-3. Finding format: *what* is wrong, *where* (path:line, issue or PR number), *proposed fix*, and *small fix* or *issue*.
-4. End with the question from the process: which checklist item can become a test or lint rule next?
-5. **Stop and present** the summary and the numbered findings. Ask the user to approve, drop or change them. File nothing, push nothing and tag nothing before that answer.
+3. For the tracker checklist, start with `uv run python .github/scripts/check_issues.py`: it lists the issues with missing fields or labels, so don't compare lists by hand.
+4. Finding format: *what* is wrong, *where* (path:line, issue or PR number), *proposed fix*, and *small fix* or *issue*.
+5. End with the question from the process: which checklist item can become a test or lint rule next?
+6. **Stop and present** the summary and the numbered findings. Ask the user to approve, drop or change them. File nothing, push nothing and tag nothing before that answer.
 
 ## Phase 3: report
 

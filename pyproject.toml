@@ -28,6 +28,7 @@ dev = [
     "pyright>=1.1",
     "pytest>=8",
     "pytest-asyncio>=1.0",
+    "pytest-xdist>=3.8",
     "ruff>=0.14",
 ]
 
@@ -106,15 +107,27 @@ modules = [
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["packages", "services", "features"]
+include = ["conftest.py", "packages", "services", "features", ".github/scripts"]
+exclude = ["**/node_modules", "**/__pycache__"]  # not the default, which leaves out .github
+extraPaths = [".github/scripts"]
 venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "services", "features"]
-addopts = ["--import-mode=importlib"]
+testpaths = ["packages", "services", "features", ".github/scripts"]
+pythonpath = [".github/scripts"]  # so that their tests can import them
+addopts = [
+    "--import-mode=importlib",
+    # For `-n auto`, which runs the tests in several processes (docs/dev/architecture.md#testing).
+    # A file stays in one of them, because Playwright is started per module. More than 8 hardly
+    # help: the longest file decides how long it takes.
+    "--dist=loadfile",
+    "--no-loadscope-reorder",
+    "--maxprocesses=8",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "browser: drives real pages in Chromium (needs `uv run playwright install chromium` once)",
+    "installed_features: a test in services/manager that looks at the features really installed",
 ]

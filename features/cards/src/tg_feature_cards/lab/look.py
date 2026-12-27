@@ -72,12 +72,12 @@ _MARK = re.compile(r"<!-- combat-lab (\{.*\}) -->")
 _ABOUT = """\
 <!--
   Cue "cards.duel": replays a fought duel. Made by the combat lab, which can open this file
-  again (features/cards/README.md, "Combat lab"). Don't edit the game's own copy: change the
+  again (features/cards/docs/cues.md#combat-lab). Don't edit the game's own copy: change the
   parts in lab/look/ and export it again.
 
   The fight was simulated in advance; this template only shows it, in pure CSS: every change
   has its own {{ at_ms }}, used as an animation-delay. All placeholders:
-  features/cards/README.md, "cards.duel".
+  features/cards/docs/cues.md#cardsduel.
 -->
 """
 
@@ -87,7 +87,8 @@ def template_of(look: Look) -> str:
     mark = _Mark(data_version=DATA_VERSION, look=look).model_dump(mode="json")
     choices = look.model_dump()
     names = ["base", *(f"{option}-{choices[option]}" for option in STYLED)]
-    styles = "\n".join((PARTS / f"{name}.css").read_text(encoding="utf-8") for name in names)
+    files = [PARTS / f"{name}.css" for name in names]  # look-ok: named after the choices
+    styles = "\n".join(file.read_text(encoding="utf-8") for file in files)
     markup = (PARTS / "duel.html").read_text(encoding="utf-8")
     for option in ("layout", "corner", "activation"):
         markup = markup.replace(f"[[{option}]]", choices[option])

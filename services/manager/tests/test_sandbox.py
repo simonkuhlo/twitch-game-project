@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from pydantic import BaseModel
 
 from tg_manager.cli import run_sandbox, serve
 from tg_manager.manager import Manager
@@ -21,7 +22,6 @@ from tg_runtime import (
     FeatureContext,
     FeatureDefinition,
     FeatureDemo,
-    discover_features,
 )
 from tg_twitch_gateway import TwitchSettings
 
@@ -35,9 +35,9 @@ def game(tmp_path: Path) -> Path:
     root = tmp_path / "game"
     config, data = root / "config", root / "data"
     (config / "features").mkdir(parents=True)
-    (data / "cards" / "collections" / "mine").mkdir(parents=True)
+    (data / "toys" / "boxes").mkdir(parents=True)
     files = {
-        "app.toml": '[features]\nenabled = ["cards"]\n',
+        "app.toml": '[features]\nenabled = ["toys"]\n',
         "app.local.toml": f'[storage]\ndata_dir = "{data.as_posix()}"\n',
         "manager.toml": (
             'open_browser = "always"\nhost = "0.0.0.0"\n[log]\nfile = "live.jsonl"\n'
@@ -50,15 +50,11 @@ def game(tmp_path: Path) -> Path:
         "web.toml": 'host = "0.0.0.0"\npublic_url = "https://game.example"\nadmins = ["a_mod"]\n',
         "web.local.toml": "port = 8092\n",
         "scenarios.toml": 'fallback = "all"\n[scenarios.all]\nactions = ["*"]\n',
-        "features/cards.toml": '[settings]\ncollections = ["mine"]\npage_title = "My cards"\n',
+        "features/toys.toml": '[settings]\npage_title = "My toys"\n',
     }
     for name, text in files.items():
         (config / name).write_text(text, encoding="utf-8")
-    demo = discover_features()["cards"].demo
-    assert demo is not None
-    assert demo.files is not None
-    cards = (demo.files / "collections" / "demo" / "collection.toml").read_bytes()
-    (data / "cards" / "collections" / "mine" / "collection.toml").write_bytes(cards)
+    (data / "toys" / "boxes" / "mine.txt").write_text("a kite", encoding="utf-8")
     for name in ("twitch-token.json", "web.sqlite3", "twitch.sqlite3"):
         (data / name).write_text(SECRET, encoding="utf-8")
     return root
@@ -192,15 +188,15 @@ async def test_real_data_is_a_copy_with_the_games_settings(tmp_path: Path, game:
     first = tmp_path / "first"
     first.mkdir()
     made = await prepare_sandbox(first, game / "config", environ={})
-    database = game / "data" / "cards.sqlite3"
-    (made.config_dir.parent / "data" / "cards.sqlite3").replace(database)
+    database = game / "data" / "toys.sqlite3"
+    (made.config_dir.parent / "data" / "toys.sqlite3").replace(database)
     with closing(sqlite3.connect(database, autocommit=False)) as game_is_playing:
         game_is_playing.execute("UPDATE players SET display_name = 'Not saved yet'")
         before = contents(game / "config")
         sandbox = await prepare(tmp_path, game / "config", real_data=True)
         game_is_playing.rollback()
     data = tmp_path / "sandbox" / "data"
-    with closing(sqlite3.connect(data / "cards.sqlite3")) as db:
+    with closing(sqlite3.connect(data / "toys.sqlite3")) as db:
         names = {name for (name,) in db.execute("SELECT display_name FROM players")}
         assert "Alice" in names
         assert "Not saved yet" not in names
@@ -208,16 +204,19 @@ async def test_real_data_is_a_copy_with_the_games_settings(tmp_path: Path, game:
         db.commit()
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT 1 FROM players WHERE display_name = 'Newcomer'").fetchone()
-    assert (data / "cards" / "collections" / "mine" / "collection.toml").is_file()
+    assert (data / "toys" / "boxes" / "mine.txt").is_file()
     assert contents(game / "config") == before
     async with running(sandbox) as (_, _, player), httpx2.AsyncClient() as browser:
         session = (await browser.get(f"{player}/api/session")).json()
-        assert [page["title"] for page in session["pages"]] == ["My cards"]
+        assert [page["title"] for page in session["pages"]] == ["My toys"]
+
+
+class NoSettings(BaseModel):
+    pass
 
 
 async def test_a_feature_brings_its_demo(tmp_path: Path):
     """The command knows no feature: whatever one supplies is used."""
-    template = discover_features()["cards"]
     root = tmp_path / "feature"
     (root / "files").mkdir(parents=True)
     (root / "files" / "note.txt").write_text("hello", encoding="utf-8")
@@ -236,7 +235,7 @@ async def test_a_feature_brings_its_demo(tmp_path: Path):
         key: FeatureDefinition[Any](
             key=key,
             root=root,
-            settings_model=template.settings_model,
+            settings_model=NoSettings,
             setup=lambda ctx: None,
             demo=demo if key == "toys" else None,
         )

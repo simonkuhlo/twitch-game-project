@@ -1,7 +1,6 @@
 """Live cues on the overlay page, in Chromium: scripts, the clock, reloading, losing the connection.
 
-The overlay service runs alone, with a small feature made here. It is tested in the manager's
-folder because the browser fixtures are here (see conftest.py)."""
+The overlay service runs alone, with a small feature made here."""
 
 import asyncio
 import re

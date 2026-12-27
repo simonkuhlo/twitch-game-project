@@ -5,7 +5,7 @@
 ## Start and log in
 
 1. `uv run tgame sandbox`. It keeps running, so use a terminal of its own (or run it in the background). It is ready when it prints its addresses.
-2. Open http://localhost:8192/admin and click **Continue as Admin**. For a player's view, log out and log in as `Alice`, `Bob` or another [demo player](../../features/cards/README.md#demo-data).
+2. Open http://localhost:8192/admin and click **Continue as Admin**. For a player's view, log out and log in as `Alice`, `Bob` or another [demo player](../../features/cards/docs/development.md#demo-data).
 3. **Ctrl+C** stops it and deletes its data. Python code is loaded once, so restart it after changing some. Pages, scripts and styles are read from the source folder: reload the browser.
 
 ## The main pages

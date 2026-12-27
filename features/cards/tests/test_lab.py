@@ -1,7 +1,6 @@
 """The combat lab: looks, the fights to look at, and the page's API."""
 
 import asyncio
-import os
 import re
 import threading
 from collections.abc import AsyncIterator, Iterator
@@ -11,8 +10,7 @@ from typing import get_args
 import httpx2
 import pytest
 from fastapi import FastAPI
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, expect
 
 from tg_feature_cards import CardsGame
 from tg_feature_cards.domain.combat import Attack
@@ -234,19 +232,6 @@ def lab_url(lab: FastAPI) -> Iterator[str]:
     yield f"http://127.0.0.1:{ports[0]}/"
     stop.set()
     thread.join(10)
-
-
-@pytest.fixture
-def page() -> Iterator[Page]:
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error) and not os.environ.get("CI"):
-                pytest.skip("run `uv run playwright install chromium` once")
-            raise
-        yield browser.new_page()
-        browser.close()
 
 
 @pytest.mark.browser

@@ -151,7 +151,7 @@ function Chances({ pack, cards, rarities, onChange }) {
           const there = cards.filter((c) => c.rarity === key && drops(pack, c, rarities)).length;
           return html`
             <tr key=${key}>
-              <td><span class="dot" style=${{ background: rarities[key]?.color || "#888" }}></span> ${name}</td>
+              <td><span class="dot" style=${{ background: rarities[key]?.color || "var(--muted)" }}></span> ${name}</td>
               <td><${NumberField} class="count" aria-label=${`Weight of ${name}`} min="0" placeholder="never" value=${weights[key]} onChange=${(weight) => set(key, weight)} /></td>
               <td class="num">${percent(weights[key], weights)}</td>
               <td class="num">${there === 0 && weights[key] > 0 ? html`<span class="error">none: can't be saved</span>` : there}</td>

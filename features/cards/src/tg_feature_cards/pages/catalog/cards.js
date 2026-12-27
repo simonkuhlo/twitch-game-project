@@ -27,7 +27,7 @@ export function CardList({ base, loaded }) {
     && (!needle || `${c.name} ${c.id}`.toLowerCase().includes(needle))).sort(order);
   const columns = [
     { key: "name", title: "Name", cell: (c) => html`
-      <span class="dot" style=${{ background: rarities[c.rarity]?.color || "#888" }}></span> <a href=${`${base}/cards/${c.id}`}>${c.name}</a>
+      <span class="dot" style=${{ background: rarities[c.rarity]?.color || "var(--muted)" }}></span> <a href=${`${base}/cards/${c.id}`}>${c.name}</a>
       ${availabilityOf(c, rarities) !== "normal" && html` <span class="muted small">${loaded.restriction_names[availabilityOf(c, rarities)]}</span>`}` },
     { key: "kind", title: "Kind", cell: (c) => kinds[c.kind] || c.kind },
     { key: "rarity", title: "Rarity", cell: (c) => rarities[c.rarity]?.name || c.rarity },

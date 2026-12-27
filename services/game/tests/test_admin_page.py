@@ -1,7 +1,6 @@
 """The admin area in a real browser, with a demo feature: addresses, menu, player list, tabs."""
 
 import asyncio
-import os
 import re
 import threading
 from collections.abc import Iterator
@@ -9,8 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
-from playwright.sync_api import Dialog, Page, expect, sync_playwright
-from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Dialog, Page, expect
 
 from tg_contracts import Viewer
 from tg_game.web import SessionStore, ThemeSettings, WebSettings, create_app
@@ -137,22 +135,13 @@ def url(tmp_path: Path) -> Iterator[str]:
 
 
 @pytest.fixture
-def page(url: str) -> Iterator[Page]:
+def page(url: str, page: Page) -> Page:
     """Logged in as an admin."""
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error) and not os.environ.get("CI"):
-                pytest.skip("run `uv run playwright install chromium` once")
-            raise
-        page = browser.new_page()
-        page.goto(url)
-        page.get_by_placeholder("Viewer name").fill("Boss")
-        page.get_by_role("button", name="Log in").click()
-        expect(page.locator(".who")).to_have_text("Boss")
-        yield page
-        browser.close()
+    page.goto(url)
+    page.get_by_placeholder("Viewer name").fill("Boss")
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator(".who")).to_have_text("Boss")
+    return page
 
 
 def names(page: Page) -> list[str]:

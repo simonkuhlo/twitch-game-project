@@ -1,7 +1,7 @@
 // The live cue "cards.boss_fight": a boss fight from the sign-up to its result.
 // Copy it to assets/cards/cues/boss_fight.js in the project folder to change it.
 //
-// The state and the events are described in features/cards/README.md, "cards.boss_fight".
+// The state and the events are described in features/cards/docs/cues.md#cardsboss_fight.
 // Events change what is shown at the moment they happened; the state that came with them
 // follows right after, so nothing is wrong for long, whatever an event left out.
 

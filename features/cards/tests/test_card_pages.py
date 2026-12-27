@@ -1,7 +1,6 @@
 """The cards page in a real browser: its tabs, equipping cards, and the inventory."""
 
 import asyncio
-import os
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -9,8 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
-from playwright.sync_api import Dialog, Locator, Page, expect, sync_playwright
-from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Dialog, Locator, Page, expect
 from starlette.middleware.base import RequestResponseEndpoint
 
 import tg_feature_cards
@@ -112,16 +110,9 @@ def _app(game: CardsGame, storage: FeatureStorage) -> FastAPI:
 
 
 @pytest.fixture
-def page() -> Iterator[Page]:
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error) and not os.environ.get("CI"):
-                pytest.skip("run `uv run playwright install chromium` once")
-            raise
-        yield browser.new_page(viewport={"width": 1280, "height": 800})
-        browser.close()
+def page(page: Page) -> Page:
+    page.set_viewport_size({"width": 1280, "height": 800})
+    return page
 
 
 def tile(page: Page, name: str) -> Locator:

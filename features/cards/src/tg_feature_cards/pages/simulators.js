@@ -74,7 +74,7 @@ function PackSimulator({ catalog }) {
       ${cards.length > 0 && html`
         <div class="chips">
           ${cards.map((id, i) => html`
-            <span class="chip" style=${{ borderColor: byId[id]?.color || "#888" }}>
+            <span class="chip" style=${{ borderColor: byId[id]?.color || "var(--muted)" }}>
               ${byId[id]?.name || id}
               <button class="small ghost" onClick=${() => setCards(cards.filter((_, j) => j !== i))}>x</button>
             </span>`)}

@@ -182,7 +182,7 @@ def create_app(
         # NO_STORE: swapped assets show at once
         return FileResponse(file, media_type=media_type, headers=NO_STORE)
 
-    @app.get("/theme.css", include_in_schema=False)
+    @app.get("/theme.css", include_in_schema=False)  # look-ok: the address to swap it at
     def theme() -> Response:  # pyright: ignore[reportUnusedFunction]
         # Sync on purpose: FastAPI runs it in a thread, so the file check never blocks the loop.
         # Always answers, so the page needs no condition; read live like the templates.

@@ -5,6 +5,8 @@ import { html, useState, Choice } from "/static/player.js";
 import { AVAILABILITY } from "./availability.js";
 import { EditorHead, Refusal, slug, useDraft, useSave } from "./saving.js";
 
+const NEW_RARITY_COLOR = "#888888"; // look-ok: saved in the collection, for the streamer to change
+
 export function Lists({ loaded, reload, onSaved }) {
   const { collection } = loaded;
   const cards = collection.cards || [];
@@ -32,7 +34,7 @@ export function Lists({ loaded, reload, onSaved }) {
     set(next);
   };
   const add = () => set([...draft.rarities, {
-    key: slug("New rarity", [...saved, ...draft.rarities.map((r) => r.key)]), name: "New rarity", color: "#888888",
+    key: slug("New rarity", [...saved, ...draft.rarities.map((r) => r.key)]), name: "New rarity", color: NEW_RARITY_COLOR,
   }]);
   const used = (field, value) => cards.filter((card) => card[field] === value).length;
   return html`

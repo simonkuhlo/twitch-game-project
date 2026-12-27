@@ -129,7 +129,7 @@ It prints the addresses and never opens a browser. The login box offers *Continu
 
 | | Without option | `--real-data` |
 |--|--|--|
-| Features' data | Demo data the features bring, e.g. the cards feature's [demo cards and players](../../features/cards/README.md#demo-data) | A copy of the databases and files of the enabled features, also while the game is running |
+| Features' data | Demo data the features bring, e.g. the cards feature's [demo cards and players](../../features/cards/docs/development.md#demo-data) | A copy of the databases and files of the enabled features, also while the game is running |
 | Features' settings | The demo's; otherwise the defaults | A copy of yours (`config/features/`) |
 | Other settings | A copy of yours | A copy of yours |
 
@@ -177,8 +177,8 @@ Features can bring their own commands, run with `uv run <command>`. They read th
 
 | Command | Feature | What it does |
 |---------|---------|--------------|
-| `tgame-combat-lab` | cards | Opens a page to design what the duel replay looks like and export it for the game; see [cards → Combat lab](../../features/cards/README.md#combat-lab). Windows shortcut: `features\cards\scripts\combat-lab.cmd` |
-| `tgame-duel` | cards | Simulates duels between two loadouts and prints the timeline or win rates; see [cards → `tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel) |
+| `tgame-combat-lab` | cards | Opens a page to design what the duel replay looks like and export it for the game; see [cards → Combat lab](../../features/cards/docs/cues.md#combat-lab). Windows shortcut: `features\cards\scripts\combat-lab.cmd` |
+| `tgame-duel` | cards | Simulates duels between two loadouts and prints the timeline or win rates; see [cards → `tgame-duel`](../../features/cards/docs/combat.md#dev-command-tgame-duel) |
 
 ## Logs
 

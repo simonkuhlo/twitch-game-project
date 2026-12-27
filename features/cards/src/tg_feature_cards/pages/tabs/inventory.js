@@ -54,7 +54,7 @@ export function Inventory({ data }) {
 function Silhouette({ group, rarity }) {
   return html`
     <div class="tile">
-      <div class="card-face compact silhouette" style=${`--rarity: ${rarity?.color || "#888"}`}>
+      <div class="card-face compact silhouette" style=${`--rarity: ${rarity?.color || "var(--muted)"}`}>
         <div class="card-image" aria-hidden="true">?</div>
         <div class="card-name">${group.kind_name}</div>
       </div>

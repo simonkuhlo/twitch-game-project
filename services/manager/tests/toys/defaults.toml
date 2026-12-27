@@ -1,0 +1,17 @@
+[settings]
+page_title = "Toys"
+
+[settings.texts]
+greeting = "Hello {name}!"
+
+[settings.shelf]
+places = 3
+
+[actions.open_box]
+triggers = []
+
+[actions.wave]
+triggers = [{ kind = "chat_command", command = "wave" }]
+
+[cues.box_opened]
+template = "cues/box_opened.html"

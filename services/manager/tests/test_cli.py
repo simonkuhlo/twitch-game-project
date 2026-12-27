@@ -32,7 +32,7 @@ def write_config(root: Path) -> Path:
     config.mkdir()
     data = (root / "data").as_posix()
     (config / "app.toml").write_text(
-        f'[features]\nenabled = ["cards"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
+        f'[features]\nenabled = ["toys"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
     )
     (config / "obs.toml").write_text("# mine\nenabled = false\nport = 4455\n", encoding="utf-8")
     (config / "scenarios.toml").write_text(
@@ -65,7 +65,7 @@ def test_config_export_prints_or_writes_a_file(config: Path, tmp_path: Path):
     code, out, _ = tgame_config(config, "export", "--all", "--full", "-o", str(target))
     assert code == 0
     exported = target.read_text(encoding="utf-8")
-    assert '["features/cards".settings.duels]' in exported
+    assert '["features/toys".settings.shelf]' in exported
     assert "[manager]" in exported
 
     assert tgame_config(config, "export")[0] == 2

@@ -7,6 +7,8 @@ import { NumberField } from "../fields.js";
 import { EditorHead, Refusal, useDraft, useSave } from "./saving.js";
 import { errorText } from "./sharing.js";
 
+const FIRST_COLOR = "#9147FF"; // look-ok: Twitch's purple, saved in the reward, for the streamer to change
+
 /** What opens the packs of the collection: `{ data, error, load }`. Loads again when the
  * collection was. */
 export function useRewards(loaded) {
@@ -76,7 +78,7 @@ function Editor({ pack, data, load, loaded }) {
             <label>Color</label>
             <span class="row">
               <label class="check"><input type="checkbox" checked=${reward.background_color !== null}
-                onChange=${(e) => edit("background_color")(e.target.checked ? "#9147FF" : null)} /> Own color</label>
+                onChange=${(e) => edit("background_color")(e.target.checked ? FIRST_COLOR : null)} /> Own color</label>
               ${reward.background_color !== null && html`
                 <input type="color" aria-label="Reward color" value=${reward.background_color} onInput=${text("background_color")} />`}
             </span>

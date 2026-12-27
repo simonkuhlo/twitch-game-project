@@ -567,7 +567,7 @@ class Combat:
             self.end_action(fighter, action)
 
     def use_weapon(self, fighter: _Fighter, weapon: _Action) -> None:
-        """The steps of *Use weapon*, see the README."""
+        """The steps of *Use weapon*, see docs/combat.md."""
         card = weapon.card
         self.fire(fighter, "before_attack", weapon)
         target = self.pick_target(fighter) if fighter.alive and not self.ended else None

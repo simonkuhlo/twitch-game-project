@@ -15,7 +15,7 @@
 import { html, useState } from "/static/player.js";
 
 export function Card({ card, rarity, variant = "detailed" }) {
-  const style = `--rarity: ${rarity?.color || "#888"}`;
+  const style = `--rarity: ${rarity?.color || "var(--muted)"}`;
   const classes = `card-face ${variant} kind-${card.kind}`;
   if (variant === "compact") {
     return html`

@@ -943,11 +943,13 @@ def test_tgame_duel_prints_a_timeline_or_win_rates(
     assert "Draws:" in out
 
 
-def test_the_readmes_duels_run_with_the_readmes_cards(
+def test_the_documented_duels_run_with_the_documented_cards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    cards = re.search(r"A small, complete one:\n\n```toml\n(.*?)```", readme, re.DOTALL)
+    docs = Path(__file__).parents[1] / "docs"
+    collections = (docs / "collections.md").read_text(encoding="utf-8")
+    combat = (docs / "combat.md").read_text(encoding="utf-8")
+    cards = re.search(r"A small, complete one:\n\n```toml\n(.*?)```", collections, re.DOTALL)
     assert cards
     folder = tmp_path / "cards" / "collections" / "western"
     (folder / "images").mkdir(parents=True)
@@ -955,7 +957,7 @@ def test_the_readmes_duels_run_with_the_readmes_cards(
     (folder / "collection.toml").write_text(cards[1], encoding="utf-8")
     monkeypatch.setenv("TGAME_FEATURES__CARDS__SETTINGS__COLLECTIONS", '["western"]')
 
-    examples = re.findall(r"^> uv run tgame-duel (.+)\n((?:(?!```|>).*\n)+)", readme, re.MULTILINE)
+    examples = re.findall(r"^> uv run tgame-duel (.+)\n((?:(?!```|>).*\n)+)", combat, re.MULTILINE)
     assert len(examples) == 2
     for args, shown in examples:
         assert main([*args.split(), "--config", str(tmp_path), "--data", str(tmp_path)]) == 0

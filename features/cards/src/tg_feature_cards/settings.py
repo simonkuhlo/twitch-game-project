@@ -165,7 +165,7 @@ class CardsSettings(CardsRules):
         if isinstance(data, dict) and (moved := [key for key in _MOVED if key in data]):
             raise ValueError(
                 f"{', '.join(moved)}: cards and packs belong into a collection now, see "
-                "'Moving an old card list' in features/cards/README.md"
+                "features/cards/docs/collections.md#moving-an-old-card-list"
             )
         return cast(object, data)
 
