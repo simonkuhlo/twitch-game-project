@@ -2,7 +2,7 @@
 
 Everything the card game needs lives in this package, except the cards: those are collections
 in the data folder (``collections/``). Here are the rules (``domain/``, no IO), the database
-(``store.py``), the settings (``settings.py``), the action handlers (``feature.py``), duels
+(``store/``), the settings (``settings.py``), the action handlers (``feature.py``), duels
 (``duels/``), the admin area (``admin/``), chat texts (``chat.py``), ``defaults.toml``, the
 overlay templates and images in ``assets/``, and demo data for a sandbox (``demo/``).
 """

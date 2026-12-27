@@ -958,7 +958,7 @@ The [Card catalog page](#card-catalog-editor) works on the collection files, so 
 | `POST /import/preview?id=<id>` | the zip file | What is in it, `problems`, and, if the collection `exists`, its `version` and the `changes` (`added`, `changed`, `removed` cards with `owned`). `id` empty: the one in the file. `422` with the reason if the file is refused |
 | `POST /import?id=<id>&expected=<version>&enable=true` | the same file | Installs it. `expected` is the preview's `version` (empty: nothing is there), else `409`. Answers `id`, `enabled`, `replaced` (where the old folder is now) |
 
-Code: `admin/` (routes of the player tabs, Boss fight, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store.py` (`find_players`, `set_card_count`, `reset_cards`, `duels_of`, `delete_duels`, `boss_fights_of`, `delete_boss_fights`, `owned_totals`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/boss_fight.js`, `pages/balance.js` and `pages/simulators.js` with `pages/contenders.js` (the fighters), and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
+Code: `admin/` (routes of the player tabs, Boss fight, Balancing and Simulators), `collections/` (`api.py`, `editing.py`, `rewards_api.py` and `sharing_api.py`: routes; `rewards.py`: triggers seen per pack; `sharing.py`: the file format and its checks), `store/` (`players.py`: `find_players`, `reset_cards`; `cards.py`: `set_card_count`, `owned_totals`; `duels.py`: `duels_of`, `delete_duels`; `boss_fights.py`: `boss_fights_of`, `delete_boss_fights`), `domain/balance.py` (the simulation), `pages/player/` (one module per tab; `data.js`: what they share), `pages/boss_fight.js`, `pages/balance.js` and `pages/simulators.js` with `pages/contenders.js` (the fighters), and `pages/catalog.js` with `pages/catalog/` (one module per page; `rules.js`: the rule builder, `saving.js`: drafts and saving), `pages/admin-tools.css`.
 
 ### Boss fight page
 
@@ -1354,7 +1354,9 @@ src/tg_feature_cards/
   chat.py         chat replies from configured texts
   replies.py      what goes back to Twitch: chat messages, fulfilled and refunded redemptions
   fighters.py     a player as they would fight now, from the database
-  store.py        the database (see Data)
+  store/          the database (see Data): migrations.py: the tables; players.py: players and giving them
+                  cards; cards.py: inventories and loadouts; duels.py; boss_fights.py: results and the setup.
+                  The rest of the feature uses all of it as `store.<name>`
   player_api.py   player page API
   saving.py       changing the feature's own settings through the manager
   collections/    library.py: collections on disk, and the game's catalog of the enabled ones;

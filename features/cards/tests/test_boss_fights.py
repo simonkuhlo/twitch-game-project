@@ -852,7 +852,7 @@ async def test_a_failed_fight_is_not_stored_and_costs_nothing(
             fail()
         use_up(db, player_id, card_ids)
 
-    monkeypatch.setattr(store, "consume_cards", second_fails)
+    monkeypatch.setattr("tg_feature_cards.store.boss_fights.consume_cards", second_fails)
     await lair.until_chat("is cancelled", passing=True)
     assert len(calls) == 2
     assert not any("defeated" in text for text in lair.chat)

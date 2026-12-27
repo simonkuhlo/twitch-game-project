@@ -2,7 +2,7 @@
 
 A feature is a self-contained package under `features/` that adds actions (things viewers can do) and cues (things shown in the overlay). Adding one changes nothing outside its folder, except registering it in the root `pyproject.toml` (installation and import rules) and enabling it in `config/app.toml`.
 
-The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `settings.py`, `defaults.toml`, `store.py` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO, and `admin/`, `collections/` and `duels/` how to group a larger feature by topic. Once other modules need the settings, move them out of `feature.py` into `settings.py`: `feature.py` imports everything, so nothing can import it back.
+The [cards](../../features/cards/) feature is the reference example. It is larger than a new feature needs to be; its `feature.py`, `settings.py`, `defaults.toml`, `store/` and tests show every part of the API. Its `domain/` package shows how to keep the rules free of IO, and `admin/`, `collections/` and `duels/` how to group a larger feature by topic. Once other modules need the settings, move them out of `feature.py` into `settings.py`: `feature.py` imports everything, so nothing can import it back.
 
 ## 1. Create the package
 
