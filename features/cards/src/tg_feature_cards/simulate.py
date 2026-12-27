@@ -33,6 +33,7 @@ from tg_feature_cards.domain.combat import (
     Died,
     FighterJoined,
     Healed,
+    HealthCapped,
     HealthSet,
     Idled,
     ModifierAdded,
@@ -139,6 +140,8 @@ def format_event(event: TimelineEvent, cards: dict[str, Card]) -> str:
             text = f"{event.fighter}: {name(event.weapon)} reloaded"
         case HealthSet():
             text = f"{event.fighter}: health set to {event.health:g} by {effect(event.card)}"
+        case HealthCapped():
+            text = f"{event.fighter}: health limited to {event.health:g}, their max health"
         case Healed():
             by = f"{event.source}'s {effect(event.card)}"
             text = f"{event.fighter}: healed {event.amount:g} to {event.health:g} by {by}"
