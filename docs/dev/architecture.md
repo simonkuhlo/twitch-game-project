@@ -489,17 +489,20 @@ Messages stay readable sentences with `%s` placeholders; fields are for what you
 
 ## Testing
 
-- `uv run pytest` runs all tests under `packages/`, `services/` and `features/`. Each package keeps its tests in its own `tests/` folder.
+- `uv run pytest -n auto` runs all tests under `packages/`, `services/` and `features/`. Each package keeps its tests in its own `tests/` folder.
+- **In parallel:** `-n auto` ([pytest-xdist](https://pytest-xdist.readthedocs.io/)) starts one process per core, at most 8. A test file is never divided between them, because Playwright is started per module, so the longest file decides how long a run takes: put slow tests into a file of their own. For a single file, leave `-n auto` out: starting the processes takes longer than most files, and `-s` shows no output with it.
+- **Tests must not get in each other's way:** use `tmp_path` for files and port `0` for servers. A server that comes back at the same address takes the fixture `own_port`: a port the system doesn't normally give to anybody else. Time limits only guard against hangs, so make them generous ([decision #90](../decisions.md)).
 - Async tests are plain `async def test_...` functions (pytest-asyncio in auto mode).
 - `test_service.py` in the overlay starts the real uvicorn server, because FastAPI's `TestClient` bypasses uvicorn and would miss server-level problems.
 - `services/manager/tests/test_manager.py` does the same for the manager UI, using `httpx2` for HTTP and `websockets` as the page's WebSocket; WebSocket messages are validated against `UiMessage`. `test_config_editor.py` saves into temporary config folders, including a round trip through every real section, and checks that every settings model (and every model nested in one) has `extra="forbid"`, so a config key nothing reads is an error.
 - **Browser tests** (`@pytest.mark.browser`) drive the real pages in Chromium with [Playwright](https://playwright.dev/python/). They need Chromium once: `uv run playwright install chromium`; without it they are skipped with that hint, except on CI (the `CI` environment variable is set), where they fail.
-- **Shared fixtures** are in the [`conftest.py`](../../conftest.py) at the top of the repository. pytest finds them for every test, so nobody imports them, and features can use the real services without importing one ([decision #210](../decisions.md)). It isn't part of any package, so it never ships with the game. The types are in `tg_runtime.testing`:
+- **Shared fixtures** are in the [`conftest.py`](../../conftest.py) at the top of the repository. pytest finds them for every test, so nobody imports them, and features can use the real services without importing one ([decision #211](../decisions.md)). It isn't part of any package, so it never ships with the game. The types are in `tg_runtime.testing`:
 
   | Fixture | Gives |
   |---------|-------|
   | `page` | A page in Chromium, without cookies from other tests |
   | `show_overlay` | `show_overlay(loaded_feature)` starts the overlay service alone, with the feature's cues → `RunningOverlay` (`url`, `bus`, `loop`) |
+  | `own_port` | A free port for a server that goes away and comes back at the same address |
   | `start_system` | `start_system({"<feature>": "<text of its config file>"})` starts a whole system with the manager on free ports, with its own config and data folders → `RunningSystem` (`manager_url`, `player_url`, `overlay_url`, `config`, `data`, `trigger()`) |
 
   Playwright's sync API runs its own event loop while started, which pytest-asyncio can't share. So it is started per test module instead of using the `pytest-playwright` plugin's session-wide fixtures, and the browser tests of a module always run last, after its async tests.

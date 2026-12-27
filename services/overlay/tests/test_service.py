@@ -39,11 +39,11 @@ async def test_cue_reaches_a_connected_page(tmp_path: Path):
     supervisor.add(service)
     await supervisor.start_all()
     try:
-        await asyncio.wait_for(service.listening.wait(), timeout=2)
+        await asyncio.wait_for(service.listening.wait(), timeout=30)
         async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
             assert json.loads(await page.recv()) == {"type": "live_cues", "cues": []}
             await bus.publish(PlayCue(cue="demo.hi", data={"viewer": "Alice"}))
-            message = json.loads(await asyncio.wait_for(page.recv(), timeout=2))
+            message = json.loads(await asyncio.wait_for(page.recv(), timeout=30))
     finally:
         await supervisor.stop_all()
 

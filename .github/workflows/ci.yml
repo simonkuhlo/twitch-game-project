@@ -71,4 +71,4 @@ jobs:
       - name: Install Chromium
         run: uv run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Pytest
-        run: uv run pytest
+        run: uv run pytest -n auto # one process per core

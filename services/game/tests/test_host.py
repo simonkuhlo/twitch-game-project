@@ -130,7 +130,7 @@ async def start(
     supervisor.add(GameHost(bus, [feature], table, data_dir=tmp_path / "data"))
     await supervisor.start_all()
     if register:
-        await asyncio.wait_for(recorder.host_ready.wait(), timeout=1)
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=30)
     return bus, recorder, supervisor
 
 
@@ -220,7 +220,7 @@ async def switching(
     supervisor.add(host)
     await supervisor.start_all()
     try:
-        await asyncio.wait_for(recorder.host_ready.wait(), timeout=5)
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=30)
         yield bus, recorder, contexts[0], host
     finally:
         await supervisor.stop_all()
@@ -435,7 +435,7 @@ async def test_features_prepare_before_anything_is_offered(tmp_path: Path):
     supervisor.add(host)
     await supervisor.start_all()
     try:
-        await asyncio.wait_for(recorder.host_ready.wait(), timeout=5)
+        await asyncio.wait_for(recorder.host_ready.wait(), timeout=30)
         assert "demo.wave" in recorder.of(ScenarioChanged)[0].actions
     finally:
         await supervisor.stop_all()

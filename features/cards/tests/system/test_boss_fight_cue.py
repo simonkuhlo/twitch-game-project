@@ -28,12 +28,20 @@ sign_up_seconds = 2
 overlay = { outro_ms = 1500 }
 """
 
+DYNAMITE = '{ type = "damage", amount = 15, target = "enemies" }'
+HARMLESS = '{ type = "damage", amount = 1, target = "enemies" }'
+
 
 class Arena:
     """The cards feature and the overlay, without the rest of the system."""
 
     def __init__(self, root: Path, show_overlay: ShowOverlay) -> None:
         shutil.copytree(FILES, root / "data" / "cards")
+        # The boss's dynamite hardly hurts: by chance, it could win a fight the viewers should win.
+        collection = root / "data" / "cards" / "collections" / "demo" / "collection.toml"
+        text = collection.read_text(encoding="utf-8")
+        assert text.count(DYNAMITE) == 1
+        collection.write_text(text.replace(DYNAMITE, HARMLESS), encoding="utf-8")
         (root / "config" / "features").mkdir(parents=True)
         (root / "config" / "features" / "cards.toml").write_text(CONFIG, encoding="utf-8")
         loaded = feature.load(ConfigStore(root / "config", environ={}), data_dir=root / "data")

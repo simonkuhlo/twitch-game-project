@@ -16,8 +16,10 @@ test *module* (and stopped when the module is done), not per session as the
 """
 
 import asyncio
+import contextlib
 import logging
 import os
+import random
 import shutil
 import socket
 import threading
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, expect, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from tg_contracts import ActionTriggered, Viewer
@@ -46,6 +48,15 @@ from tg_runtime.testing import (
 MISSING_BROWSER = (
     "Chromium for Playwright isn't installed: run `uv run playwright install chromium`"
 )
+UNSAFE_PORTS = (
+    *(1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566),
+    *(6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080),
+)
+"""Chromium refuses to open these, as other protocols use them. With port 0, a server can get one
+of them where the system gives out low numbers, too (a setting of Windows)."""
+ALLOW_ALL_PORTS = f"--explicitly-allowed-ports={','.join(map(str, UNSAFE_PORTS))}"
+
+expect.set_options(timeout=15_000)  # only against hangs: with several browsers a page can be slow
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -61,7 +72,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def browser() -> Iterator[Browser]:
     with sync_playwright() as playwright:
         try:
-            launched = playwright.chromium.launch()
+            launched = playwright.chromium.launch(args=[ALLOW_ALL_PORTS])
         except PlaywrightError as error:
             if "Executable doesn't exist" in str(error):
                 if os.environ.get("CI"):
@@ -78,6 +89,25 @@ def page(browser: Browser) -> Iterator[Page]:
     context = browser.new_context()
     yield context.new_page()
     context.close()
+
+
+# --- ports ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def own_port() -> int:
+    """For a server that goes away and comes back at the same address. Otherwise use port 0."""
+    return _own_port()
+
+
+def _own_port() -> int:
+    """A free port that nobody else should get in the meantime: by default, the system gives
+    port 0 only numbers above this range (Linux from 32768, Windows from 49152). Where it was set
+    to give out all of them, it is only very unlikely."""
+    while True:
+        port = random.randrange(20_000, 32_000)
+        with contextlib.suppress(OSError), socket.create_server(("127.0.0.1", port)):
+            return port
 
 
 # --- the overlay ---------------------------------------------------------------------------
@@ -149,10 +179,7 @@ def _write_config(
     set_up: bool,
     keep_player_port: bool,
 ) -> None:
-    port = 0
-    if keep_player_port:
-        with socket.create_server(("127.0.0.1", 0)) as free:
-            port = free.getsockname()[1]
+    port = _own_port() if keep_player_port else 0
     enabled = ", ".join(f'"{key}"' for key in features)
     folder = data.as_posix()
     scenarios = (

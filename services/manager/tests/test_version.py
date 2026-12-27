@@ -25,6 +25,12 @@ def commit(root: Path) -> str:
     return git(root, "rev-parse", "--short", "HEAD")
 
 
+@pytest.fixture(autouse=True)
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The game doesn't wait long for git, but on a busy computer it can take a while to start."""
+    monkeypatch.setattr("tg_manager.version._GIT_TIMEOUT", 120)
+
+
 @pytest.fixture
 def clone(tmp_path: Path) -> Path:
     git(tmp_path, "init")

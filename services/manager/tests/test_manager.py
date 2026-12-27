@@ -408,7 +408,7 @@ async def test_websocket_messages_follow_the_contract(server: str, manager: Mana
 
 async def receive(socket: Any, kind: str) -> dict[str, Any]:
     while True:
-        update: dict[str, Any] = json.loads(await asyncio.wait_for(socket.recv(), timeout=5))
+        update: dict[str, Any] = json.loads(await asyncio.wait_for(socket.recv(), timeout=30))
         if update["type"] == kind:
             return update
 

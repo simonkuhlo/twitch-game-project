@@ -91,7 +91,7 @@ GitHub Actions runs every check on every pull request, on every push to `main`, 
 | Job | Runs on | Steps |
 |-----|---------|-------|
 | **Lint and types** | Ubuntu | `uv sync --locked` (fails if `uv.lock` is out of date: run `uv lock` and commit it), `ruff check`, `ruff format --check`, `pyright`, `lint-imports`. The four checks all run even if one fails, so one run lists every problem |
-| **Tests (ubuntu-latest)**, **Tests (windows-latest)** | Ubuntu, Windows | `uv sync --locked`, install Chromium, `pytest`. Windows because streamers run the game there |
+| **Tests (ubuntu-latest)**, **Tests (windows-latest)** | Ubuntu, Windows | `uv sync --locked`, install Chromium, `pytest -n auto` (one process per core, see [Testing](architecture.md#testing)). Windows because streamers run the game there |
 
 - uv comes from `astral-sh/setup-uv`, which also caches downloaded packages between runs; uv installs the Python version from `.python-version`.
 - On CI (the `CI` environment variable is set) the browser tests **fail** if Chromium is missing instead of being skipped.
