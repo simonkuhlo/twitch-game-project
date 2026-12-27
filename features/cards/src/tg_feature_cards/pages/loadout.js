@@ -20,12 +20,12 @@
 
 export const copy = (loadout) => JSON.parse(JSON.stringify(loadout || {}));
 
-export const sizeOf = (rules, cardId) => rules.cards[cardId]?.size || 1;
+const sizeOf = (rules, cardId) => rules.cards[cardId]?.size || 1;
 
 export const usedIn = (rules, loadout, group) =>
   (loadout[group.id] || []).reduce((sum, id) => sum + sizeOf(rules, id), 0);
 
-export function countEquipped(loadout) {
+function countEquipped(loadout) {
   const counts = {};
   for (const ids of Object.values(loadout)) for (const id of ids) counts[id] = (counts[id] || 0) + 1;
   return counts;

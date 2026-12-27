@@ -591,7 +591,7 @@ Every stat used in combat is `(base + sum of adds) × product of multiplies` of 
 
 | Stat | Base value | |
 |------|------------|---|
-| `max_health` | character `stats.max_health` | Only read at combat start: change it with `combat_start` effects |
+| `max_health` | character `stats.max_health` | Fighters start with the value they have after the `combat_start` effects. A later change moves the limit for healing and what `health_below` compares with, but not the health they have |
 | `accuracy` | character `stats.accuracy` | Part of the hit chance |
 | `crit_chance` | character `stats.crit_chance` | Chance that a hit is critical |
 | `action_rate` | character `stats.action_rate` | Seconds between actions |
@@ -1341,7 +1341,7 @@ An update brings the events since the last one, and the state after them. So sho
 
 ## Code layout
 
-The game's rules are a pure core; everything around it talks to Twitch, the database and the web (decision [#41](../../docs/decisions.md)).
+The game's rules are a pure core; everything around it talks to Twitch, the database and the web (decision [#41](../../docs/decisions.md)). `tests/test_pure_core.py` checks that `domain/` imports nothing of that.
 
 ```
 src/tg_feature_cards/

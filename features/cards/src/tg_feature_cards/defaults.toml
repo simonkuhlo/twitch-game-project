@@ -135,7 +135,7 @@ triggers = []
 kind = "channel_points"
 title = "Join boss fight"
 cost = 100
-prompt = "Fight the boss together with the others. Equip a weapon first."
+prompt = "Fight the boss together with the others. Equip a weapon or another action card first."
 
 [cues.pack_opened]
 template = "cues/pack_opened.html"  # relative to this feature's assets/ folder

@@ -655,12 +655,12 @@ async def test_refusals(arena: Arena):
     assert arena.chat() == [
         "Alice, nobody hasn't played yet.",
         "Alice, you can't duel yourself.",
-        "Bob: Bob needs a weapon equipped to duel.",
+        "Bob: Bob needs a weapon or another card that deals damage.",
         "Carol, there is no challenge for you right now.",
         "Carol, there is no challenge for you right now.",
         "⚔️ Alice is looking for a duel! Type !accept within 60 seconds to fight.",
         "Alice, you can challenge again in 30 seconds.",
-        "Carol: Carol needs a weapon equipped to duel.",
+        "Carol: Carol needs a weapon or another card that deals damage.",
         "No duels yet. Challenge someone with !duel!",
     ]
     assert arena.rows("SELECT * FROM duels") == []
@@ -670,7 +670,7 @@ async def test_a_challenge_survives_an_accept_without_a_weapon(arena: Arena):
     await arena.armed(ALICE, BOB)
     await arena.trigger("duel", ALICE)
     await arena.trigger("accept_duel", CAROL)
-    assert arena.chat()[-1] == "Carol: Carol needs a weapon equipped to duel."
+    assert arena.chat()[-1] == "Carol: Carol needs a weapon or another card that deals damage."
 
     await arena.trigger("accept_duel", BOB)
     assert arena.rows("SELECT player_a, player_b FROM duels") == [("1", "2")]

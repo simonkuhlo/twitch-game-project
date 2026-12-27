@@ -28,7 +28,7 @@ export function useForm() {
   return useContext(FormContext);
 }
 
-export function shapeOf(schema, defs) {
+function shapeOf(schema, defs) {
   return shapes().find((shape) => shape.matches(schema, defs)) || JSON_BOX;
 }
 
