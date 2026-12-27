@@ -24,7 +24,7 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 | `DELETE /players/<id>/boss_fights/<fight>` | | Forgets that the player took part in this boss fight; the others keep theirs, and a fight nobody is left in is deleted (burned cards stay used up); `404` if they didn't take part |
 | `DELETE /players/<id>/boss_fights` | | The same for all of the player's boss fights |
-| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if there is no setup that works), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `allies` (the same), `places` |
+| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if there is no setup that works), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `auto_paused` (paused by [leaving the scene](duels-and-boss-fights.md#following-the-scene)), `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `allies` (the same), `places` |
 | `GET /boss_fight/setup` | | Who fights in the next boss fight: `setup` (`null` if none was saved; else `boss`: `character` and `loadout`, `allies`: a list with `name`, `character`, `loadout`), `problems` (why there can't be a fight with it), `max_allies` |
 | `PUT /boss_fight/setup` | the `setup` | Saves it; answers like `GET`. `422` with the problems if a card is unknown or doesn't fit. A fight that is open or running stays as it is |
 | `POST /boss_fight/<command>` | | `open`, `start`, `pause`, `resume` or `cancel`. Answers like `GET`; `409` with the reason if it isn't possible now |
@@ -70,7 +70,9 @@ The admin area's **Boss fight** page (title `boss_fight_title`) shows the curren
 | *Pause*, *Continue* | Until the end | Stops the time, and lets it go on. The overlay shows `overlay.texts.paused` |
 | *Cancel fight* | Until the end | Asks first, then ends it without a result: points back, no consumables used up |
 
-They take effect within `step_ms`. After the end or a cancellation, the page says *Over* until the overlay has shown it (`overlay.outro_ms`); then the next one can be opened.
+If a fight [follows the scene](duels-and-boss-fights.md#following-the-scene) and you left it, the page says so; *Continue* lets it go on anyway.
+
+The buttons take effect within `step_ms`. After the end or a cancellation, the page says *Over* until the overlay has shown it (`overlay.outro_ms`); then the next one can be opened.
 
 **Who fights** is below. Choose the boss among the `boss` cards of the enabled collections, and fill its slots as described in [Editing a fighter](#editing-a-fighter). *Add an ally* puts a random fighter on the viewers' side, to be named and changed like the boss. All cards can be used, also [unobtainable ones](collections.md#restricted-cards).
 

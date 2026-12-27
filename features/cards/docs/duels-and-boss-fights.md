@@ -35,6 +35,28 @@ The [admin area](admin-area.md#boss-fight-page) opens the sign-up, starts the fi
 
 There is one boss fight at a time. It lives in memory: if the system stops, the fight is lost and everybody is refunded. A fight that doesn't reach its end is not stored and uses up no consumables. The [admin area](admin-area.md#admin-area) shows the finished ones of each player.
 
+### Following the scene
+
+A boss fight can open, pause and continue with your OBS scene. List the scenes in [`[settings.boss_fight.scenes]`](settings.md):
+
+```toml
+[settings.boss_fight.scenes]
+names = ["Boss fight"]
+```
+
+Then:
+
+- **Entering** one of them opens the sign-up, as long as a fight is [set up](admin-area.md#boss-fight-page). If you left a fight there, it continues instead.
+- **Leaving** them pauses the sign-up or the fight, whoever opened it. Switching from one of these scenes to another changes nothing.
+- **After a fight**, `next_fight` decides when the next one opens: whenever you enter such a scene (`"on_entry"`, the default), the same but not within `break_seconds` after the last fight (`"on_entry_after_break"`), or again and again while you stay (`"repeat"`, with `break_seconds` in between). With `"on_entry_after_break"`, a visit that begins too early has no fight at all. A cancelled fight counts for no break, but ends the repetition until you enter the scene again.
+- **If you don't come back**, the fight stays paused, and there are no duels. Cancel it on the Boss fight page, or let `cancel_after_seconds` do it: everybody is refunded, and the next visit opens a new one.
+
+What you do on the [Boss fight page](admin-area.md#boss-fight-page) wins. A fight you paused there isn't continued or cancelled by a scene, and one you continued there goes on in the other scene.
+
+The scene names must match OBS exactly. Each of these scenes also needs a [scenario](../../../docs/guide/configuration.md#scenariostoml) that offers `cards.join_boss_fight`, or nobody can join. If your other scenes show the overlay too, they show the paused fight.
+
+Without OBS, try it with `scene Boss fight` in the [dev console](../../../docs/guide/cli.md#tgame-dev). The break is forgotten on a restart, and a fight opens right away if you start the game in such a scene.
+
 ### Moving an old boss
 
 The settings `boss` and `loadout` of `[settings.boss_fight]` are gone; the config is refused while they are there. To move a boss:

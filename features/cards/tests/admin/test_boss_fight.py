@@ -171,6 +171,11 @@ def test_a_fight_is_controlled_from_the_page(url: str, page: Page):
     expect(page.locator(".data-table")).to_have_count(1)
     page.get_by_role("button", name="Pause").click()
     expect(pill).to_have_text("Sign-up is open (paused)")
+    left_scene = page.get_by_text("you left the boss scene")
+    expect(left_scene).to_have_count(0)
+    server.status["auto_paused"] = True
+    expect(left_scene).to_be_visible()
+    server.status["auto_paused"] = False
     page.get_by_role("button", name="Continue").click()
     expect(page.get_by_role("button", name="Pause")).to_be_visible()
     start.click()
