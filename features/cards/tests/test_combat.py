@@ -28,6 +28,7 @@ from tg_feature_cards.domain.combat import (
     Died,
     FighterJoined,
     Healed,
+    HealthCapped,
     HealthSet,
     Idled,
     Modifier,
@@ -1191,6 +1192,74 @@ def test_healing_stops_at_max_health():
     assert {(e.amount, e.health) for e in of_type(scratch, Healed)} == {(10, 100)}
 
 
+def more_health(add: float, target: str = "self", **fields: Any) -> dict[str, Any]:
+    return {"type": "modify", "stat": "max_health", "add": add, "target": target} | fields
+
+
+def test_health_drops_with_the_max_health_when_a_modifier_runs_out():
+    boost = passive_card("boost", rule("before_attack", more_health(50, duration=2.5), max_fires=1))
+    medic = passive_card("medic", rule("after_attack", heal(500), max_fires=1))
+    hero = fighter("Hero", (endless(damage=0),), (boost, medic))
+    combat = Combat([[hero], [target()]], RULES, _rng())
+    combat.advance(3.4)
+    assert combat.health()["Hero"] == (150, 150)
+    combat.take_events()
+    combat.advance(3.5)
+    assert combat.health()["Hero"] == (100, 100)
+    ended, capped = combat.take_events()
+    assert isinstance(ended, ModifierEnded)
+    assert capped == HealthCapped(t=3.5, fighter="Hero", health=100)
+
+
+def test_health_drops_with_the_max_health_when_stacks_are_reset():
+    boost = passive_card(
+        "boost",
+        rule("before_attack", more_health(50, stack="boost"), heal(500), max_fires=1),
+        rule("after_attack", {"type": "reset", "stack": "boost"}),
+    )
+    result = duel(fighter("Hero", (endless(damage=0),), (boost,)), target())
+    assert [e.health for e in of_type(result, Healed)] == [150]
+    assert of_type(result, HealthCapped) == [HealthCapped(t=1, fighter="Hero", health=100)]
+    assert result.health["Hero"] == 100
+
+
+def test_health_drops_when_the_max_health_is_lowered():
+    curse = passive_card(
+        "curse", rule("before_attack", more_health(-30, "enemies", duration=1), max_fires=1)
+    )
+    angry = passive_card("angry", rule("damage_taken", harm(1)))
+    foe = fighter("Foe", (), (angry,))
+    result = duel(fighter("Hero", (endless(damage=0, accuracy=0),), (curse,)), foe)
+    assert of_type(result, HealthCapped) == [HealthCapped(t=1, fighter="Foe", health=70)]
+    assert result.health["Foe"] == 70, "it doesn't come back when the modifier ends"
+    assert of_type(result, DamageDealt) == [], "it is no damage"
+
+
+def test_a_max_health_that_stays_above_the_health_changes_nothing():
+    curse = passive_card("curse", rule("hit", more_health(-10, "enemies"), max_fires=1))
+    result = duel(fighter("Hero", (endless(damage=40),), (curse,)), fighter("Foe"))
+    assert of_type(result, HealthCapped) == []
+
+
+def test_combat_start_decides_the_health_before_it_is_limited():
+    curse = passive_card("curse", rule("combat_start", more_health(-30, "enemies")))
+    boost = passive_card("boost", rule("combat_start", more_health(50)))
+    for seed in range(4):  # whoever goes first
+        result = duel(fighter("Hero", (), (curse,)), fighter("Foe", (), (boost,)), seed=seed)
+        assert of_type(result, HealthCapped) == []
+        assert result.health == {"Hero": 100, "Foe": 120}
+
+
+def test_a_late_fighter_can_lower_the_max_health_of_the_others():
+    curse = passive_card("curse", rule("combat_start", more_health(-30, "all")))
+    combat = Combat([[fighter("Hero")], [fighter("Foe")]], RULES, _rng())
+    combat.advance(1)
+    combat.join(fighter("Late", (), (curse,)), 0)
+    capped = [e for e in combat.take_events() if isinstance(e, HealthCapped)]
+    assert [(e.fighter, e.health) for e in capped] == [("Hero", 70), ("Foe", 70)]
+    assert combat.health()["Late"] == (70, 70)
+
+
 def test_healing_allies_reaches_only_who_needs_it_and_lives():
     medic = passive_card("medic", rule("hit", heal(30, "allies")))
     hero = fighter("Hero", (endless(damage=1),), (medic,))
@@ -1374,6 +1443,8 @@ def test_heal_and_damage_in_the_printed_timeline():
     healed = Healed(t=1, fighter="A", source="B", card="x", amount=5, health=50)
     hurt = DamageDealt(t=1, fighter="A", source="B", card="x", damage=5, health=45)
     assert format_event(healed, {}) == "   1.00s  A: healed 5 to 50 by B's x"
+    capped = HealthCapped(t=1, fighter="A", health=40)
+    assert format_event(capped, {}) == "   1.00s  A: health limited to 40, their max health"
     assert format_event(hurt, {}) == "   1.00s  A: 5 damage, at 45, by B's x"
 
 

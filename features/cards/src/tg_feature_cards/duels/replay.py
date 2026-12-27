@@ -28,6 +28,7 @@ from tg_feature_cards.domain.combat import (
     Died,
     FighterInfo,
     Healed,
+    HealthCapped,
     HealthSet,
     Idled,
     Reloading,
@@ -281,6 +282,8 @@ def _fighter_data(
                 flash(card, event.t, effect_name(card), free_lane(clock.at(event.t)))
             case CardBurned() if event.fighter == info.id:
                 burned.setdefault(event.card, []).append(event.t)
+            case HealthCapped() if event.fighter == info.id:
+                set_health(event.t, event.health)
             case HealthSet() if event.fighter == info.id:
                 set_health(event.t, event.health)
                 effects.append({"at_ms": clock.at(event.t), "effect": "saved"})

@@ -192,6 +192,15 @@ class HealthSet(_Event):
     health: float
 
 
+class HealthCapped(_Event):
+    """The fighter's max health dropped below the health they had, which went down with it."""
+
+    type: Literal["health_capped"] = "health_capped"
+    fighter: str
+    health: float
+    """Their health after it: their max health now."""
+
+
 class Healed(_Event):
     """A ``heal`` effect. Without one if nobody needed it."""
 
@@ -278,6 +287,7 @@ type TimelineEvent = Annotated[
     | Reloading
     | Reloaded
     | HealthSet
+    | HealthCapped
     | Healed
     | DamageDealt
     | TargetingSet
