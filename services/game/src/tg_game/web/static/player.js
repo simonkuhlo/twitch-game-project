@@ -72,7 +72,7 @@ function ThemeChoice() {
   };
   return html`
     <select aria-label="Theme" title="Theme" value=${info.chosen || ""} onChange=${choose}>
-      <option value="">Default theme</option>
+      <option value="">Streamer's choice</option>
       ${info.themes.map((t) => html`<option value=${t.key}>${t.title}</option>`)}
     </select>`;
 }

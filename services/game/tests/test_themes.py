@@ -137,3 +137,10 @@ def test_the_shipped_configuration_names_shipped_stylesheets():
     web = ConfigStore(CONFIG).load("web", WebSettings)
     for theme in web.themes.values():
         assert theme.css is None or (THEMES_DIR / theme.css).is_file()
+
+
+def test_the_shipped_default_theme_is_the_standard_look():
+    web = ConfigStore(CONFIG).load("web", WebSettings)
+    assert web.theme == "default"
+    assert web.themes["default"].title == "Default"
+    assert web.themes["default"].css is None
