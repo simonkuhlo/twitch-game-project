@@ -2,7 +2,6 @@
 pages in a real browser (``url``, ``page``)."""
 
 import asyncio
-import os
 import random
 import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
@@ -12,8 +11,7 @@ import httpx2
 import pytest
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page
 
 import tg_feature_cards
 from tg_contracts import Viewer
@@ -211,15 +209,6 @@ def url(demo_game: CardsGame, tmp_path: Path) -> Iterator[str]:
 
 
 @pytest.fixture
-def page() -> Iterator[Page]:
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error) and not os.environ.get("CI"):
-                pytest.skip("run `uv run playwright install chromium` once")
-            raise
-        page = browser.new_page()
-        page.on("dialog", lambda dialog: dialog.accept())
-        yield page
-        browser.close()
+def page(page: Page) -> Page:
+    page.on("dialog", lambda dialog: dialog.accept())
+    return page

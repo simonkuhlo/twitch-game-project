@@ -106,7 +106,7 @@ modules = [
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["packages", "services", "features"]
+include = ["conftest.py", "packages", "services", "features"]
 venvPath = "."
 venv = ".venv"
 
@@ -117,4 +117,5 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "browser: drives real pages in Chromium (needs `uv run playwright install chromium` once)",
+    "installed_features: a test in services/manager that looks at the features really installed",
 ]

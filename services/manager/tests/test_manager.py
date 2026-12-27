@@ -44,7 +44,7 @@ def write_config(path: Path) -> Path:
     path.mkdir()
     data = (path.parent / "data").as_posix()  # never the repository's data/ folder
     (path / "app.toml").write_text(
-        f'[features]\nenabled = ["cards"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
+        f'[features]\nenabled = ["toys"]\n[storage]\ndata_dir = "{data}"\n', encoding="utf-8"
     )
     (path / "overlay.toml").write_text("port = 0\n", encoding="utf-8")  # any free port
     (path / "web.toml").write_text("port = 0\n", encoding="utf-8")
@@ -79,16 +79,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
     assert states(manager) == {"game": "running", "overlay": "running"}
     assert manager.snapshot().scenario == ScenarioInfo(
         name="all",
-        actions=[
-            "cards.open_pack",
-            "cards.show_inventory",
-            "cards.show_loadout",
-            "cards.duel",
-            "cards.accept_duel",
-            "cards.decline_duel",
-            "cards.duel_stats",
-            "cards.duel_leaderboard",
-        ],
+        actions=["toys.open_box", "toys.wave"],
     )
 
     await manager.stop_service("overlay")
@@ -99,7 +90,7 @@ async def test_starts_and_stops_the_system(manager: Manager):
 
 
 async def test_invalid_config_is_reported_and_can_be_fixed(manager: Manager, config: Path):
-    broken = (config / "app.toml").read_text(encoding="utf-8").replace('"cards"', '"nope"')
+    broken = (config / "app.toml").read_text(encoding="utf-8").replace('"toys"', '"nope"')
     (config / "app.toml").write_text(broken, encoding="utf-8")
     await manager.start_system()
 
@@ -108,7 +99,7 @@ async def test_invalid_config_is_reported_and_can_be_fixed(manager: Manager, con
     assert "'nope' is enabled but not installed" in (snapshot.system.config_error or "")
     assert snapshot.services == []
 
-    fixed = (config / "app.toml").read_text(encoding="utf-8").replace('"nope"', '"cards"')
+    fixed = (config / "app.toml").read_text(encoding="utf-8").replace('"nope"', '"toys"')
     (config / "app.toml").write_text(fixed, encoding="utf-8")
     await manager.start_system()
     assert manager.snapshot().system.config_error is None
@@ -271,12 +262,12 @@ async def test_foreign_host_header_is_refused(client: httpx2.AsyncClient):
 async def test_settings_sections_include_discovered_features(client: httpx2.AsyncClient):
     keys = [s["key"] for s in (await client.get("/api/config")).json()]
     assert keys[:6] == ["app", "scenarios", "overlay", "web", "obs", "twitch"]
-    assert "features/cards" in keys
+    assert "features/toys" in keys
     assert keys[-1] == "manager"
 
-    view = (await client.get("/api/config/features/cards")).json()
+    view = (await client.get("/api/config/features/toys")).json()
     assert "settings" in view["schema"]["properties"]
-    assert view["value"]["actions"]["open_pack"]["enabled"] is True
+    assert view["value"]["actions"]["open_box"]["enabled"] is True
     assert (await client.get("/api/config/nope")).status_code == 404
 
 
@@ -323,11 +314,11 @@ async def test_invalid_settings_come_back_with_field_errors(client: httpx2.Async
 async def test_settings_export_and_import_one_section(
     client: httpx2.AsyncClient, manager: Manager, config: Path
 ):
-    exported = await client.get("/api/config/features/cards/export?content=full")
+    exported = await client.get("/api/config/features/toys/export?content=full")
     assert exported.status_code == 200
-    assert 'filename="features-cards.toml"' in exported.headers["content-disposition"]
-    assert 'section = "features/cards"' in exported.text
-    assert "[settings.duels]" in exported.text
+    assert 'filename="features-toys.toml"' in exported.headers["content-disposition"]
+    assert 'section = "features/toys"' in exported.text
+    assert "[settings.shelf]" in exported.text
     obs = (await client.get("/api/config/obs/export")).text
     assert "enabled = false" in obs
 
@@ -457,20 +448,18 @@ async def ask[R: Event](manager: Manager, message: Any, reply_type: type[R]) -> 
 
 async def test_features_read_and_save_their_settings_over_the_bus(manager: Manager, config: Path):
     manager.build()
-    reported = await ask(
-        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
-    )
+    reported = await ask(manager, FeatureSettingsRequested(feature="toys"), FeatureSettingsReported)
     assert reported.settings is not None
     assert reported.error is None
     save = SaveFeatureSettings(
-        feature="cards",
+        feature="toys",
         settings={**reported.settings, "page_title": "Renamed"},
         version=reported.version,
     )
     saved = await ask(manager, save, FeatureSettingsSaved)
     assert saved.outcome == "saved", (saved.message, saved.problems)
     assert saved.version != reported.version
-    assert 'page_title = "Renamed"' in (config / "features" / "cards.toml").read_text(
+    assert 'page_title = "Renamed"' in (config / "features" / "toys.toml").read_text(
         encoding="utf-8"
     )
     assert manager.snapshot().system.config_changed is True
@@ -481,37 +470,35 @@ async def test_features_read_and_save_their_settings_over_the_bus(manager: Manag
 
 async def test_invalid_feature_settings_are_refused_with_paths(manager: Manager, config: Path):
     manager.build()
-    reported = await ask(
-        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
-    )
+    reported = await ask(manager, FeatureSettingsRequested(feature="toys"), FeatureSettingsReported)
     assert reported.settings is not None
     save = SaveFeatureSettings(
-        feature="cards", settings={**reported.settings, "page_title": ""}, version=reported.version
+        feature="toys", settings={**reported.settings, "page_title": ""}, version=reported.version
     )
     saved = await ask(manager, save, FeatureSettingsSaved)
     assert saved.outcome == "invalid"
     assert saved.problems or saved.message
     assert all(p.path[:1] != ("settings",) for p in saved.problems)
-    assert not (config / "features" / "cards.toml").exists()
+    assert not (config / "features" / "toys.toml").exists()
 
     unknown = await ask(manager, FeatureSettingsRequested(feature="nope"), FeatureSettingsReported)
     assert unknown.settings is None
 
 
 async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, config: Path):
-    file = config / "features" / "cards.toml"
+    file = config / "features" / "toys.toml"
     file.parent.mkdir(exist_ok=True)
     file.write_text('# mine\n[settings]\npage_title = "Deck"\n', encoding="utf-8")
     manager.build()
-    request_ = FeatureSettingsRequested(feature="cards")
+    request_ = FeatureSettingsRequested(feature="toys")
     reported = await ask(manager, request_, FeatureSettingsReported)
-    assert reported.triggers["open_pack"] == ()
-    assert reported.triggers["accept_duel"] == (ChatCommandTrigger(command="accept"),)
+    assert reported.triggers["open_box"] == ()
+    assert reported.triggers["wave"] == (ChatCommandTrigger(command="wave"),)
     assert reported.locked_triggers == ()
 
-    reward = ChannelPointTrigger(title="Open it", cost=5, args={"pack": "gone/pack"})
+    reward = ChannelPointTrigger(title="Open it", cost=5, args={"box": "gone/box"})
     save = SaveFeatureTriggers(
-        feature="cards", action="open_pack", triggers=(reward,), version=reported.version
+        feature="toys", action="open_box", triggers=(reward,), version=reported.version
     )
     saved = await ask(manager, save, FeatureSettingsSaved)
     assert saved.outcome == "saved", (saved.message, saved.problems)
@@ -520,7 +507,7 @@ async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, co
     assert text.startswith('# mine\n[settings]\npage_title = "Deck"\n')
     assert "cooldown_seconds" not in text
     again = await ask(manager, request_, FeatureSettingsReported)
-    assert again.triggers == {**reported.triggers, "open_pack": (reward,)}
+    assert again.triggers == {**reported.triggers, "open_box": (reward,)}
 
     assert (await ask(manager, save, FeatureSettingsSaved)).outcome == "stale"
     broken = reward.model_copy(update={"args": {}})
@@ -529,7 +516,7 @@ async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, co
         save.model_copy(update={"triggers": (broken,), "version": again.version}),
         FeatureSettingsSaved,
     )
-    assert (refused.outcome, "args.pack is missing" in refused.message) == ("invalid", True)
+    assert (refused.outcome, "args.box is missing" in refused.message) == ("invalid", True)
     unknown = await ask(
         manager,
         save.model_copy(update={"action": "nope", "version": again.version}),
@@ -540,19 +527,17 @@ async def test_features_read_and_save_triggers_over_the_bus(manager: Manager, co
 
 
 async def test_triggers_from_a_local_file_are_locked(manager: Manager, config: Path):
-    file = config / "features" / "cards.local.toml"
+    file = config / "features" / "toys.local.toml"
     file.parent.mkdir(exist_ok=True)
-    file.write_text("[actions.open_pack]\ntriggers = []\n", encoding="utf-8")
+    file.write_text("[actions.open_box]\ntriggers = []\n", encoding="utf-8")
     manager.build()
-    reported = await ask(
-        manager, FeatureSettingsRequested(feature="cards"), FeatureSettingsReported
-    )
-    assert reported.locked_triggers == ("open_pack",)
+    reported = await ask(manager, FeatureSettingsRequested(feature="toys"), FeatureSettingsReported)
+    assert reported.locked_triggers == ("open_box",)
     assert reported.locked == ()
     save = SaveFeatureTriggers(
-        feature="cards",
-        action="open_pack",
-        triggers=(ChatCommandTrigger(command="o", args={"pack": "a/b"}),),
+        feature="toys",
+        action="open_box",
+        triggers=(ChatCommandTrigger(command="o", args={"box": "a/b"}),),
         version=reported.version,
     )
     refused = await ask(manager, save, FeatureSettingsSaved)

@@ -1,0 +1,6 @@
+<!doctype html>
+<h1></h1>
+<script type="module">
+  const { name } = await (await fetch("/f/toys/api/me")).json();
+  document.querySelector("h1").textContent = `Toys of ${name}`;
+</script>

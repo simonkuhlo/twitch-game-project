@@ -246,6 +246,7 @@ def test_failing_system_check_keeps_the_file(config: Path):
 # --- the real sections --------------------------------------------------------------
 
 
+@pytest.mark.installed_features
 def test_shipped_config_round_trips_through_every_section(tmp_path: Path):
     """Loading each real section and saving it unchanged must be a no-op."""
     repo_config = Path(__file__).resolve().parents[3] / "config"
@@ -278,6 +279,7 @@ def _nested_models(model: type[BaseModel]) -> set[type[BaseModel]]:
     return found
 
 
+@pytest.mark.installed_features
 def test_every_settings_model_rejects_unknown_keys():
     """A config key no model reads (a typo, a removed setting) must fail at startup (#115).
 
@@ -310,43 +312,43 @@ def test_unknown_keys_in_shipped_config_are_reported(tmp_path: Path):
 def test_feature_settings_can_be_saved(tmp_path: Path):
     config = tmp_path / "config"
     config.mkdir()
-    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    (config / "app.toml").write_text('[features]\nenabled = ["toys"]\n', encoding="utf-8")
     available = discover_features()
-    section = next(s for s in config_sections(available) if s.key == "features/cards")
+    section = next(s for s in config_sections(available) if s.key == "features/toys")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["texts"]["player_page"] = "Manage cards: {url}"
+    value["settings"]["texts"]["greeting"] = "Welcome {name}"
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
 
     ed.save(section, value, version=view.version, check=check)
 
-    written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
-    assert written.unwrap() == {"settings": {"texts": {"player_page": "Manage cards: {url}"}}}
+    written = tomlkit.parse((config / "features" / "toys.toml").read_text(encoding="utf-8"))
+    assert written.unwrap() == {"settings": {"texts": {"greeting": "Welcome {name}"}}}
 
 
 def test_a_save_the_game_could_not_start_with_is_refused(tmp_path: Path):
     """A feature's own ``validate`` is part of the system check."""
     config = tmp_path / "config"
     config.mkdir()
-    (config / "app.toml").write_text('[features]\nenabled = ["cards"]\n', encoding="utf-8")
+    (config / "app.toml").write_text('[features]\nenabled = ["toys"]\n', encoding="utf-8")
     available = discover_features()
-    section = next(s for s in config_sections(available) if s.key == "features/cards")
+    section = next(s for s in config_sections(available) if s.key == "features/toys")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["actions"]["open_pack"]["triggers"] = [
-        {"kind": "chat_command", "command": "open", "args": {"pack": "nope"}}
+    value["actions"]["open_box"]["triggers"] = [
+        {"kind": "chat_command", "command": "open", "args": {"box": "nope"}}
     ]
 
     def check(copy: Path) -> None:
         build_system(copy, environ={}, available=available)
 
-    with pytest.raises(SaveRejectedError, match=r"triggers\.0\.args\.pack"):
+    with pytest.raises(SaveRejectedError, match=r"triggers\.0\.args\.box"):
         ed.save(section, value, version=view.version, check=check)
-    assert not (config / "features" / "cards.toml").exists()
+    assert not (config / "features" / "toys.toml").exists()
 
 
 def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
@@ -354,32 +356,32 @@ def test_lists_of_tagged_unions_keep_their_tags(tmp_path: Path):
     written, or the list can't be read back. Other defaults and unset values are left out."""
     config = tmp_path / "config"
     config.mkdir()
-    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
+    section = next(s for s in config_sections(discover_features()) if s.key == "features/toys")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    trigger = {"kind": "channel_points", "title": "Cards", "cost": 5}
-    value["actions"]["show_inventory"]["triggers"] = [
+    trigger = {"kind": "channel_points", "title": "Wave", "cost": 5}
+    value["actions"]["wave"]["triggers"] = [
         ChannelPointTrigger.model_validate(trigger).model_dump(mode="json")
     ]
 
     changed = ed.save(section, value, version=view.version, check=no_check)
 
-    assert changed == [("actions", "show_inventory", "triggers")]
-    written = tomlkit.parse((config / "features" / "cards.toml").read_text(encoding="utf-8"))
-    assert written.unwrap()["actions"]["show_inventory"]["triggers"] == [trigger]
-    [saved] = values(ed.view(section))["actions"]["show_inventory"]["triggers"]
+    assert changed == [("actions", "wave", "triggers")]
+    written = tomlkit.parse((config / "features" / "toys.toml").read_text(encoding="utf-8"))
+    assert written.unwrap()["actions"]["wave"]["triggers"] == [trigger]
+    [saved] = values(ed.view(section))["actions"]["wave"]["triggers"]
     assert saved["cost"] == 5
 
 
 def test_feature_model_validation_errors_are_rejected(tmp_path: Path):
     config = tmp_path / "config"
     config.mkdir()
-    section = next(s for s in config_sections(discover_features()) if s.key == "features/cards")
+    section = next(s for s in config_sections(discover_features()) if s.key == "features/toys")
     ed = editor(config)
     view = ed.view(section)
     value = values(view)
-    value["settings"]["texts"]["player_page"] = "{nope}"
+    value["settings"]["texts"]["greeting"] = "{nope}"
 
     with pytest.raises(SaveRejectedError) as rejected:
         ed.save(section, value, version=view.version, check=no_check)

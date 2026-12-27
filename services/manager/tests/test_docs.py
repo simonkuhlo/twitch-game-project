@@ -100,6 +100,15 @@ def pages() -> list[Path]:
     return [*DOCS.rglob("*.md"), *REPO.glob("features/*/README.md"), REPO / "README.md"]
 
 
+def in_removed_feature(target: Path) -> bool:
+    """Pages may link to a feature as an example; without the feature, that is no mistake."""
+    folder = REPO / "features"
+    path = target.resolve()
+    if not path.is_relative_to(folder) or path == folder:
+        return False
+    return not (folder / path.relative_to(folder).parts[0]).exists()
+
+
 def prose(page: Path) -> str:
     """The text without code blocks, with the same line numbers."""
     text = page.read_text(encoding="utf-8")
@@ -126,7 +135,7 @@ def test_links_to_headings_resolve():
     for page in pages():
         for path, anchor in re.findall(r"\]\(([^)#\s]*)#([^)\s]+)\)", prose(page)):
             target = page.parent / path if path else page
-            if "://" in path or target.suffix != ".md":
+            if "://" in path or target.suffix != ".md" or in_removed_feature(target):
                 continue
             if anchor not in anchors(target):
                 broken.append(f"{page.relative_to(REPO)} → {path}#{anchor}")
@@ -152,6 +161,7 @@ def test_relative_links_in_docs_resolve():
             if (
                 not target.startswith(("http://", "https://"))
                 and not (page.parent / target).exists()
+                and not in_removed_feature(page.parent / target)
             ):
                 broken.append(f"{page.relative_to(REPO)} → {target}")
     assert broken == []

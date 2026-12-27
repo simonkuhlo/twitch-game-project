@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import threading
 from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -13,8 +12,7 @@ import httpx2
 import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, expect
 from pydantic import JsonValue, ValidationError
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -384,19 +382,6 @@ def catalog_url(
     finally:
         stop.set()
         thread.join(10)
-
-
-@pytest.fixture
-def page() -> Iterator[Page]:
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except PlaywrightError as error:
-            if "Executable doesn't exist" in str(error) and not os.environ.get("CI"):
-                pytest.skip("run `uv run playwright install chromium` once")
-            raise
-        yield browser.new_page()
-        browser.close()
 
 
 @pytest.mark.browser

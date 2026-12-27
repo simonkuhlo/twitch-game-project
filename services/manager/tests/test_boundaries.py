@@ -52,8 +52,9 @@ def contract(contract_type: str) -> dict[str, Any]:
     return found
 
 
-def test_features_are_installed():
-    assert FEATURE_MODULES
+def test_every_feature_folder_is_installed():
+    folders = {path.name for path in (REPO / "features").glob("*/src/*") if path.is_dir()}
+    assert folders == set(FEATURE_MODULES), "run `uv sync`, or see docs/dev/writing-features.md"
 
 
 @pytest.mark.parametrize("module", FEATURE_MODULES)

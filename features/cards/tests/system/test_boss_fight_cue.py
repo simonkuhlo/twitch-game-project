@@ -1,12 +1,7 @@
-"""The live cue of boss fights on the overlay page, in Chromium.
+"""The live cue of boss fights on the overlay page, in Chromium."""
 
-It is tested in the manager's folder because the browser fixtures are here (see conftest.py), and
-because the cards feature must not import the overlay service, also not in its tests."""
-
-import asyncio
 import re
 import shutil
-import threading
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any
@@ -17,16 +12,10 @@ from fastapi import FastAPI, Request, Response
 from playwright.sync_api import Locator, Page, expect
 
 from tg_contracts import ActionTriggered, CueClock, Viewer
-from tg_overlay import OverlayService, OverlaySettings
-from tg_runtime import (
-    Admin,
-    ConfigStore,
-    FeatureContext,
-    InMemoryBus,
-    LiveCue,
-    Supervisor,
-    discover_features,
-)
+from tg_feature_cards import feature
+from tg_feature_cards.demo import FILES
+from tg_runtime import Admin, ConfigStore, FeatureContext, LiveCue
+from tg_runtime.testing import ShowOverlay
 
 pytestmark = pytest.mark.browser
 
@@ -41,29 +30,19 @@ overlay = { outro_ms = 1500 }
 
 
 class Arena:
-    """The cards feature and the overlay service in a thread of their own."""
+    """The cards feature and the overlay, without the rest of the system."""
 
-    def __init__(self, root: Path) -> None:
-        cards = discover_features()["cards"]
-        assert cards.demo is not None
-        assert cards.demo.files is not None
-        shutil.copytree(cards.demo.files, root / "data" / "cards")
+    def __init__(self, root: Path, show_overlay: ShowOverlay) -> None:
+        shutil.copytree(FILES, root / "data" / "cards")
         (root / "config" / "features").mkdir(parents=True)
         (root / "config" / "features" / "cards.toml").write_text(CONFIG, encoding="utf-8")
-        loaded = cards.load(ConfigStore(root / "config", environ={}), data_dir=root / "data")
-        self.bus = InMemoryBus()
-        self.ctx = FeatureContext(loaded, self.bus, data_dir=root / "data")
-        self.definition = cards
-        self.service = OverlayService(self.bus, [loaded], OverlaySettings(port=0))
-        self.supervisor = Supervisor(self.bus)
-        self.supervisor.add(self.service)
-        self.loop = asyncio.new_event_loop()
-        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
-        self.thread.start()
+        loaded = feature.load(ConfigStore(root / "config", environ={}), data_dir=root / "data")
+        self.overlay = show_overlay(loaded)
+        self.ctx = FeatureContext(loaded, self.overlay.bus, data_dir=root / "data")
         self.do(self._start())
 
     async def _start(self) -> None:
-        self.definition.setup(self.ctx)
+        feature.setup(self.ctx)
         await self.ctx.start()
         admin = self.ctx.admin_contribution
         assert admin is not None
@@ -83,15 +62,13 @@ class Arena:
             boss = {"character": "demo/bandit_king", "loadout": {"weapons": ["demo/dynamite"]}}
             setup = {"boss": boss}
             (await client.put("/boss_fight/setup", json=setup)).raise_for_status()
-        await self.supervisor.start("overlay")
-        await self.service.listening.wait()
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.service.bound_port}/"
+        return self.overlay.url
 
     def do[T](self, what: Coroutine[Any, Any, T]) -> T:
-        return asyncio.run_coroutine_threadsafe(what, self.loop).result(timeout=20)
+        return self.overlay.loop.do(what)
 
     def trigger(self, action: str, name: str) -> None:
         event = ActionTriggered(
@@ -128,15 +105,8 @@ class Arena:
         }
         return self.do(self.ctx.start_live_cue("boss_fight", clock=CueClock(time=0), **state))
 
-    async def _close(self) -> None:
-        await self.ctx.close()
-        await self.supervisor.stop_all()
-
     def close(self) -> None:
-        self.do(self._close())
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(20)
-        self.loop.close()
+        self.do(self.ctx.close())
 
 
 def health(now: float, most: float) -> dict[str, Any]:
@@ -144,8 +114,8 @@ def health(now: float, most: float) -> dict[str, Any]:
 
 
 @pytest.fixture
-def arena(tmp_path: Path) -> Iterator[Arena]:
-    running = Arena(tmp_path)
+def arena(tmp_path: Path, show_overlay: ShowOverlay) -> Iterator[Arena]:
+    running = Arena(tmp_path, show_overlay)
     yield running
     running.close()
 

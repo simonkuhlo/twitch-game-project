@@ -65,7 +65,8 @@ def imported(package: Path) -> dict[str, str]:
 
 
 def test_packages_are_found():
-    assert {name.partition("/")[0] for name in PACKAGES} == {"packages", "services", "features"}
+    folders = {name.partition("/")[0] for name in PACKAGES}
+    assert folders - {"features"} == {"packages", "services"}  # there may be no feature
 
 
 @pytest.mark.parametrize("name", PACKAGES)

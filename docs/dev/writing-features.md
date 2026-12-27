@@ -447,7 +447,19 @@ If a feature needs something the context doesn't offer, extend the generic API i
   - the shipped defaults are valid and every cue template and live cue script exists
   - each action publishes what it should
   - if the feature stores player data: its admin routes (see [Admin area](#admin-area))
+- **Tests with the overlay or a whole system** also belong into the feature's `tests/`. Don't import a service; use the fixtures every test has (types in `tg_runtime.testing`, all of them in [Testing](architecture.md#testing)):
+
+  ```python
+  @pytest.mark.browser
+  def test_the_challenge_is_shown(start_system: StartSystem, page: Page):
+      system = start_system({"duel": "[settings]\nwinner_text = '{winner}!'\n"})
+      page.goto(system.overlay_url)
+      system.trigger("duel.challenge", "Ann")
+      expect(page.get_by_text("Ann")).to_be_visible()
+  ```
+
+  `show_overlay(loaded_feature)` is faster and enough for a cue alone; see `features/cards/tests/system/test_boss_fight_cue.py`, and `test_system.py` next to it for a whole system.
 
 ## Removing a feature
 
-Remove it from `config/app.toml` to disable it. To uninstall it, also remove its lines from the root `pyproject.toml` (dependency, source and the three `[tool.importlinter]` entries), its row in `docs/README.md`, and its folder, then run `uv sync`.
+Remove it from `config/app.toml` to disable it. To uninstall it, also remove its lines from the root `pyproject.toml` (dependency, source and the three `[tool.importlinter]` entries), its row in `docs/README.md`, and its folder, then run `uv sync`. Its tests go with it; all others still pass. Pages in `docs/` that link to it as an example need another one: the link check skips features that aren't there.
