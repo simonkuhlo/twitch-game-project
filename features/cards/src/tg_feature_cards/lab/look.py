@@ -87,7 +87,8 @@ def template_of(look: Look) -> str:
     mark = _Mark(data_version=DATA_VERSION, look=look).model_dump(mode="json")
     choices = look.model_dump()
     names = ["base", *(f"{option}-{choices[option]}" for option in STYLED)]
-    styles = "\n".join((PARTS / f"{name}.css").read_text(encoding="utf-8") for name in names)
+    files = [PARTS / f"{name}.css" for name in names]  # look-ok: named after the choices
+    styles = "\n".join(file.read_text(encoding="utf-8") for file in files)
     markup = (PARTS / "duel.html").read_text(encoding="utf-8")
     for option in ("layout", "corner", "activation"):
         markup = markup.replace(f"[[{option}]]", choices[option])

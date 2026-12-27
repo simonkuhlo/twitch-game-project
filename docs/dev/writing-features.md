@@ -141,6 +141,15 @@ await cue.end({"winner": "Boss"})
 
 The overlay's countdown (`services/overlay/src/tg_overlay/countdown.py` and `assets/cues/countdown.js`) is a complete small example.
 
+### Looks stay out of code
+
+`test_boundaries.py` fails with file and line for:
+
+- **Names of images, sounds, stylesheets and fonts, and colours, in Python.** Make them settings: defaults in a settings model are fine, and so is code that handles file types (`".png"`). It doesn't notice sizes or markup.
+- **Colours that aren't the theme's in the [player page and admin area](#player-page)** (`#fff`, `rgb(…)`, `red`): they would stay the same in every theme. Use the variables of `/static/player.css`, e.g. `var(--muted)`; for a shade, `color-mix(in srgb, var(--accent) 80%, black)`. Cue templates, themes and dev tools aren't searched.
+
+If a line is right as it is, e.g. a colour that is data and not a look, say why at its end: `const FIRST = "#9147FF"; // look-ok: saved in the reward`.
+
 ## 5. What the context offers
 
 `FeatureContext[S]` is everything a feature may use:
@@ -281,7 +290,7 @@ def setup(ctx: FeatureContext[DuelSettings]) -> None:
 - The **router** is served under `/f/<key>/api/`, here `GET /f/duel/api/wins`. A route that takes a `CurrentViewer` parameter gets the logged-in `Viewer` (the same `id` as `ActionTriggered.viewer.id` from Twitch); without a login the request is answered with `401` before the route runs.
 - **Changes** (`POST`, `PUT`, `DELETE`) only reach a route with the `X-Tgame` header; the shared `api()` helper sends it. Check every rule on the server again: the page is only a convenience.
 - **`pages`** is a folder in the feature package with an `index.html`, served under `/f/<key>/` and listed on the start page with `title`. The feature's `assets/` folder is served under `/f/<key>/assets/` too (images for cards etc.); files in the project's override folder (`assets/<key>/...`) replace them, like in the overlay.
-- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables, never with colours of your own: viewers can choose a dark [theme](../guide/player-page.md#themes); `<Page wide>` uses more of a large screen.
+- Pages are plain HTML and ES modules, no build step. Import the shared helpers by URL: `import { html, render, useState, api, Page } from "/static/player.js";` gives you the [frontend kit](architecture.md#frontend-kit) shared with the manager UI ([Preact](https://preactjs.com/) with [htm](https://github.com/developit/htm) templates (`` html`<div>${x}</div>` ``), `api(method, path, body)`, `useSocket`, `ActionButton`, `StatusPill`, `Banner`, `loadStyles`) plus `<Page feature="duel" title="…">`, the common frame with login. Style with `/static/player.css` and its CSS variables, never with colours of your own ([a test checks it](#looks-stay-out-of-code)): viewers can choose a dark [theme](../guide/player-page.md#themes); `<Page wide>` uses more of a large screen.
 - **Addresses:** a page can have addresses below its own, e.g. a tab per topic at `/f/<key>/<tab>`. Every address there that names no file shows the same `index.html`, which reads it: call `useRouter("/f/<key>")` once, then use plain links, `pathBelow(useLocation().path, "/f/<key>")`, `useQueryState` for search and filters, and `useLeaveGuard` for unsaved changes ([frontend kit](architecture.md#frontend-kit)). Style the links between tabs with `.tab-links`. A Twitch login returns to the address it started from. Name scripts and styles by absolute URL (`/f/<key>/app.js`), since the page is shown at any depth; `api` and `assets` can't be used as names. Example: `features/cards/src/tg_feature_cards/pages/app.js`.
 - A form for a settings-like model (admin tools, for example) needn't be written by hand: the kit's [schema form](architecture.md#the-schema-form) builds one from a JSON schema (`import { SchemaForm } from "/static/common/form/form.js";`).
 - Test the router without the game host: mount it in a small FastAPI app whose middleware sets `request.state.viewer`; see `features/cards/tests/test_player_api.py`. To try the pages in a browser, serve them with `PageFiles` from `tg_runtime`, like the game host does; see `features/cards/tests/test_card_pages.py`.
