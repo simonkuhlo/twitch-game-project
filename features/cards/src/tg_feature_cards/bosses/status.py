@@ -23,6 +23,8 @@ class BossFightStatus(BaseModel):
     """``waiting``: for the last duel replays. ``over``: the result is shown, or it is just being
     cancelled; the next fight is possible once this is ``none``."""
     paused: bool = False
+    auto_paused: bool = False
+    """Paused by leaving the boss scene: it goes on when the streamer is back."""
     seconds_left: float | None = None
     """Until the fight starts, or until its time limit."""
     boss_health: float | None = None

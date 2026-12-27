@@ -139,8 +139,18 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 | `max_allies` | `3` | Most allies the streamer can add. A saved setup with more has to be changed first |
 | `step_ms` | `200` | How often the running fight is brought up to the current time, in milliseconds (20–1000). It doesn't change the fight, only how soon its events are known. Keep it below the `buffer_ms` of the [live cue](cues.md#cardsboss_fight), or the overlay shows them late |
 | `admin_history` | `50` | Latest boss fights of a player the [admin area](admin-area.md#admin-area) lists (1–1000) |
+| `scenes` | see below | Scenes that open and pause boss fights |
 | `overlay` | see below | What the overlay shows |
 | `texts` | see below | Chat texts of boss fights |
+
+`[settings.boss_fight.scenes]`, see [Following the scene](duels-and-boss-fights.md#following-the-scene):
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `names` | `[]` | OBS scenes (exact, case-sensitive) that open a boss fight when you enter them and pause it when you leave. Empty: scenes change nothing |
+| `next_fight` | `"on_entry"` | When there is a new fight after one has ended: `"on_entry"` (whenever you enter such a scene), `"on_entry_after_break"` (the same, but not within `break_seconds`) or `"repeat"` (also while you stay, every time `break_seconds` are over) |
+| `break_seconds` | `300` | Time after the end of a fight, for `next_fight`. `"on_entry"` ignores it |
+| `cancel_after_seconds` | not set | Cancel and refund a fight if you stay away this long. Not set: it stays paused until you come back |
 
 `[settings.boss_fight.overlay]`:
 

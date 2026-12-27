@@ -1,7 +1,7 @@
 """The settings of boss fights: the limits and the texts. Who fights is set up in the admin area,
 see :mod:`.setup`."""
 
-from typing import Self, cast
+from typing import Literal, Self, cast
 
 from pydantic import Field, model_validator
 
@@ -85,6 +85,24 @@ class BossFightOverlaySettings(StrictModel):
     texts: BossFightOverlayTexts = BossFightOverlayTexts()
 
 
+class BossFightSceneSettings(StrictModel):
+    """Boss fights that open, pause and continue with the scene of the streaming software."""
+
+    names: tuple[str, ...] = ()
+    """Scenes (exact, case-sensitive) a boss fight belongs to. Entering one opens a fight, leaving
+    them pauses it, coming back continues it. Empty: scenes change nothing. Each of them also
+    needs a scenario that offers ``cards.join_boss_fight``."""
+    next_fight: Literal["on_entry", "on_entry_after_break", "repeat"] = "on_entry"
+    """When there is a new fight after one has ended. ``on_entry``: whenever such a scene is
+    entered. ``on_entry_after_break``: the same, but not within ``break_seconds``. ``repeat``:
+    also without leaving the scene, every time ``break_seconds`` are over."""
+    break_seconds: float = Field(default=300, ge=0)
+    """Time after the end of a fight, for ``next_fight``. ``on_entry`` ignores it."""
+    cancel_after_seconds: float | None = Field(default=None, gt=0)
+    """Cancel and refund a fight if the streamer stays away this long. Not set: it stays paused
+    until they come back. There are no duels meanwhile."""
+
+
 class BossFightSettings(StrictModel):
     sign_up_seconds: int = Field(default=60, ge=1)
     """How long viewers can sign up before the fight starts."""
@@ -98,6 +116,7 @@ class BossFightSettings(StrictModel):
     """How often the running fight is brought up to the current time, in milliseconds."""
     admin_history: int = Field(default=50, ge=1, le=1000)
     """Latest boss fights of a player the admin area lists."""
+    scenes: BossFightSceneSettings = BossFightSceneSettings()
     overlay: BossFightOverlaySettings = BossFightOverlaySettings()
     texts: BossFightTexts = BossFightTexts()
 

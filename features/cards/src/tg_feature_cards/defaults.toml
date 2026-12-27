@@ -40,6 +40,12 @@ max_allies = 3           # who the streamer can add on the viewers' side
 step_ms = 200            # how often the running fight is brought up to date
 admin_history = 50       # latest boss fights of a player listed in the admin area
 
+[settings.boss_fight.scenes]
+names = []               # OBS scenes that open a boss fight; leaving them pauses it
+next_fight = "on_entry"  # or "on_entry_after_break", or "repeat" while the scene stays
+break_seconds = 300      # after a fight; not used by "on_entry"
+# cancel_after_seconds = 600  # cancel a fight paused by leaving; without it, it stays paused
+
 [settings.boss_fight.overlay]
 detailed_fighters = 10   # with picture and health; the others are shown compactly
 outro_ms = 6000          # how long the result is shown, at most 14000

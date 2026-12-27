@@ -32,7 +32,8 @@ src/tg_feature_cards/
                   queue.py: the replay queue; stats.py: the stats commands; chat.py: what they read
                   from chat; settings.py: settings and texts; replay.py: a fight's timeline → the
                   data of the `cards.duel` cue; history.py: fought duels for the pages
-  bosses/         fight.py: a boss fight from sign-up to result; stage.py: what the overlay shows of
+  bosses/         stream.py connects the parts: scenes.py: opens, pauses and continues it with the
+                  scene; fight.py: a boss fight from sign-up to result; stage.py: what the overlay shows of
                   it, the data of the `cards.boss_fight` live cue; history.py: fought boss
                   fights for the admin area; setup.py: who fights in the next one; status.py: the current one for the admin area;
                   settings.py: settings and texts

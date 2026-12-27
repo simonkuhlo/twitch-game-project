@@ -16,7 +16,8 @@
    boss fight are possible.
 
 The overlay shows all of it (:mod:`.stage`). In the admin area, a fight can be opened, started
-before the sign-up time is over, paused, and cancelled.
+before the sign-up time is over, paused, and cancelled. Switching scenes can open and pause it
+too (:mod:`.scenes`).
 
 A redemption is held until the fight has ended, then fulfilled. It is refunded if the viewer
 can't join, or if there is no complete fight: nobody can fight, it fails or is cancelled, or
@@ -26,12 +27,10 @@ Everything that changes a fight happens between two ``await``s, so nothing else 
 done. After every ``await``, somebody else may have joined or the fight may be over.
 """
 
-import asyncio
 import logging
 import math
 import random
 import sqlite3
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -118,6 +117,8 @@ class _BossFight:
     """The sign-up time is over, but duels are still shown."""
     start_now: bool = False
     """An admin has ended the sign-up."""
+    auto_paused: bool = False
+    """Paused by :meth:`BossFights.auto_pause`, and nobody has paused or continued it since."""
     cancelled: bool = False
     """An admin has cancelled it. The task that runs the fight ends it at its next step."""
     over: bool = False
@@ -172,6 +173,9 @@ class BossFights:
         self._fight: _BossFight | None = None
         self._held: set[str] = set()
         """Redemptions that are neither fulfilled nor refunded yet."""
+        self.on_end: Callable[[bool], None] | None = None
+        """Called when a fight is over and the next one is possible, with ``False`` if it was
+        cancelled. Not after an error."""
 
     def switch_actions(self) -> None:
         """Offer viewers what they can do now."""
@@ -245,7 +249,7 @@ class BossFights:
         self.switch_actions()
         await self._duels.pause()
         logger.info("Sign-up for the fight against %s is open", fight.boss.name)
-        self._ctx.spawn(self._run(fight), name="boss_fight")
+        self._ctx.spawn(self._run_to_end(fight), name="boss_fight")
 
     async def join(self, event: ActionTriggered) -> None:
         """Sign up, or enter the running fight. A refused redemption is refunded."""
@@ -294,6 +298,7 @@ class BossFights:
         else:
             status.phase = "waiting" if fight.waiting else "sign_up"
         status.paused = not fight.watch.running and not fight.over
+        status.auto_paused = self.auto_paused
         if until is not None:
             status.seconds_left = max(until - fight.watch.time, 0)
 
@@ -319,17 +324,35 @@ class BossFights:
         if not fight.entries:
             raise BossFightRefused("Nobody has joined yet.")
         fight.start_now = True
+        fight.auto_paused = False
         fight.watch.resume()
 
     async def pause(self) -> None:
         """Stop the time, of the sign-up or the fight. Viewers can still join."""
-        fight = self._current()
+        await self._pause(self._current(), auto=False)
+
+    async def auto_pause(self) -> bool:
+        """Pause it if it goes on. ``False``: there is nothing to pause."""
+        fight = self._fight
+        if fight is None or fight.over or not fight.watch.running:
+            return False
+        await self._pause(fight, auto=True)
+        return True
+
+    @property
+    def auto_paused(self) -> bool:
+        """Whether it is paused by :meth:`auto_pause`, and not by an admin."""
+        return self._fight is not None and self._fight.auto_paused and not self._fight.over
+
+    async def _pause(self, fight: _BossFight, *, auto: bool) -> None:
+        fight.auto_paused = auto
         fight.watch.pause()
         fight.catch_up()
         await self._show(fight)
 
     async def resume(self) -> None:
         fight = self._current()
+        fight.auto_paused = False
         fight.watch.resume()
         await self._show(fight)
 
@@ -406,6 +429,11 @@ class BossFights:
         await self._sleep((buffer_ms + self._settings.overlay.outro_ms) / 1000)
 
     # --- The fight, from sign-up to result ---
+
+    async def _run_to_end(self, fight: _BossFight) -> None:
+        await self._run(fight)
+        if self.on_end is not None:
+            self.on_end(not fight.cancelled)
 
     async def _run(self, fight: _BossFight) -> None:
         texts, boss = self._texts, fight.boss.name
@@ -580,24 +608,3 @@ def _outcome(result: CombatResult) -> store.BossFightOutcome:
     end = result.timeline[-1]
     is_late = isinstance(end, CombatEnded) and end.reason == "time_limit"
     return "time_up" if is_late else "lost"
-
-
-def setup_boss_fights(
-    ctx: FeatureContext[CardsSettings],
-    storage: FeatureStorage,
-    game: CardsGame,
-    duels: Duels,
-    *,
-    rng: random.Random | None = None,
-    now: Callable[[], float] = time.monotonic,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> BossFights:
-    """Register the boss fight's actions. ``rng``, ``now`` and ``sleep`` can be replaced in
-    tests."""
-    fights = BossFights(ctx, storage, game, duels, rng=rng or random.Random(), now=now, sleep=sleep)
-    ctx.on_start(fights.load_setup)
-    ctx.subscribe(ServiceStateChanged, fights.on_service_state)
-    ctx.action(OPEN, fights.open)
-    ctx.action(JOIN, fights.join)
-    fights.switch_actions()
-    return fights

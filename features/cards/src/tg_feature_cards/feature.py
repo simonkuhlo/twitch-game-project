@@ -13,7 +13,8 @@ from pydantic import JsonValue
 from tg_contracts import ActionTriggered
 from tg_feature_cards import store
 from tg_feature_cards.admin import admin_router
-from tg_feature_cards.bosses.fight import JOIN, OPEN, setup_boss_fights
+from tg_feature_cards.bosses.fight import JOIN, OPEN
+from tg_feature_cards.bosses.stream import setup_boss_fights
 from tg_feature_cards.chat import format_loadout, format_player_page, format_player_page_unavailable
 from tg_feature_cards.collections.api import collections_router
 from tg_feature_cards.collections.library import Assembled, CollectionLibrary, assemble_feature

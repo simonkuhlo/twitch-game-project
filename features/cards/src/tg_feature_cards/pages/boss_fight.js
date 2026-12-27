@@ -126,7 +126,7 @@ export function AdminPage() {
   const { status, error, send } = useBossFight();
   const setup = useSetup();
   if (!status) return error ? html`<section class="card"><p class="error">${error}</p></section>` : html`<p class="muted">Loading...</p>`;
-  const { phase, paused, fighters } = status;
+  const { phase, paused, auto_paused: away, fighters } = status;
   const goesOn = ["sign_up", "waiting", "fight"].includes(phase);
   const [tone, text] = PHASES[phase];
   return html`
@@ -138,6 +138,7 @@ export function AdminPage() {
       ${phase === "none" && html`
         <p class="muted">Set the fight up below. Opening the sign-up shows the reward to join. There are no duels until the fight is over.</p>`}
       ${phase === "over" && html`<p class="muted">The next one can be opened in a moment.</p>`}
+      ${away && html`<p class="muted">Paused because you left the boss scene. It goes on when you are back, or with <i>Continue</i>.</p>`}
       ${status.seconds_left !== null && html`
         <p>${phase === "sign_up" ? "Starts in" : "Time left"} <b class="time-left">${clock(status.seconds_left)}</b></p>`}
       ${status.boss_health !== null && html`<p>Boss: <b>${health(status.boss_health, status.boss_max_health)}</b></p>`}

@@ -106,7 +106,7 @@ The only implementation is `InMemoryBus`: everything runs in one process. Code d
 | Message | Kind | Published by | Handled by | Purpose |
 |---------|------|--------------|------------|---------|
 | `ActionTriggered` | Event | Twitch gateway, dev console | game host | A viewer triggered `action` (e.g. `cards.open_pack`). Carries `viewer`, `source` (`channel_points`, `chat_command`, `dev`), optional `user_input`, `redemption_id` (channel points), `chat_message_id` (chat commands) and `args` (the used trigger's configured `args`, e.g. `{"pack": "starter"}`) |
-| `SceneChanged` | Event | OBS gateway, dev console (`scene`) | game host | The live scene is now `scene`. Also published when only *reporting* the current scene |
+| `SceneChanged` | Event | OBS gateway, dev console (`scene`) | game host, features that follow the scene | The live scene is now `scene`. Also published when only *reporting* the current scene |
 | `CurrentSceneRequested` | Event | game host (on start) | OBS gateway | "Tell me the current scene"; answered with `SceneChanged` if OBS is connected |
 | `ScenarioChanged` | Event | game host | Twitch gateway | The active `scenario` (or `None`), its available `actions` (without those their feature has switched off), and the `bindings` (action + trigger) platforms should offer now. Gateways enable exactly these and disable everything else |
 | `CurrentScenarioRequested` | Event | Twitch gateway (after login) | game host | "Tell me the active scenario"; answered with `ScenarioChanged` |

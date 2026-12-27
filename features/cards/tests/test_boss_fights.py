@@ -21,6 +21,7 @@ from tg_contracts import (
     LiveCueStarted,
     LiveCueUpdated,
     Message,
+    SceneChanged,
     SendChatMessage,
     ServiceStateChanged,
     Viewer,
@@ -30,10 +31,10 @@ from tg_feature_cards.bosses.fight import (
     BossFightRefused,
     BossFights,
     BossSetupRefused,
-    setup_boss_fights,
 )
 from tg_feature_cards.bosses.settings import BossFightOverlayTexts, BossFightTexts
 from tg_feature_cards.bosses.setup import AllyChoice, BossChoice, BossSetup
+from tg_feature_cards.bosses.stream import setup_boss_fights
 from tg_feature_cards.duels.queue import ArenaFull, ReplayQueue
 from tg_feature_cards.replies import Replies
 from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, merge_patch
@@ -1021,3 +1022,181 @@ async def test_without_a_boss_there_is_nothing_to_open(make_lair: MakeLair, figh
     assert fights().status().boss is None
     with pytest.raises(BossFightRefused, match="No boss fight is set up"):
         await fights().open_now()
+
+
+# --- Following the scene -------------------------------------------------------------------
+
+
+def following(next_fight: str = "on_entry", more: str = "") -> str:
+    """A config with the boss scenes *Lair* and *Cave*, and a break of 100 seconds."""
+    return (
+        CONFIG + f"[settings.boss_fight.scenes]\nnames = ['Lair', 'Cave']\n"
+        f"next_fight = '{next_fight}'\nbreak_seconds = 100\n{more}"
+    )
+
+
+async def switch(lair: Lair, scene: str) -> None:
+    await lair.bus.publish(SceneChanged(scene=scene))
+    await lair.pass_time(0.3)
+
+
+async def fight_in_scene(lair: Lair, fights: Fights) -> None:
+    """The fight that is open is fought until the next one is possible."""
+    await lair.join(ALICE)
+    await lair.until_chat("Still standing", passing=True)
+    async with asyncio.timeout(10):
+        while fights().status().phase in ("fight", "over"):
+            await lair.pass_time(0.1)
+    lair.chat.clear()
+
+
+async def test_a_scene_opens_pauses_and_continues_a_fight(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following())
+    await switch(lair, "Chatting")
+    assert fights().status().phase == "none"
+    await switch(lair, "Lair")
+    assert fights().status().phase == "sign_up"
+    await lair.join(ALICE)
+
+    await switch(lair, "Chatting")
+    before = fights().status()
+    assert (before.paused, before.auto_paused) == (True, True)
+    await lair.pass_time(1000)
+    assert fights().status() == before, "it stays paused by default"
+    await switch(lair, "Cave")
+    assert not fights().status().paused
+    await lair.until_chat("begins", passing=True)
+
+    await switch(lair, "Chatting")
+    assert (fights().status().phase, fights().status().paused) == ("fight", True)
+    await switch(lair, "Lair")
+    await lair.until_chat("Still standing", passing=True)
+
+
+async def test_only_entering_a_boss_scene_counts(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following())
+    await switch(lair, "Lair")
+    await fight_in_scene(lair, fights)
+    await switch(lair, "Lair")  # OBS has reconnected
+    await switch(lair, "Cave")
+    await lair.pass_time(500)
+    assert fights().status().phase == "none"
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    assert fights().status().phase == "sign_up", "no break is needed"
+
+
+async def test_without_scenes_nothing_follows(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG)
+    await switch(lair, "Lair")
+    assert fights().status().phase == "none"
+    await lair.open()
+    await switch(lair, "Chatting")
+    assert not fights().status().paused
+
+
+async def test_an_admin_wins_over_the_scene(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following(more="cancel_after_seconds = 50"))
+    await switch(lair, "Lair")
+    await fights().pause()
+    await switch(lair, "Chatting")
+    await lair.pass_time(60)
+    assert fights().status().phase == "sign_up", "only a pause by the scene ends by itself"
+    await switch(lair, "Lair")
+    assert fights().status().paused
+
+    await fights().resume()
+    await switch(lair, "Chatting")
+    await fights().pause()  # takes the pause over
+    await switch(lair, "Lair")
+    assert fights().status().paused
+
+    await fights().resume()
+    await switch(lair, "Chatting")
+    await fights().resume()
+    await lair.pass_time(5)
+    assert not fights().status().paused, "it may go on in another scene"
+
+
+async def test_a_break_between_visits(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following("on_entry_after_break"))
+    await switch(lair, "Lair")
+    await fight_in_scene(lair, fights)
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    await lair.pass_time(150)
+    assert fights().status().phase == "none", "not in this visit"
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    assert fights().status().phase == "sign_up"
+
+
+async def test_fights_repeat_while_the_scene_stays(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following("repeat"))
+    await switch(lair, "Lair")
+    await fight_in_scene(lair, fights)
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    await lair.pass_time(90)
+    assert fights().status().phase == "none", "coming back doesn't skip the break"
+    await lair.pass_time(15)
+    assert fights().status().phase == "sign_up"
+
+    await fight_in_scene(lair, fights)
+    await switch(lair, "Chatting")
+    await lair.pass_time(150)
+    assert fights().status().phase == "none", "only in a boss scene"
+
+
+async def test_cancelling_ends_the_repetition(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following("repeat"))
+    await switch(lair, "Lair")
+    fights().cancel()
+    await lair.pass_time(200)
+    assert fights().status().phase == "none"
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    assert fights().status().phase == "sign_up"
+
+
+@pytest.mark.parametrize("back", [False, True])
+async def test_who_stays_away_too_long_cancels_the_fight(
+    make_lair: MakeLair, fights: Fights, back: bool
+):
+    lair = await make_lair(following(more="cancel_after_seconds = 50"))
+    await switch(lair, "Lair")
+    await lair.join(ALICE)
+    await switch(lair, "Chatting")
+    await lair.pass_time(40)
+    if back:  # the time starts anew
+        await switch(lair, "Lair")
+        await switch(lair, "Chatting")
+        await lair.pass_time(40)
+        assert fights().status().auto_paused
+    await lair.pass_time(15)
+    assert lair.completed == {"alice": "canceled"}
+    assert fights().status().phase == "none"
+    assert lair.can("duel")
+    await switch(lair, "Lair")
+    assert fights().status().phase == "sign_up"
+
+
+async def test_coming_back_while_the_result_is_shown(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(following().replace("outro_ms = 0", "outro_ms = 5000"))
+    await switch(lair, "Lair")
+    await lair.join(ALICE)
+    await lair.until_chat("Still standing", passing=True)
+    await switch(lair, "Chatting")
+    await switch(lair, "Lair")
+    assert fights().status().phase == "over"
+    await lair.pass_time(6)
+    assert fights().status().phase == "sign_up"
+
+
+async def test_a_scene_without_a_setup_only_warns(
+    make_lair: MakeLair, fights: Fights, caplog: pytest.LogCaptureFixture
+):
+    lair = await make_lair(following(), None)
+    await switch(lair, "Lair")
+    assert fights().status().phase == "none"
+    assert "No boss fight is set up" in caplog.text
