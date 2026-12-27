@@ -24,7 +24,7 @@ Each shape has an issue form in [`.github/ISSUE_TEMPLATE/`](../../.github/ISSUE_
 
 Anyone who finds a bug files it with the **Bug** form. It asks for what happened and what should have, the steps to reproduce, how the game was running (`tgame run`, `tgame dev`, tests or CI), the version (`tgame --version`), the operating system, the feature or area, and log output and configuration with secrets removed.
 
-1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; [housekeeping](../housekeeping/tracker.md) catches the ones that were missed.
+1. *Auto-add to project* puts it on the Project with `Status = Backlog`. `Kind = fix` has to be set by hand: GitHub's built-in Project workflows can only set `Status`, and a workflow's token can't write the fields of a user-owned Project ([decision #101](../decisions.md)). Whoever files it sets `Kind`; the [issue check](#checking-the-issues) catches the ones that were missed.
 2. **Triage**: reproduce it, add the `area:*`/`feature:*` label, ask in the comments if something is missing. Once it is reproduced it gets an `Estimate` and is *Ready* like a task; a fix bigger than 8 points becomes a goal.
 3. A bug that can't be reproduced any more is closed *as not planned* with a comment.
 
@@ -79,6 +79,14 @@ Under the Project's *Workflows*: **Auto-add to project** for `is:issue,pr is:ope
 3. Labels: one or more `area:*` or `feature:*`, plus `bug`/`documentation`/`question` where they fit.
 4. On the Project: `Kind`, `Horizon`, `Status` (Backlog, or Ready if it is planned now); `Estimate` for tasks and goals.
 5. If it belongs to a goal: *Parent issue* in the side panel. A larger topic becomes a [goal](#creating-a-goal).
+
+### Checking the issues
+
+```powershell
+uv run python .github/scripts/check_issues.py
+```
+
+lists the open issues that miss a field or label or don't fit their goal, each with its number and what is wrong. Every [housekeeping session](../housekeeping/tracker.md) runs it; run it yourself after filing several issues. It only reads, with your own `gh` login, and doesn't run on CI: a workflow's token can't read the fields of a user-owned Project ([decision #89](../decisions.md)). If GitHub refuses, let `gh` read Projects: `gh auth refresh -s read:project`. The rules are in [`check_issues.py`](../../.github/scripts/check_issues.py); change them there when they change on this page.
 
 ### Rebuilding the Project
 

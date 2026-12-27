@@ -489,7 +489,7 @@ Messages stay readable sentences with `%s` placeholders; fields are for what you
 
 ## Testing
 
-- `uv run pytest -n auto` runs all tests under `packages/`, `services/` and `features/`. Each package keeps its tests in its own `tests/` folder.
+- `uv run pytest -n auto` runs all tests under `packages/`, `services/` and `features/`, and those of the Python scripts in `.github/scripts/`. Each package keeps its tests in its own `tests/` folder.
 - **In parallel:** `-n auto` ([pytest-xdist](https://pytest-xdist.readthedocs.io/)) starts one process per core, at most 8. A test file is never divided between them, because Playwright is started per module, so the longest file decides how long a run takes: put slow tests into a file of their own. For a single file, leave `-n auto` out: starting the processes takes longer than most files, and `-s` shows no output with it.
 - **Tests must not get in each other's way:** use `tmp_path` for files and port `0` for servers. A server that comes back at the same address takes the fixture `own_port`: a port the system doesn't normally give to anybody else. Time limits only guard against hangs, so make them generous ([decision #90](../decisions.md)).
 - Async tests are plain `async def test_...` functions (pytest-asyncio in auto mode).

@@ -107,12 +107,15 @@ modules = [
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["conftest.py", "packages", "services", "features"]
+include = ["conftest.py", "packages", "services", "features", ".github/scripts"]
+exclude = ["**/node_modules", "**/__pycache__"]  # not the default, which leaves out .github
+extraPaths = [".github/scripts"]
 venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "services", "features"]
+testpaths = ["packages", "services", "features", ".github/scripts"]
+pythonpath = [".github/scripts"]  # so that their tests can import them
 addopts = [
     "--import-mode=importlib",
     # For `-n auto`, which runs the tests in several processes (docs/dev/architecture.md#testing).
