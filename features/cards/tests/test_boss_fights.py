@@ -715,6 +715,35 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
     assert 30 <= times[0] <= times[-1] <= screen.state["time"]
 
 
+CURSE = """
+[[cards]]
+id = "curse"
+name = "Curse"
+kind = "action"
+rarity = "common"
+cycle_time = 1
+max_uses = 1
+effects = [{ type = "modify", stat = "max_health", multiply = 0.5, target = "enemies" }]
+"""
+
+
+async def test_the_overlay_shows_health_that_drops_with_the_max_health(
+    make_lair: MakeLair, data_dir: Path
+):
+    collection = data_dir / "cards" / "collections" / "demo" / "collection.toml"
+    with collection.open("a", encoding="utf-8") as file:
+        file.write(CURSE)
+    lair = await make_lair(CONFIG, with_allies(ally("Rex", "demo/curse")))
+    screen = Screen(lair)
+    await lair.start(ALICE)
+    await lair.pass_time(5)
+    await lair.until(lambda: any(e["type"] == "capped" for e in screen.events))
+    [capped] = [e for e in screen.events if e["type"] == "capped"]
+    boss = screen.state["boss"]
+    assert capped["fighter"] == "boss"
+    assert boss["health"] <= boss["max_health"] == capped["health"]
+
+
 @pytest.mark.parametrize(
     ("config", "outcome"),
     [

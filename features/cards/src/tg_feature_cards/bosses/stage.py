@@ -19,6 +19,7 @@ from tg_feature_cards.domain.combat import (
     Died,
     FighterJoined,
     Healed,
+    HealthCapped,
     HealthSet,
     TimelineEvent,
 )
@@ -179,6 +180,12 @@ class BossFightStage:
             case HealthSet():
                 shown = {
                     "type": "saved",
+                    "fighter": self._key_of(event.fighter),
+                    "health": round(event.health, 1),
+                }
+            case HealthCapped():
+                shown = {
+                    "type": "capped",
                     "fighter": self._key_of(event.fighter),
                     "health": round(event.health, 1),
                 }

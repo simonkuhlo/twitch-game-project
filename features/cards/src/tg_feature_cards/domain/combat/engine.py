@@ -70,6 +70,7 @@ from tg_feature_cards.domain.combat.timeline import (
     FighterInfo,
     FighterJoined,
     Healed,
+    HealthCapped,
     HealthSet,
     Idled,
     ModifierAdded,
@@ -250,6 +251,9 @@ class _Fighter:
     rank: int = 0
     """Position in the initiative order."""
     health: float = 0
+    entered: bool = False
+    """Their fight has begun. Before, their ``combat_start`` rules still decide the health they
+    start with."""
     support: bool = False
     alive: bool = True
     falling: bool = False
@@ -490,6 +494,7 @@ class Combat:
 
     def enter(self, fighter: _Fighter) -> None:
         """The fighter is ready to fight: their first wait and the initial cooldowns begin."""
+        fighter.entered = True
         self.wait(fighter, None)
         for action in fighter.actions:
             if action.card.initial_cooldown > 0:
@@ -840,6 +845,7 @@ class Combat:
                                 count=len(removed),
                             )
                         )
+                        self.cap_health(target)
             case BlockEffect():
                 owner.blocking = True
             case HealEffect():
@@ -872,6 +878,14 @@ class Combat:
                         t=self.now, fighter=owner.id, card=source.card.id, health=owner.health
                     )
                 )
+
+    def cap_health(self, fighter: _Fighter) -> None:
+        """Call after a change of modifiers: nobody has more health than their max health."""
+        most = self.stat(fighter, "max_health")
+        if not fighter.entered or fighter.health <= most:
+            return
+        fighter.health = most
+        self.emit(HealthCapped(t=self.now, fighter=fighter.id, health=most))
 
     def missing(self, fighter: _Fighter) -> float:
         """Health they don't have."""
@@ -974,6 +988,7 @@ class Combat:
                 stacks=stacks,
             )
         )
+        self.cap_health(target)
         if effect.duration:
 
             def expire() -> None:
@@ -988,5 +1003,6 @@ class Combat:
                             reason="expired",
                         )
                     )
+                    self.cap_health(target)
 
             self.schedule(effect.duration, _TIMERS, target, expire)

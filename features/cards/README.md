@@ -591,7 +591,7 @@ Every stat used in combat is `(base + sum of adds) × product of multiplies` of 
 
 | Stat | Base value | |
 |------|------------|---|
-| `max_health` | character `stats.max_health` | Fighters start with the value they have after the `combat_start` effects. A later change moves the limit for healing and what `health_below` compares with, but not the health they have |
+| `max_health` | character `stats.max_health` | Fighters start with the value they have after the `combat_start` effects. A later change moves the limit for healing and what `health_below` compares with. Nobody has more health than their max health: when it drops below the health they have (a modifier lowers it, runs out or is reset), their health drops to it too. This is no damage: no rule reacts to it, and nobody dies of it. A higher max health alone gives no health |
 | `accuracy` | character `stats.accuracy` | Part of the hit chance |
 | `crit_chance` | character `stats.crit_chance` | Chance that a hit is critical |
 | `action_rate` | character `stats.action_rate` | Seconds between actions |
@@ -761,6 +761,7 @@ A fight returns its result: `winner` (index of the winning side, `null` for a dr
 | `cycling` | `fighter`, `card`, `slot`, `until` | An action card starts cooling down: after a use (a weapon that is empty reloads first), and at the start with an `initial_cooldown` |
 | `reloading` / `reloaded` | `fighter`, `weapon`, `slot` (and `until`) | A weapon starts and finishes reloading |
 | `health_set` | `fighter`, `card`, `health` | A `set_health` effect |
+| `health_capped` | `fighter`, `health` (after it: their max health now) | A fighter's max health dropped below the health they had, see [Stats](#stats-and-modifiers) |
 | `healed` | `fighter` (who was healed), `source` (whose card did it), `card`, `amount` (what they really got), `health` (after it) | A `heal` effect. Nothing for fighters with full health |
 | `damage_dealt` | `fighter` (who was damaged), `source`, `card`, `damage`, `health` (after it, at least 0) | A `damage` effect |
 | `targeting_set` | `fighter`, `card`, `prefer`, `strength`, `until` (or `null`) | A `set_targeting` effect |
@@ -1334,6 +1335,7 @@ The events, each with `t` (when) and `type`. `fighter` is who it happens to: a k
 | `heal` | `amount`, `health` |
 | `action` | `name`: the fighter used this action card, which is no weapon. What it does follows as events of its own |
 | `saved` | `health`: a card set it |
+| `capped` | `health`: their max health dropped below what they had |
 | `joined` | Somebody joined late |
 | `died` | |
 

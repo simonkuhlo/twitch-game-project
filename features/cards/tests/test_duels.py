@@ -316,6 +316,22 @@ def test_replay_shows_healing_and_damage_without_an_attack():
     assert times(alice["health"], "value") == [(1000, 93)]
 
 
+def test_replay_shows_health_that_drops_with_the_max_health():
+    curse = {"type": "modify", "stat": "max_health", "add": -30, "target": "enemies"}
+    rules = [{"on": "before_attack", "effects": [curse], "max_fires": 1}]
+    card = RuleCard.model_validate(
+        {"id": "curse", "name": "Curse", "kind": "passive", "rarity": "common", "rules": rules}
+    )
+    a = Combatant(name="Alice", character=character(), action_cards=(GUN,), passives=(card,))
+    b = Combatant(name="Bob", character=character())
+    result = simulate([[a], [b]], CombatRules(time_limit=1.2), random.Random(1))
+    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
+    bob = data["fighters"][1]
+    assert times(bob["health"], "value") == [(1000, 70), (1000, 30)]
+    assert times(bob["numbers"], "text") == [(1000, "-40")], "only the hit has a number"
+    assert bob["effects"] == []
+
+
 def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=1).ms_per_second(100) == 1000
     assert ReplaySettings(speed=1, max_seconds=20).ms_per_second(10) == 1000
