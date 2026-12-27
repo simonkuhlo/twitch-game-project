@@ -18,7 +18,7 @@ This folder documents **what the system does today**. Plans and status are on Gi
 
 ## Features
 
-Each feature documents itself in its own folder:
+Each feature documents itself in its own folder; the README links to its other pages:
 
 | Feature | Docs |
 |---------|------|
@@ -46,8 +46,8 @@ Each feature documents itself in its own folder:
 | Twitch | Channel points and chat commands via EventSub, with reward management, exactly-once redemption handling, automatic reconnect and connection state shown in the manager. Can be tested with the Twitch CLI. |
 | Manager | Guided setup on the first start (OBS connection and scenes, the overlay as an OBS source, Twitch login, the features' own setups, a test), and an optional one that puts the player page on the internet and checks it. Web UI to start/stop services, watch the live event log, edit settings (with export and import of settings files, per page or all pages) and open the other web UIs, the admin area without a login. Typed API and WebSocket messages, a Preact + htm app shell with a page registry, a schema-driven settings form (filter/duplicate for long lists), and Playwright browser smoke tests. |
 | Player page & admin | Viewer login (Twitch device code or one-click redirect, plus a dev login), sessions, an optional public HTTPS address through a tunnel, themes viewers choose from (with a default and seasons), and feature-contributed pages and API routes. An admin area (`/admin`, for the broadcaster and configured admins) with a searchable player list, and feature-contributed player tabs, pages, tools and guided setups. |
-| Cards | Collectible card game (weapons and other action cards, passives, consumables, characters, bosses as cards) from packs with rarity rolls, starter cards and per-pack channel-point rewards. A guided setup leads from no cards to an opened pack. Cards and packs come from collections, self-contained folders in `data/` with their images and credits; none ship with the game. Players keep an inventory, choose a character and build loadouts (auto-equip, drag-and-drop editor). A character uses the first of its action cards that is ready. Action cards and characters can have passives. Rarities and single cards can be restricted: trophies that can't be used, and cards players never get. `!duel` or a channel point reward finds an opponent, matching viewers who wait; a deterministic combat simulation decides the duel and the overlay replays it; results, stats and a leaderboard are tracked. Viewers sign up for a boss fight, or join it late, with a channel point reward and fight the boss together in real time, live in the overlay. The streamer sets up the boss with its cards, and optional allies, in the admin area. Admin tools cover player cards/loadouts/duels/boss fights, setup and control of the boss fight, an editor for collections (cards, packs, rarities, credits, images) and the packs' channel point rewards, exporting and importing them as files, a balancing simulator and overlay simulators (pack opening and duel replay previews). |
+| Cards | Collectible card game: packs with rarity rolls, collections of cards made or imported by the streamer (none ship with the game), inventories, characters and loadouts, duels, live boss fights, and admin tools for all of it. [What each part does](../features/cards/README.md) |
 
 ## Keeping these docs current
 
-Every change to behaviour, configuration, commands or features updates the matching page **in the same pull request**. `services/manager/tests/test_docs.py` fails if a settings field or an installed feature is undocumented, or a link or table is broken.
+Every change to behaviour, configuration, commands or features updates the matching page **in the same pull request**. `services/manager/tests/test_docs.py` fails if a settings field or an installed feature is undocumented, or a link (also one in the code) or table is broken.

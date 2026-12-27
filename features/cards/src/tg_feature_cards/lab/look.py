@@ -72,12 +72,12 @@ _MARK = re.compile(r"<!-- combat-lab (\{.*\}) -->")
 _ABOUT = """\
 <!--
   Cue "cards.duel": replays a fought duel. Made by the combat lab, which can open this file
-  again (features/cards/README.md, "Combat lab"). Don't edit the game's own copy: change the
+  again (features/cards/docs/cues.md#combat-lab). Don't edit the game's own copy: change the
   parts in lab/look/ and export it again.
 
   The fight was simulated in advance; this template only shows it, in pure CSS: every change
   has its own {{ at_ms }}, used as an animation-delay. All placeholders:
-  features/cards/README.md, "cards.duel".
+  features/cards/docs/cues.md#cardsduel.
 -->
 """
 

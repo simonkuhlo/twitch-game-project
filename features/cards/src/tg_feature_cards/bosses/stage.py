@@ -2,7 +2,7 @@
 
 The cue lasts from the sign-up to the result. Its script (``assets/cues/boss_fight.js``) decides
 what everything looks like; this module says who is there, how they are and what happened when.
-Only what has changed since the last time is sent. The data is described in the README.
+Only what has changed since the last time is sent. The data is described in docs/cues.md.
 """
 
 from collections.abc import Iterable, Mapping, Sequence

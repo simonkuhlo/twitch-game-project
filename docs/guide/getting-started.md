@@ -63,7 +63,7 @@ uv run tgame dev
 
 The game ships without cards. In the manager, click **Setup: Trading card game** (on the dashboard, or in the guided setup's step *Set up the features*). It opens in a new tab, without a login, and leads you through it.
 
-**With a collection someone gave you** (a `.zip` file, see [Sharing collections](../../features/cards/README.md#sharing-collections)):
+**With a collection someone gave you** (a `.zip` file, see [Sharing collections](../../features/cards/docs/collections.md#sharing-collections)):
 
 1. **Get cards**: choose the file, look at what is in it, *Install*, then *Restart now*. The page goes on by itself.
 2. **Make a pack redeemable**: choose a pack, a title and a cost, *Save reward* and *Restart now*. Without Twitch, skip this step.

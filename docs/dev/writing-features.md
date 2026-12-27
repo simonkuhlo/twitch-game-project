@@ -12,6 +12,7 @@ Pick a short key, lowercase with no spaces (e.g. `duel`). The layout:
 features/duel/
   pyproject.toml
   README.md                      user-facing docs for this feature (required, see step 7)
+  docs/<topic>.md                more pages, once the README gets long
   src/tg_feature_duel/
     __init__.py                  exports `feature`
     feature.py                   settings model + setup()
@@ -174,7 +175,7 @@ If an `ActionTriggered` has a `chat_message_id`, it came from a chat command; pu
 
 If an `ActionTriggered` has a `redemption_id`, it came from a channel point reward. Publish `CompleteRedemption(redemption_id=..., outcome="fulfilled")` when done, or `outcome="canceled"` to refund the viewer.
 
-`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature README, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
+`event.args` holds the [args](../guide/configuration.md#trigger-args) of the trigger that was used. Use them when one action should do slightly different things depending on the reward or command, like the cards feature's `open_pack`, which reads `event.args["pack"]`. Document the args your action expects in the feature's documentation, and check them in [`validate`](#checking-the-configuration), so a typo is found before the game starts.
 
 ### Switching actions on and off
 
@@ -424,7 +425,7 @@ A feature can ship its own command line tools as scripts in its `pyproject.toml`
 duel-sim = "tg_feature_duel.simulate:main"
 ```
 
-Example: the cards feature's [`tgame-duel`](../../features/cards/README.md#dev-command-tgame-duel). Keep the logic such a tool exercises pure (no bus, no IO), so tests and the tool share it.
+Example: the cards feature's [`tgame-duel`](../../features/cards/docs/combat.md#dev-command-tgame-duel). Keep the logic such a tool exercises pure (no bus, no IO), so tests and the tool share it.
 
 ### Extending the API
 
@@ -441,7 +442,7 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## 7. Document and test
 
-- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue with its state and events. Use the [cards README](../../features/cards/README.md) as the template. Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing or misses a settings field.
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue with its state and events. Once it gets long, split it by topic into pages in `features/duel/docs/`, and keep the README as the overview that links to them, like the [cards feature](../../features/cards/README.md). Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing, or if a setting, action or cue is on none of the pages. When code or an error message points to a page, write `features/duel/docs/settings.md#a-heading`: the test checks that it exists.
 - **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/cards/tests/test_feature.py`. At minimum:
   - the feature is discoverable: `discover_features()["duel"] is feature`
   - the shipped defaults are valid and every cue template and live cue script exists

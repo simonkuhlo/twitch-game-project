@@ -38,8 +38,8 @@ def code_spans(path: Path) -> list[str]:
     return re.findall(r"`([^`\n]+)`", path.read_text(encoding="utf-8"))
 
 
-def undocumented(names: list[str], path: Path) -> list[str]:
-    spans = code_spans(path)
+def undocumented(names: list[str], *paths: Path) -> list[str]:
+    spans = [span for path in paths for span in code_spans(path)]
     return [n for n in names if not any(re.search(rf"\b{re.escape(n)}\b", s) for s in spans)]
 
 
@@ -79,6 +79,11 @@ def feature_readme(feature: FeatureDefinition[Any]) -> Path:
     return feature.root.parent.parent / "README.md"
 
 
+def feature_pages(folder: Path) -> list[Path]:
+    """Where a feature documents itself: its README, and pages by topic if that got long."""
+    return [folder / "README.md", *sorted((folder / "docs").rglob("*.md"))]
+
+
 @pytest.mark.parametrize("key", sorted(FEATURES))
 def test_every_feature_is_documented(key: str):
     feature = FEATURES[key]
@@ -92,12 +97,17 @@ def test_every_feature_is_documented(key: str):
         + [f"{key}.{name}" for name in defaults.get("cues", {})]
         + [f"{key}.{name}" for name in defaults.get("live_cues", {})]
     )
-    assert undocumented(expected, readme) == []
+    assert undocumented(expected, *feature_pages(readme.parent)) == []
     assert undocumented([key], DOCS / "README.md") == [], "add the feature to docs/README.md"
 
 
 def pages() -> list[Path]:
-    return [*DOCS.rglob("*.md"), *REPO.glob("features/*/README.md"), REPO / "README.md"]
+    features = [page.parent for page in REPO.glob("features/*/README.md")]
+    return [
+        *DOCS.rglob("*.md"),
+        *(page for folder in features for page in feature_pages(folder)),
+        REPO / "README.md",
+    ]
 
 
 def in_removed_feature(target: Path) -> bool:
@@ -139,6 +149,35 @@ def test_links_to_headings_resolve():
                 continue
             if anchor not in anchors(target):
                 broken.append(f"{page.relative_to(REPO)} → {path}#{anchor}")
+    assert broken == []
+
+
+def test_every_page_of_a_feature_is_in_its_readme():
+    for readme in REPO.glob("features/*/README.md"):
+        links = re.findall(r"\]\(([^)#\s]+)", readme.read_text(encoding="utf-8"))
+        linked = {(readme.parent / link).resolve() for link in links}
+        assert [p for p in feature_pages(readme.parent)[1:] if p.resolve() not in linked] == []
+
+
+def test_pages_named_in_code_exist():
+    """Comments and error messages name a page like ``docs/dev/workflow.md#decisions``."""
+    folders = ("packages", "services", "features", "config")
+    kinds = {".py", ".toml", ".js", ".html", ".css"}
+    found = [p for f in folders for p in (REPO / f).rglob("*") if p.suffix in kinds]
+    files = [p for p in found if ".local." not in p.name]  # those are the streamer's own
+    broken: list[str] = []
+    for file in [*files, REPO / "pyproject.toml", REPO / "conftest.py"]:
+        text = file.read_text(encoding="utf-8")
+        for path, anchor in re.findall(
+            r"(?<![\w/.-])((?:docs|features)/[\w/.-]+\.md)(?:#([\w-]+))?", text
+        ):
+            # A feature may also name its own pages relative to its own folder
+            own = REPO.joinpath(*file.relative_to(REPO).parts[:2]) / path
+            target = own if own.is_file() else REPO / path
+            if in_removed_feature(target):
+                continue
+            if not target.is_file() or (anchor and anchor not in anchors(target)):
+                broken.append(f"{file.relative_to(REPO)} → {path}#{anchor}")
     assert broken == []
 
 

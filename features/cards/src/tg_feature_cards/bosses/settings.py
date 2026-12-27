@@ -107,6 +107,7 @@ class BossFightSettings(StrictModel):
         if isinstance(data, dict) and (moved := [k for k in ("boss", "loadout") if k in data]):
             raise ValueError(
                 f"{', '.join(moved)}: the boss is chosen on the Boss fight page of the admin area "
-                "now. Remove this, see 'Moving an old boss' in features/cards/README.md"
+                "now. Remove this, see "
+                "features/cards/docs/duels-and-boss-fights.md#moving-an-old-boss"
             )
         return cast(object, data)

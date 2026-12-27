@@ -1,6 +1,6 @@
 # Cards feature. Everything here overrides the feature's shipped defaults.toml
 # (features/cards/src/tg_feature_cards/defaults.toml); remove a line to use the default.
-# All settings: features/cards/README.md
+# All settings: features/cards/docs/settings.md
 #
 # No cards ship with the game: create or import a collection on the player page's admin area
 # (Card catalog), then give its packs channel point rewards here or in the manager.

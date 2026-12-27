@@ -1,8 +1,8 @@
 # Defaults shipped with the cards feature.
 # Override any of these in config/features/cards.toml (or TGAME_FEATURES__CARDS__* variables).
 # Lists replace these defaults as a whole; tables are merged key by key.
-# Cards and packs are not in here: they are collections, see the README.
-# Every setting is described in features/cards/README.md.
+# Cards and packs are not in here: they are collections, see features/cards/docs/collections.md.
+# Every setting is described in features/cards/docs/settings.md.
 
 [settings]
 auto_equip = true
@@ -29,7 +29,7 @@ outro_ms = 4000
 usual_rate = "card"     # green/red compares with the character card, or "lasting"
 busy_below_ms = 500     # progress refilling faster than this stays full; 0 = never
 card_ms = 800           # how long a flashing card is shown
-# What it looks like: the template cues/duel.html, made with the combat lab (see the README)
+# What it looks like: the template cues/duel.html, made with the combat lab (features/cards/docs/cues.md#combat-lab)
 
 [settings.boss_fight]
 # Who fights is set up on the admin area's Boss fight page.

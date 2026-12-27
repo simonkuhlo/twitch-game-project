@@ -321,7 +321,7 @@ def test_references_to_a_missing_collection_are_only_warnings(
 
 
 def test_a_card_list_in_the_settings_says_where_it_belongs(tmp_path: Path):
-    with pytest.raises(ConfigError, match="Moving an old card list"):
+    with pytest.raises(ConfigError, match="#moving-an-old-card-list"):
         load(tmp_path, '[[settings.cards]]\nid = "colt"\n')
 
 

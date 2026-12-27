@@ -369,7 +369,7 @@ triggers = [
 
 #### Trigger args
 
-Every trigger can carry `args`, a table of texts that the action receives along with the viewer. This lets one action have several triggers that do slightly different things. Which args an action understands is documented in its feature's README. Example: the cards feature's `open_pack` action opens the pack named by `args.pack`, so each pack is its own reward (its [Card catalog page](../../features/cards/README.md#card-catalog-editor) can write these for you):
+Every trigger can carry `args`, a table of texts that the action receives along with the viewer. This lets one action have several triggers that do slightly different things. Which args an action understands is in its feature's documentation. Example: the cards feature's `open_pack` action opens the pack named by `args.pack`, so each pack is its own reward (its [Card catalog page](../../features/cards/docs/admin-area.md#card-catalog-editor) can write these for you):
 
 ```toml
 [actions.open_pack]
@@ -386,7 +386,7 @@ A cue is a named piece of overlay presentation that a feature can show. See [Ove
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `template` | path | required | HTML template, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
-| `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template. A feature may replace it each time it plays the cue (e.g. when the length depends on the number of cards); its README says so |
+| `duration_ms` | number ≥ 0 | `4000` | How long the cue stays on screen, in milliseconds. Keep it in step with any fade-out animation in the template. A feature may replace it each time it plays the cue (e.g. when the length depends on the number of cards); its documentation says so |
 
 ### `[live_cues.<live cue>]`
 

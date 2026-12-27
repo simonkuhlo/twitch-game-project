@@ -171,7 +171,7 @@ To customize a template or image **without editing the feature**, put a file wit
 assets/<feature>/<path>   is used instead of   the feature's assets/<path>
 ```
 
-Both the overlay and the player page serve the override (the player page uses the same files for card images). A feature may also serve folders with files of its own from the data folder, like the images of the cards feature's [collections](../../features/cards/README.md#collections); an override wins there too.
+Both the overlay and the player page serve the override (the player page uses the same files for card images). A feature may also serve folders with files of its own from the data folder, like the images of the cards feature's [collections](../../features/cards/docs/collections.md#collections); an override wins there too.
 
 Example, a custom pack-opening cue:
 
@@ -179,7 +179,7 @@ Example, a custom pack-opening cue:
 2. to `assets/cards/cues/pack_opened.html`
 3. and edit the copy.
 
-For duels you don't have to write one: the [combat lab](../../features/cards/README.md#combat-lab) makes it.
+For duels you don't have to write one: the [combat lab](../../features/cards/docs/cues.md#combat-lab) makes it.
 
 The next cue uses your version. No restart is needed, and the change survives updates of the feature. Delete your copy to go back to the original.
 
