@@ -1,4 +1,4 @@
-// The clock of a live cue: follows a clock on the server that can be paused.
+// The clock of what an overlay shows: follows a clock on the server that can be paused.
 //
 // The server only sends what its clock shows now and whether it runs; in between, this one
 // runs on by itself. It stays a little behind (the buffer), so what the server reports has
@@ -8,7 +8,7 @@
 const JUMP_S = 1; // a larger difference isn't a message that took longer
 const SMOOTHING = 0.2; // how much of a small difference is corrected per message
 
-export class CueClock {
+export class OverlayClock {
   #now;
   #buffer;
   #offset = null; // server time minus our time

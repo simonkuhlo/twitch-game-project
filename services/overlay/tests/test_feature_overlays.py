@@ -13,7 +13,7 @@ import pytest
 import websockets
 from pydantic import BaseModel
 
-from tg_contracts import CueClock, OverlayPagesChanged, OverlayUpdated, StageChanged
+from tg_contracts import OverlayClock, OverlayPagesChanged, OverlayUpdated, StageChanged
 from tg_overlay import DEMO_OVERLAY, Demo, OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -95,7 +95,7 @@ async def test_each_overlay_has_a_page_with_its_own_messages(running: Running):
         assert (await received(fight))["state"] == {}
         assert (await received(shop))["script_url"] == "/assets/demo/gone.js"
         overlay = running.ctx.overlay("fight")
-        await overlay.show({"health": 9}, clock=CueClock(time=0))
+        await overlay.show({"health": 9}, clock=OverlayClock(time=0))
         await overlay.update({"health": 5}, events=[{"hit": 4}])
         shown, changed = await received(fight), await received(fight)
         assert shown["type"] == "overlay"
@@ -141,6 +141,15 @@ async def test_addresses_and_missing_scripts(running: Running, caplog: pytest.Lo
     paths = ("/o/demo/fight", "/o/overlay/demo", "/o/demo/nope")
     found = [await asyncio.to_thread(running.status, path) for path in paths]
     assert found == [200, 200, 404]
+
+    def script_type() -> str | None:
+        url = f"http://127.0.0.1:{running.service.bound_port}/assets/demo/fight.js"
+        with urllib.request.urlopen(url) as response:
+            return response.headers["Content-Type"]
+
+    served = await asyncio.to_thread(script_type)
+    assert served is not None
+    assert served.startswith("text/javascript"), "browsers run nothing else as a module"
     with pytest.raises(websockets.InvalidStatus):
         await running.connect("demo/nope")
     await running.supervisor.stop("overlay")

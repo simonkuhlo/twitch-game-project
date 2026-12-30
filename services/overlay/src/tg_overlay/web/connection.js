@@ -7,7 +7,7 @@ const debug = new URLSearchParams(location.search).has("debug");
 document.body.classList.toggle("debug", debug);
 
 // onLost is called after every failed attempt, too.
-export function connect(path, { onMessage, onLost }) {
+export function connect(path, { onMessage, onLost = () => {} }) {
   const socket = new WebSocket(`ws://${location.host}${path}`);
   socket.addEventListener("open", () => {
     status.hidden = true;

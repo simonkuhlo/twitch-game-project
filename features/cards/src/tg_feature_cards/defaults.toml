@@ -48,7 +48,9 @@ break_seconds = 300      # after a fight; not used by "on_entry"
 
 [settings.boss_fight.overlay]
 detailed_fighters = 10   # with picture and health; the others are shown compactly
-outro_ms = 6000          # how long the result is shown, at most 14000
+view = "boss_fight"      # what it looks like: a script in assets/overlays/views/
+outro_ms = 6000          # how long the result is shown
+fade_ms = 500            # then it disappears
 
 [settings.reveal]
 cards_per_page = 6
@@ -151,7 +153,10 @@ duration_ms = 6000  # replaced at runtime: page_ms × number of pages
 template = "cues/duel.html"
 duration_ms = 30000  # replaced at runtime: intro + the fight at replay speed + outro
 
-# Shown from the sign-up to the result of a boss fight.
-[live_cues.boss_fight]
-script = "cues/boss_fight.js"
+# An overlay of its own, to add to OBS: boss fights, from the sign-up to the result. Duels are
+# still a cue on the general overlay, but take turns with everything on the same stage.
+[overlays.combat]
+script = "overlays/combat.js"
+title = "Combat"
+stage = "main"
 buffer_ms = 500  # more than step_ms, so that everything has arrived before it is shown

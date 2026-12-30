@@ -1,19 +1,18 @@
 # Overlay
 
-The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger. A [live cue](#live-cues) stays and changes until the feature ends it. Features with something bigger to show have [overlays of their own](#feature-overlays), each a page and a Browser Source of its own.
+The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger. Features with something bigger to show, or something that keeps changing, have [overlays of their own](#feature-overlays), each a page and a Browser Source of its own.
 
 | | For | Drawn by |
 |--|-----|----------|
 | [Cue](#how-a-cue-is-shown) | A short message that is over by itself: a pack was opened, somebody won | An HTML template |
-| [Live cue](#live-cues) | Something that changes and has no fixed end, in the stack with the other cues | A script, started for each one |
-| [Feature overlay](#feature-overlays) | Something big with a place of its own on the stream, such as a fight, or something that is always there | A script that stays loaded |
+| [Feature overlay](#feature-overlays) | Something that changes while it is shown or has no fixed end, something big with a place of its own on the stream, such as a fight, or something that is always there | A script that stays loaded |
 
 ## How a cue is shown
 
 1. A feature asks for a cue, e.g. `cards.pack_opened`, and passes data such as the viewer's name and the cards.
 2. The overlay service looks up `[cues.pack_opened]` in the cards feature's configuration to get the template file and the duration. A feature may also pass a duration of its own, e.g. one that depends on how many cards there are.
 3. Every connected overlay page receives the cue, loads the template, fills in the data and shows it.
-4. After `duration_ms` the cue is removed.
+4. After `duration_ms` the cue is removed. The feature can also remove it earlier, e.g. because the streamer cancelled the show it belongs to.
 
 Several cues at the same time stack vertically, centered at the bottom of the screen, newest at the bottom. If no overlay page is connected, the cue is dropped and a warning is logged.
 
@@ -67,59 +66,11 @@ Rules:
 - Values are **HTML-escaped**: a viewer named `<b>x</b>` shows up literally, it can't inject markup.
 - Unknown placeholders become empty text.
 - HTML comments (`<!-- ... -->`) are removed before rendering, so a template can document its placeholders in a comment.
-- `<script>` tags in templates do **not** run. Use CSS animations, or a [live cue](#live-cues) for something that keeps changing.
+- `<script>` tags in templates do **not** run. Use CSS animations. Something that keeps changing belongs on a [feature overlay](#feature-overlays).
 - Class names apply to the whole page, so prefix them per cue (`.cards-opened …`) to avoid clashes between cues.
 - Take colours and fonts from the [theme](#theme) (`var(--tg-panel)`, …) instead of writing your own, so every cue looks alike and a theme changes them all.
 - A larger cue can keep its markup and its look apart: the markup file includes a style file, e.g. `pack_opened.html` starts with `{{> cues/pack_opened-style.html }}`. Keep placeholders out of the style file; pass data it needs as CSS variables on the cue's root element (`<div class="my-cue" style="--end: {{ end_ms }}ms">`). Each file can then be overridden on its own.
 - Make the animation end before `duration_ms` (e.g. a fade-out starting at `duration_ms − 400`). Otherwise the cue disappears abruptly.
-
-## Live cues
-
-A live cue is for something that changes while it is on screen and whose end isn't known yet. A feature starts it, changes it as often as it likes, and ends it. A page that is opened or reloaded meanwhile shows the current state.
-
-It is drawn by a **script** instead of a template, set in the feature's configuration as [`[live_cues.<name>]`](configuration.md#live_cueslive-cue). The script is a JavaScript module that exports `start`:
-
-```js
-export function start({ element, state, assets, clock }) {
-  const draw = (state) => { element.textContent = `Health: ${state.health}`; };
-  draw(state);
-  return {
-    update(state, events) { draw(state); },
-    end(state) { return new Promise((resolve) => setTimeout(resolve, 1000)); },
-  };
-}
-```
-
-| Name | What |
-|------|------|
-| `element` | An empty element on the stage, in the same stack as the other cues. Everything the script shows goes in here |
-| `state` | Everything the feature says about the cue now. Its README describes it |
-| `assets` | URL of the feature's asset folder, like `{{ $assets }}` in templates |
-| `clock` | The [time](#the-clock) the cue is at |
-| `update(state, events)` | Called after every change with the whole new state, and with what just happened (e.g. a hit). A reloaded page gets the state but not what happened before |
-| `end(state)` | Called at the end. The element is removed when the promise it returns is done, at the latest after 15 seconds |
-
-`update` and `end` are optional. The calls come one after another, in the right order, also while the script still loads.
-
-- Scripts can import the shared kit, e.g. Preact: `import { html, render } from "/static/common/kit.js";`. Put text from viewers on the page with that or with `textContent`, never with `innerHTML`: it isn't escaped for you.
-- The [theme](#theme) and its building blocks work like in templates. For a full-screen cue, give your own box `position: absolute; inset: 0`.
-- A script that fails doesn't affect other cues; the error is in the browser's console.
-- If the page loses its connection for more than 5 seconds, it removes all live cues. They come back with the connection.
-- Scripts are only loaded from the feature itself or your [override folder](#overriding-assets), never from folders with files of other people, such as imported card collections. A changed script is used the next time the cue starts, or after reloading the page.
-
-### The clock
-
-A cue that goes along with time gets it from the server, which can pause it. The page stays `buffer_ms` behind, so whatever happens has arrived before it has to be shown.
-
-| Name | What |
-|------|------|
-| `clock.time` | What to show now, in seconds. Stands still while paused, never goes back |
-| `clock.watch(run)` | Calls `run(time)` for every frame, for smooth movement. Returns a function that stops it |
-| `clock.at(time, run)` | Calls `run()` when `clock.time` gets there, e.g. to show a hit at the right moment |
-
-### Trying it: the countdown
-
-The overlay has a small live cue of its own that needs no feature. In the console of [`tgame dev`](cli.md#tgame-dev), type `countdown 60`, then `countdown pause`, `countdown continue` and `countdown end`; reload the overlay page in between. Its script, `services/overlay/src/tg_overlay/assets/cues/countdown.js`, is a good start for your own; `assets/overlay/cues/countdown.js` replaces it.
 
 ## Feature overlays
 
@@ -134,12 +85,12 @@ Two features may want to show something big at the same time: a duel while a bos
 - All overlays are on the stage `main` unless you change it, so nothing ever overlaps.
 - If two overlays have different places on your stream, give one a stage of its own: `stage = "corner"` in its `[overlays.<name>]`. Both can then show something at the same time.
 - The manager's [dashboard](manager.md#stages-and-overlays) shows what is on each stage and what waits, and can cancel what is running.
-- Cues and live cues in the general overlay have no stage. They are shown right away.
+- Cues in the general overlay have no stage of their own and are shown right away. A feature may still book one for a cue, as the [duels](../../features/cards/docs/duels-and-boss-fights.md#duels) do.
 - If something starts while no page of its overlay is open, there is a warning in the log. It goes on all the same.
 
 ### Scripts of feature overlays
 
-A feature overlay is drawn by a JavaScript module that exports `start`. Other than a live cue's, it is started once, when the page opens, and stays:
+A feature overlay is drawn by a JavaScript module that exports `start`. It is called once, when the page opens; the script stays until the page is closed:
 
 ```js
 export function start({ element, state, assets, clock }) {
@@ -157,10 +108,26 @@ export function start({ element, state, assets, clock }) {
 | `state` | What the feature shows now. `{}`: nothing |
 | `assets` | URL of the feature's asset folder |
 | `clock` | The [time](#the-clock) of what is shown. It begins anew with everything new the feature shows, and what was planned with `clock.at` before is forgotten |
-| `update(state, events)` | Called after every change with the whole new state, and with what just happened. For `{}`, remove everything, e.g. by fading it out |
+| `update(state, events)` | Called after every change with the whole new state, and with what just happened (e.g. a hit). A page that is reloaded gets the state, but not what happened before. For `{}`, remove everything, e.g. by fading it out |
 | `stage(taken)` | Called when another overlay on the same stage begins to show something (`true`) and when the stage is free again (`false`), so that something that is always there can make room |
 
-`update` and `stage` are optional. What is said about scripts of [live cues](#live-cues) is true here too: the shared kit, text from viewers, where scripts may come from, and that everything is removed when the connection is lost for more than 5 seconds. A changed script needs a reload of the page. If a script fails to start, the page tries again with the next change.
+`update` and `stage` are optional. The calls come one after another, in the right order.
+
+- Scripts can import the shared kit, e.g. Preact: `import { html, render } from "/static/common/kit.js";`. Put text from viewers on the page with that or with `textContent`, never with `innerHTML`: it isn't escaped for you.
+- The [theme](#theme) and its building blocks work like in templates.
+- If a script fails to start, the page tries again with the next change. Errors are in the browser's console.
+- If the page loses its connection for more than 5 seconds, it shows nothing (`{}`). Everything comes back with the connection.
+- Scripts are only loaded from the feature itself or your [override folder](#overriding-assets), never from folders with files of other people, such as imported card collections. A changed script needs a reload of the page.
+
+### The clock
+
+What goes along with time gets it from the server, which can pause it. The page stays `buffer_ms` behind, so whatever happens has arrived before it has to be shown.
+
+| Name | What |
+|------|------|
+| `clock.time` | What to show now, in seconds. Stands still while paused, never goes back until something new is shown |
+| `clock.watch(run)` | Calls `run(time)` for every frame, for smooth movement. Returns a function that stops it |
+| `clock.at(time, run)` | Calls `run()` when `clock.time` gets there, e.g. to show a hit at the right moment |
 
 ### Building blocks for scripts
 

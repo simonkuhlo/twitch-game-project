@@ -5,9 +5,9 @@
    all viewers are dead, it is lost.
 1. ``open_boss_fight`` opens the sign-up. From then on until the end, ``join_boss_fight`` is
    available, and there are no duels.
-2. After ``sign_up_seconds``, and once the last duel replay has played, the fight starts with
-   everybody who signed up. Their loadouts are read now, so they could still be changed during
-   the sign-up.
+2. After ``sign_up_seconds``, and once it has the stage of the combat overlay, the fight starts
+   with everybody who signed up. Duel replays that were waiting already come first. Everybody's
+   loadout is read now, so they could still change it during the sign-up.
 3. A task keeps the combat engine in step with the real clock. Who joins meanwhile enters the
    running fight at once, with the loadout they have at that moment.
 4. The fight is stored, and the consumables that fired are used up. A fight that is cancelled
@@ -15,7 +15,8 @@
 5. The result is posted in chat and shown in the overlay. When that is over, duels and the next
    boss fight are possible.
 
-The overlay shows all of it (:mod:`.stage`). In the admin area, a fight can be opened, started
+The combat overlay shows all of it (:mod:`.show`), from when it has the stage. If the streamer
+cancels the show there, the fight is cancelled. In the admin area, a fight can be opened, started
 before the sign-up time is over, paused, and cancelled. Switching scenes can open and pause it
 too (:mod:`.scenes`).
 
@@ -27,6 +28,7 @@ Everything that changes a fight happens between two ``await``s, so nothing else 
 done. After every ``await``, somebody else may have joined or the fight may be over.
 """
 
+import asyncio
 import logging
 import math
 import random
@@ -46,8 +48,9 @@ from tg_feature_cards.bosses.setup import (
     boss_fighters,
     setup_problems,
 )
-from tg_feature_cards.bosses.stage import LIVE_CUE, BossFightStage, Outcome
+from tg_feature_cards.bosses.show import BossFightShow, Outcome
 from tg_feature_cards.bosses.status import BossFighterStatus, BossFightStatus
+from tg_feature_cards.combat_overlay.show import OVERLAY
 from tg_feature_cards.domain.combat import (
     Combat,
     Combatant,
@@ -83,7 +86,7 @@ class BossSetupRefused(Exception):
 
 
 class _Cancelled(Exception):
-    """An admin has cancelled the fight."""
+    """The fight is to end without a result."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -108,19 +111,22 @@ class _BossFight:
     allies: tuple[Combatant, ...]
     watch: Stopwatch
     """Runs from the opening of the sign-up, except while the fight is paused."""
-    stage: BossFightStage
+    show: BossFightShow
     entries: dict[str, _Entry] = field(default_factory=dict[str, _Entry])
     """Viewer id → who takes part."""
     running: _Running | None = None
     """``None`` during the sign-up."""
     waiting: bool = False
-    """The sign-up time is over, but duels are still shown."""
+    """The sign-up time is over, but something else has the stage."""
     start_now: bool = False
     """An admin has ended the sign-up."""
     auto_paused: bool = False
     """Paused by :meth:`BossFights.auto_pause`, and nobody has paused or continued it since."""
     cancelled: bool = False
-    """An admin has cancelled it. The task that runs the fight ends it at its next step."""
+    """It was cancelled, by an admin or on its stage. The task that runs the fight ends it at its
+    next step."""
+    ended: asyncio.Event = field(default_factory=asyncio.Event)
+    """There is nothing more to show than how it ended."""
     over: bool = False
     """Nobody can join any more."""
 
@@ -244,8 +250,8 @@ class BossFights:
             raise BossFightRefused(" ".join(["No boss fight is set up.", *problems]))
         boss, allies = self._next.boss, self._next.allies
         watch = Stopwatch(self._now)
-        stage = BossFightStage(self._ctx, self._game, boss, allies, watch)
-        fight = self._fight = _BossFight(boss=boss, allies=allies, watch=watch, stage=stage)
+        show = BossFightShow(self._ctx, self._game, boss, allies, watch)
+        fight = self._fight = _BossFight(boss=boss, allies=allies, watch=watch, show=show)
         self.switch_actions()
         await self._duels.pause()
         logger.info("Sign-up for the fight against %s is open", fight.boss.name)
@@ -317,7 +323,7 @@ class BossFights:
         return status
 
     def start(self) -> None:
-        """End the sign-up now. If duels are still shown, the fight waits for them."""
+        """End the sign-up now. If something else has the stage, the fight waits for that."""
         fight = self._current()
         if fight.running is not None or fight.waiting:
             raise BossFightRefused("The sign-up is over already.")
@@ -415,18 +421,42 @@ class BossFights:
             return  # its end is shown
         if fight.running is not None:
             running = fight.running
-            await fight.stage.show_fight(running.combat, started=running.started, team=fight.team)
-        elif fight.waiting:
-            await fight.stage.show("waiting", until=None, team=fight.team)
+            await fight.show.show_fight(running.combat, started=running.started, team=fight.team)
         else:
-            until = self._settings.sign_up_seconds
-            await fight.stage.show("sign_up", until=until, team=fight.team)
+            await fight.show.show_sign_up(fight.team)
 
-    async def _show_end(self, fight: _BossFight, outcome: Outcome) -> None:
-        """Returns when the overlay is free again."""
-        await fight.stage.end(outcome)
-        buffer_ms = self._ctx.feature.config.live_cues[LIVE_CUE].buffer_ms
-        await self._sleep((buffer_ms + self._settings.overlay.outro_ms) / 1000)
+    async def _perform(self, fight: _BossFight) -> None:
+        """Wait for the stage, and keep it until the result was shown. The fight itself goes on
+        meanwhile, in :meth:`_run`."""
+        overlay = self._settings.overlay
+        buffer_ms = self._ctx.feature.config.overlays[OVERLAY].buffer_ms
+        try:
+            async with self._ctx.stage(OVERLAY, self._texts.on_stage.format(boss=fight.boss.name)):
+                try:
+                    await fight.show.enter()
+                    await fight.ended.wait()
+                    await self._sleep(overlay.outro_ms / 1000)
+                finally:
+                    await fight.show.leave()
+                await self._sleep((buffer_ms + overlay.fade_ms) / 1000)
+        finally:
+            if not fight.over:  # the streamer has cancelled it on the stage
+                fight.cancelled = True
+
+    @staticmethod
+    def _release(fight: _BossFight, performing: asyncio.Task[None]) -> None:
+        """Nothing more happens: the stage isn't needed for longer than the result is shown."""
+        fight.ended.set()
+        if not fight.show.on_stage:
+            performing.cancel()  # nobody has seen anything of it
+
+    async def _show_end(
+        self, fight: _BossFight, outcome: Outcome, performing: asyncio.Task[None]
+    ) -> None:
+        """Returns when the stage is free again."""
+        await fight.show.end(outcome)
+        self._release(fight, performing)
+        await asyncio.wait({performing})
 
     # --- The fight, from sign-up to result ---
 
@@ -437,22 +467,21 @@ class BossFights:
 
     async def _run(self, fight: _BossFight) -> None:
         texts, boss = self._texts, fight.boss.name
+        performing = self._ctx.spawn(self._perform(fight), name="boss_fight_show")
         try:
-            await fight.stage.open()
             seconds = self._settings.sign_up_seconds
             await self._replies.say(texts.sign_up.format(boss=boss, seconds=seconds))
             while (left := seconds - fight.watch.time) > 0 and not fight.start_now:
                 await self._step(fight, left)
-            if not self._duels.replays.empty:
+            if not fight.show.on_stage:
                 fight.waiting = True
-                await self._show(fight)
-                await self._replies.say(texts.waiting_for_duels.format(boss=boss))
-                while not self._duels.replays.empty:
+                await self._replies.say(texts.waiting.format(boss=boss))
+                while not fight.show.on_stage:
                     await self._step(fight)
             running = await self._start(fight)
             if running is None:
                 await self._replies.say(texts.nobody.format(boss=boss))
-                await self._show_end(fight, "nobody")
+                await self._show_end(fight, "nobody", performing)
                 return
             await self._show(fight)
             while not running.combat.ended:
@@ -462,28 +491,29 @@ class BossFights:
             result = running.combat.result()
             await self._record(fight, running, result)
             await self._finish(fight, result)
-            await self._show_end(fight, _outcome(result))
+            await self._show_end(fight, _outcome(result), performing)
         except _Cancelled:
             logger.info("The fight against %s is cancelled", boss)
             await self._call_off(fight)
-            await self._show_end(fight, "cancelled")
+            await self._show_end(fight, "cancelled", performing)
         except Exception:
             await self._call_off(fight)
             raise  # logged by the context
         finally:
             fight.over = True
+            self._release(fight, performing)
             self._fight = None
             self.switch_actions()
             self._duels.resume()
 
     async def _step(self, fight: _BossFight, at_most: float = math.inf) -> None:
-        """Let a little time pass, so that whatever an admin does counts soon."""
+        """Let a little time pass, so that whatever the streamer does counts soon."""
         await self._sleep(min(self._settings.step_ms / 1000, at_most))
         fight.check()
 
     async def _call_off(self, fight: _BossFight) -> None:
         self._close(fight)
-        await fight.stage.end("cancelled")
+        await fight.show.end("cancelled")
         for entry in fight.entries.values():
             await self._refund(entry.redemption_id)
         await self._replies.say(self._texts.cancelled.format(boss=fight.boss.name))

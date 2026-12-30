@@ -1,4 +1,4 @@
-"""The live cue of boss fights on the overlay page, in Chromium."""
+"""The combat overlay's page in Chromium: a boss fight, and views of the streamer's own."""
 
 import re
 import shutil
@@ -11,10 +11,10 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from playwright.sync_api import Locator, Page, expect
 
-from tg_contracts import ActionTriggered, CueClock, Viewer
+from tg_contracts import ActionTriggered, OverlayClock, StageChanged, StageShow, Viewer
 from tg_feature_cards import feature
 from tg_feature_cards.demo import FILES
-from tg_runtime import Admin, ConfigStore, FeatureContext, LiveCue
+from tg_runtime import Admin, ConfigStore, FeatureContext, Overlay, Stages, stages_of
 from tg_runtime.testing import ShowOverlay
 
 pytestmark = pytest.mark.browser
@@ -33,11 +33,13 @@ HARMLESS = '{ type = "damage", amount = 1, target = "enemies" }'
 BOSS_HEALTH = "max_health = 150"
 LESS_HEALTH = "max_health = 100"
 
+BOSS = "fighter:boss:b"
+
 
 class Arena:
     """The cards feature and the overlay, without the rest of the system."""
 
-    def __init__(self, root: Path, show_overlay: ShowOverlay) -> None:
+    def __init__(self, root: Path, show_overlay: ShowOverlay, config: str = CONFIG) -> None:
         shutil.copytree(FILES, root / "data" / "cards")
         # The boss's dynamite hardly hurts: by chance, it could win a fight the viewers should win.
         # And it has less health: by chance, the fight could take longer than the test waits.
@@ -48,13 +50,20 @@ class Arena:
             text = text.replace(old, new)
         collection.write_text(text, encoding="utf-8")
         (root / "config" / "features").mkdir(parents=True)
-        (root / "config" / "features" / "cards.toml").write_text(CONFIG, encoding="utf-8")
+        (root / "config" / "features" / "cards.toml").write_text(config, encoding="utf-8")
         loaded = feature.load(ConfigStore(root / "config", environ={}), data_dir=root / "data")
         self.overlay = show_overlay(loaded)
-        self.ctx = FeatureContext(loaded, self.overlay.bus, data_dir=root / "data")
+        bus = self.overlay.bus
+        self.stages = Stages(bus, stages_of([loaded]))
+        self.ctx = FeatureContext(loaded, bus, data_dir=root / "data", stages=self.stages)
+        self.on_stage: list[StageShow | None] = []
         self.do(self._start())
 
     async def _start(self) -> None:
+        async def on_stage(event: StageChanged) -> None:
+            self.on_stage.append(event.running)
+
+        self.overlay.bus.subscribe(StageChanged, on_stage)
         feature.setup(self.ctx)
         await self.ctx.start()
         admin = self.ctx.admin_contribution
@@ -78,7 +87,7 @@ class Arena:
 
     @property
     def url(self) -> str:
-        return self.overlay.url
+        return f"{self.overlay.url}o/cards/combat"
 
     def do[T](self, what: Coroutine[Any, Any, T]) -> T:
         return self.overlay.loop.do(what)
@@ -95,31 +104,51 @@ class Arena:
 
         self.do(handle())
 
-    def show(self, fighters: int, detailed: int = 10, allies: int = 0) -> LiveCue:
+    def cancel_show(self) -> None:
+        """As the streamer can on the dashboard."""
+
+        async def cancel() -> None:
+            running = self.on_stage[-1]
+            assert running is not None
+            assert self.stages.cancel("main", running.show)
+
+        self.do(cancel())
+
+    def show(self, fighters: int, detailed: int = 10, allies: int = 0, **more: Any) -> Overlay:
         """A running fight of F1, F2, ..., without the feature's own logic."""
+
+        def fighter(name: str, role: str, most: float) -> dict[str, Any]:
+            side = int(role == "boss")
+            shown = {"name": name, "image": "images/character.svg", "side": side, "role": role}
+            return shown | health(most, most)
+
+        everybody = {f"fighter:{i}": fighter(f"F{i}", "fighter", 100) for i in numbers(fighters)}
+        for i in numbers(allies):
+            everybody[f"fighter:ally:{i}"] = fighter(f"A{i}", "ally", 100) | {"label": "Ally"}
+        everybody[BOSS] = fighter("Boss", "boss", 900)
         state: dict[str, Any] = {
+            "fight": "1",
+            "view": "boss_fight",
             "phase": "fight",
             "headline": "Fight!",
             "count": f"{fighters} fighters",
             "time": 0,
             "until": 300,
-            "boss": {"name": "Boss", "image": "images/character.svg"} | health(900, 900),
-            "fighters": {
-                f"viewer:{i}": {"name": f"F{i}", "image": "images/character.svg"} | health(100, 100)
-                for i in range(1, fighters + 1)
-            },
-            "allies": {
-                f"ally:{i}": {"name": f"A{i}", "image": "images/character.svg"} | health(100, 100)
-                for i in range(1, allies + 1)
-            },
-            "ally_label": "Ally",
+            "paused": False,
+            "fighters": everybody,
             "detailed_fighters": detailed,
-            "outro_ms": 500,
+            "fade_ms": 200,
         }
-        return self.do(self.ctx.start_live_cue("boss_fight", clock=CueClock(time=0), **state))
+        overlay = self.ctx.overlay("combat")
+        self.do(overlay.show(state | more, clock=OverlayClock(time=0)))
+        return overlay
 
     def close(self) -> None:
         self.do(self.ctx.close())
+
+
+def numbers(amount: int) -> range:
+    return range(1, amount + 1)
 
 
 def health(now: float, most: float) -> dict[str, Any]:
@@ -154,20 +183,20 @@ def test_a_whole_fight_is_shown(arena: Arena, page: Page):
     expect(headline).to_have_text("Fight!")
     arena.trigger("join_boss_fight", "Bob")  # late
     expect(detailed.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
-    expect(page.locator(".number.boss").first).to_be_visible()  # the boss was hit
+    expect(page.locator(".number.on-boss").first).to_be_visible()  # the boss was hit
     expect(page.locator(".effects .used").first).to_have_text("Dynamite", timeout=15_000)
     page.reload()
     expect(detailed.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
 
     expect(headline).to_have_text("Bandit King is defeated!", timeout=20_000)
     expect(page.locator(".boss.dead")).to_be_visible()
-    expect(page.locator(".cue")).to_have_count(0)
+    expect(page.locator(".boss-fight")).to_have_count(0)
     assert errors == []
 
 
 def test_events_change_health_and_who_died_makes_room(arena: Arena, page: Page):
     page.goto(arena.url)
-    cue = arena.show(4, detailed=2)
+    overlay = arena.show(4, detailed=2)
     detailed, compact = page.locator(".detailed .fighter"), page.locator(".compact .fighter")
     expect(detailed.locator(".name")).to_have_text(["F1", "F2"])
     expect(compact.locator(".name")).to_have_text(["F3", "F4"])
@@ -175,17 +204,17 @@ def test_events_change_health_and_who_died_makes_room(arena: Arena, page: Page):
     hit = {
         "t": 0.1,
         "type": "attack",
-        "by": "boss",
-        "fighter": "viewer:1",
+        "by": BOSS,
+        "fighter": "fighter:1",
         "outcome": "crit",
         "amount": 100,
         "health": 0,
     }
-    heal = {"t": 0.1, "type": "heal", "fighter": "viewer:2", "amount": 12, "health": 100}
+    heal = {"t": 0.1, "type": "heal", "fighter": "fighter:2", "amount": 12, "health": 100}
     arena.do(
-        cue.update(
-            {"time": 0.2, "fighters": {"viewer:1": health(0, 100)}},
-            events=[hit, {"t": 0.1, "type": "died", "fighter": "viewer:1"}, heal],
+        overlay.update(
+            {"time": 0.2, "fighters": {"fighter:1": health(0, 100)}},
+            events=[hit, {"t": 0.1, "type": "died", "fighter": "fighter:1"}, heal],
         )
     )
     expect(page.locator(".number.damage")).to_have_text("-100")
@@ -221,19 +250,81 @@ def test_everybody_fits_on_the_screen(arena: Arena, page: Page, fighters: int):
 
 def test_allies_are_told_apart_and_show_what_happens_to_them(arena: Arena, page: Page):
     page.goto(arena.url)
-    cue = arena.show(2, allies=1)
+    overlay = arena.show(2, allies=1)
     ally = page.locator(".allies .fighter")
     expect(ally.locator(".name")).to_have_text("Ally A1")
     expect(page.locator(".detailed.joined .name")).to_have_text(["F1", "F2"])
-    hit = {"t": 0.1, "type": "attack", "by": "boss", "fighter": "ally:1"}
+    hit = {"t": 0.1, "type": "attack", "by": BOSS, "fighter": "fighter:ally:1"}
     hit |= {"outcome": "hit", "amount": 100, "health": 0}
     arena.do(
-        cue.update(
-            {"time": 0.2, "allies": {"ally:1": health(0, 100)}},
-            events=[hit, {"t": 0.1, "type": "died", "fighter": "ally:1"}],
+        overlay.update(
+            {"time": 0.2, "fighters": {"fighter:ally:1": health(0, 100)}},
+            events=[hit, {"t": 0.1, "type": "died", "fighter": "fighter:ally:1"}],
         )
     )
     expect(page.locator(".number.damage")).to_have_text("-100")
     expect(ally).to_have_class("fighter dead")
     page.wait_for_timeout(1500)
     expect(page.locator(".detailed.joined .name")).to_have_text(["F1", "F2"])
+
+
+def test_a_paused_fight_stands_still_also_after_a_reload(arena: Arena, page: Page):
+    page.goto(arena.url)
+    overlay = arena.show(1)
+    timer = page.locator(".timer")
+    expect(timer).to_have_text("5:00")
+    paused = OverlayClock(time=10, running=False)
+    arena.do(overlay.update({"time": 10, "paused": True, "headline": "Paused"}, clock=paused))
+    for _ in range(2):
+        expect(page.locator(".timer.paused")).to_have_text("4:50")
+        page.wait_for_timeout(1200)
+        assert timer.inner_text() == "4:50"
+        page.reload()
+
+
+def test_one_fight_leaves_and_the_next_one_comes(arena: Arena, page: Page):
+    page.goto(arena.url)
+    overlay = arena.show(1)
+    expect(page.locator(".detailed .name")).to_have_text(["F1"])
+    arena.do(overlay.clear())
+    expect(page.locator(".boss-fight")).to_have_count(0)
+    arena.show(2, fight="2")
+    expect(page.locator(".detailed .name")).to_have_text(["F1", "F2"])
+
+
+def test_a_view_of_your_own_is_a_file_and_a_setting(
+    tmp_path: Path, show_overlay: ShowOverlay, page: Page, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)  # assets/ is next to the config
+    views = tmp_path / "assets" / "cards" / "overlays" / "views"
+    views.mkdir(parents=True)
+    (views / "mine.js").write_text(MY_VIEW, encoding="utf-8")
+    config = CONFIG.replace("outro_ms = 1500", 'view = "mine", outro_ms = 1500, fade_ms = 0')
+    arena = Arena(tmp_path, show_overlay, config)
+    try:
+        page.goto(arena.url)
+        arena.trigger("open_boss_fight", "Streamer")
+        mine = page.locator(".mine")
+        expect(mine).to_have_text(re.compile("^sign_up: Bandit King"))
+        arena.trigger("join_boss_fight", "Ann")
+        expect(mine).to_have_text(re.compile("^fight: Ann, Bandit King.*attack"))
+        arena.cancel_show()
+        expect(mine).to_have_count(0)
+    finally:
+        arena.close()
+
+
+MY_VIEW = """
+export function start({ element, fight }) {
+  const box = document.createElement("p");
+  box.className = "mine";
+  element.append(box);
+  const seen = new Set();
+  const draw = ({ phase, fighters }) => {
+    const names = Object.values(fighters).map((fighter) => fighter.name).sort();
+    box.textContent = `${phase}: ${names.join(", ")} ${[...seen].join(" ")}`;
+  };
+  draw(fight);
+  return { show: draw, happen(event, now) { seen.add(event.type); draw(now); } };
+}
+"""

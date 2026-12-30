@@ -10,9 +10,26 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from tg_contracts import CueClock, OverlayReported, OverlaysRequested, OverlayUpdated
+from tg_contracts import OverlayClock, OverlayReported, OverlaysRequested, OverlayUpdated
 from tg_runtime.bus import EventBus, Subscription
-from tg_runtime.live_cues import RunningClock, merge_patch
+from tg_runtime.clocks import RunningClock
+
+
+def merge_patch(
+    state: Mapping[str, JsonValue], changes: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """``state`` with ``changes``, as a JSON merge patch (RFC 7396): tables are merged key by
+    key, ``None`` removes a key, everything else (lists too) is replaced."""
+    merged = dict(state)
+    for key, value in changes.items():
+        if value is None:
+            merged.pop(key, None)
+        elif isinstance(value, dict):
+            old = merged.get(key)
+            merged[key] = merge_patch(old if isinstance(old, dict) else {}, value)
+        else:
+            merged[key] = value
+    return merged
 
 
 class Overlay:
@@ -32,9 +49,11 @@ class Overlay:
         """What a page that opens now gets. Empty: nothing is shown."""
         return self._state
 
-    async def show(self, state: Mapping[str, JsonValue], *, clock: CueClock | None = None) -> None:
+    async def show(
+        self, state: Mapping[str, JsonValue], *, clock: OverlayClock | None = None
+    ) -> None:
         """Show something new instead of whatever was there. ``clock``: for something that goes
-        along with time (see :class:`~tg_runtime.live_cues.Stopwatch`); it may start at 0 again.
+        along with time (see :class:`~tg_runtime.clocks.Stopwatch`); it may start at 0 again.
         """
         self._run = uuid4().hex
         self._state = merge_patch({}, state)
@@ -46,9 +65,9 @@ class Overlay:
         changes: Mapping[str, JsonValue] | None = None,
         *,
         events: Sequence[Mapping[str, JsonValue]] = (),
-        clock: CueClock | None = None,
+        clock: OverlayClock | None = None,
     ) -> None:
-        """Change the state (see :func:`~tg_runtime.live_cues.merge_patch`) and tell the pages
+        """Change the state (see :func:`merge_patch`) and tell the pages
         what happened.
 
         ``events`` are for effects, e.g. a hit: only pages that are open now get them, nobody

@@ -17,8 +17,9 @@ class BossFightTexts(StrictModel):
     )
     nobody: str = "Nobody dares to fight {boss}."
     """Sign-up is over and nobody can fight."""
-    waiting_for_duels: str = "The fight against {boss} starts as soon as the last duel is over."
-    """Sign-up is over, but duel replays are still playing. Viewers can still sign up."""
+    waiting: str = "The fight against {boss} starts as soon as the current show is over."
+    """Sign-up is over, but something else has the stage, e.g. the last duels. Viewers can still
+    sign up."""
     started: str = "⚔️ The fight against {boss} begins! Fighters: {fighters}. You can still join."
     won: str = "🏆 {boss} is defeated! Still standing: {survivors}."
     lost: str = "💀 {boss} has defeated all {fighters} fighters."
@@ -29,19 +30,22 @@ class BossFightTexts(StrictModel):
     already_joined: str = "{viewer}, you can join a boss fight only once."
     full: str = "{viewer}, this boss fight is full."
     no_weapon: str = "{viewer}, you need a weapon or another action card equipped to fight."
+    on_stage: str = "Boss fight: {boss}"
+    """What the manager calls it on the stage. Viewers don't see it."""
 
     @model_validator(mode="after")
     def _placeholders_are_known(self) -> Self:
         with known_placeholders():
             self.sign_up.format(boss="b", seconds=1)
             self.nobody.format(boss="b")
-            self.waiting_for_duels.format(boss="b")
+            self.waiting.format(boss="b")
             self.started.format(boss="b", fighters=1)
             self.won.format(boss="b", survivors="s", fighters=1)
             self.lost.format(boss="b", fighters=1)
             self.time_up.format(boss="b", fighters=1)
             self.draw.format(boss="b", fighters=1)
             self.cancelled.format(boss="b")
+            self.on_stage.format(boss="b")
             for text in (self.no_fight, self.already_joined, self.full, self.no_weapon):
                 text.format(viewer="v")
         return self
@@ -51,7 +55,6 @@ class BossFightOverlayTexts(StrictModel):
     """What the overlay says during a boss fight. ``{placeholders}`` are filled in."""
 
     sign_up: str = "Join the fight with your channel points!"
-    waiting: str = "Starts as soon as the last duel is over"
     fight: str = "Fight!"
     paused: str = "Paused"
     fighters: str = "{fighters} / {places} fighters"
@@ -75,13 +78,17 @@ class BossFightOverlayTexts(StrictModel):
 
 
 class BossFightOverlaySettings(StrictModel):
-    """How the overlay shows a boss fight. What it looks like is up to the script of the live
-    cue ``boss_fight``."""
+    """How the overlay shows a boss fight. What it looks like is up to its view."""
 
+    view: str = Field(default="boss_fight", pattern=r"^[A-Za-z0-9_-]+$")
+    """The script that draws it: ``assets/overlays/views/<view>.js``, or one of yours in
+    ``assets/cards/overlays/views/``."""
     detailed_fighters: int = Field(default=10, ge=0)
     """How many fighters are shown with their picture and health; the others are compact."""
-    outro_ms: int = Field(default=6000, ge=0, le=14000)
-    """How long the result is shown. The overlay ends every live cue after 15 seconds."""
+    outro_ms: int = Field(default=6000, ge=0)
+    """How long the result is shown."""
+    fade_ms: int = Field(default=500, ge=0)
+    """How long it takes to disappear after that. The next show begins when it is gone."""
     texts: BossFightOverlayTexts = BossFightOverlayTexts()
 
 

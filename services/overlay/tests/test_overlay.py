@@ -11,7 +11,6 @@ from starlette.websockets import WebSocketDisconnect
 from tg_contracts import PlayCue
 from tg_overlay.broadcaster import MAX_WAITING, Broadcaster
 from tg_overlay.cues import CueMessage, CueResolver
-from tg_overlay.live import LiveCues
 from tg_overlay.server import create_app
 from tg_runtime import (
     AssetResolver,
@@ -26,10 +25,6 @@ LOCAL = "http://127.0.0.1"
 
 class NoSettings(BaseModel):
     pass
-
-
-def new_broadcaster() -> Broadcaster:
-    return Broadcaster(LiveCues().now)
 
 
 def noop_setup(ctx: FeatureContext[NoSettings]) -> None:
@@ -76,7 +71,7 @@ def test_unknown_cues_resolve_to_none(feature: LoadedFeature[Any], cue: str):
 
 def test_http_routes(feature: LoadedFeature[Any]):
     client = TestClient(
-        create_app(AssetResolver({feature.key: feature.assets_dir}, None), new_broadcaster()),
+        create_app(AssetResolver({feature.key: feature.assets_dir}, None), Broadcaster()),
         base_url=LOCAL,
     )
 
@@ -93,7 +88,7 @@ def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
     feature: LoadedFeature[Any], tmp_path: Path
 ):
     assets = AssetResolver({feature.key: feature.assets_dir}, None)
-    client = TestClient(create_app(assets, new_broadcaster()), base_url=LOCAL)
+    client = TestClient(create_app(assets, Broadcaster()), base_url=LOCAL)
 
     page = client.get("/").text
     assert page.index("/static/common/theme.css") < page.index('/theme.css"')
@@ -107,17 +102,17 @@ def test_page_loads_the_shared_theme_and_an_optional_streamer_theme(
 
     theme = tmp_path / "theme.css"
     theme.write_text(":root { --tg-panel: red; }", encoding="utf-8")
-    themed = TestClient(create_app(assets, new_broadcaster(), theme_css=theme), base_url=LOCAL)
+    themed = TestClient(create_app(assets, Broadcaster(), theme_css=theme), base_url=LOCAL)
     assert themed.get("/theme.css").text == ":root { --tg-panel: red; }"
     assert themed.get("/theme.css").headers["cache-control"] == "no-store", "edits show at once"
     missing = TestClient(
-        create_app(assets, new_broadcaster(), theme_css=tmp_path / "nope.css"), base_url=LOCAL
+        create_app(assets, Broadcaster(), theme_css=tmp_path / "nope.css"), base_url=LOCAL
     )
     assert missing.get("/theme.css").text == ""
 
 
 def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
-    broadcaster = new_broadcaster()
+    broadcaster = Broadcaster()
     client = TestClient(
         create_app(AssetResolver({feature.key: feature.assets_dir}, None), broadcaster),
         base_url=LOCAL,
@@ -128,7 +123,7 @@ def test_websocket_connections_are_tracked(feature: LoadedFeature[Any]):
 
 
 def test_foreign_hosts_and_origins_are_refused(feature: LoadedFeature[Any]):
-    broadcaster = new_broadcaster()
+    broadcaster = Broadcaster()
     client = TestClient(
         create_app(AssetResolver({feature.key: feature.assets_dir}, None), broadcaster),
         base_url=LOCAL,
@@ -162,7 +157,7 @@ class FakeSocket:
 
 
 async def test_a_hanging_page_is_disconnected_and_holds_up_nobody():
-    broadcaster = new_broadcaster()
+    broadcaster = Broadcaster()
     good, hanging = FakeSocket(), FakeSocket(takes=1)
     serving = [
         asyncio.create_task(broadcaster.serve(cast(WebSocket, socket)))
@@ -182,5 +177,4 @@ async def test_a_hanging_page_is_disconnected_and_holds_up_nobody():
         await serving[0]
 
     assert broadcaster.connection_count == 0
-    assert good.sent[0] == {"type": "live_cues", "cues": []}
-    assert good.sent[1:] == [message.model_dump(mode="json")] * (MAX_WAITING + 10)
+    assert good.sent == [message.model_dump(mode="json")] * (MAX_WAITING + 10)

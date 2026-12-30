@@ -24,7 +24,7 @@ API, under `/f/cards/api/admin/` (admins only; changes need the `X-Tgame` header
 | `DELETE /players/<id>/duels` | | Forgets all of the player's duels |
 | `DELETE /players/<id>/boss_fights/<fight>` | | Forgets that the player took part in this boss fight; the others keep theirs, and a fight nobody is left in is deleted (burned cards stay used up); `404` if they didn't take part |
 | `DELETE /players/<id>/boss_fights` | | The same for all of the player's boss fights |
-| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if there is no setup that works), `phase` (`none`, `sign_up`, `waiting` for the last duel replays, `fight` or `over`), `paused`, `auto_paused` (paused by [leaving the scene](duels-and-boss-fights.md#following-the-scene)), `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `allies` (the same), `places` |
+| `GET /boss_fight` | | The boss fight now: `boss` (name, `null` if there is no setup that works), `phase` (`none`, `sign_up`, `waiting` while something else has the stage, `fight` or `over`), `paused`, `auto_paused` (paused by [leaving the scene](duels-and-boss-fights.md#following-the-scene)), `seconds_left` (`null` if unknown), `boss_health`, `boss_max_health`, `fighters` (`id`, `name`, `character`, `health`, `max_health`; both `null` before the fight), `allies` (the same), `places` |
 | `GET /boss_fight/setup` | | Who fights in the next boss fight: `setup` (`null` if none was saved; else `boss`: `character` and `loadout`, `allies`: a list with `name`, `character`, `loadout`), `problems` (why there can't be a fight with it), `max_allies` |
 | `PUT /boss_fight/setup` | the `setup` | Saves it; answers like `GET`. `422` with the problems if a card is unknown or doesn't fit. A fight that is open or running stays as it is |
 | `POST /boss_fight/<command>` | | `open`, `start`, `pause`, `resume` or `cancel`. Answers like `GET`; `409` with the reason if it isn't possible now |
@@ -66,7 +66,7 @@ The admin area's **Boss fight** page (title `boss_fight_title`) shows the curren
 | Button | When | What it does |
 |--------|------|--------------|
 | *Open sign-up* | No boss fight, and there is a boss | Saves the setup if you changed it, then opens like the action [`open_boss_fight`](actions.md#cardsopen_boss_fight) |
-| *Start now* | Sign-up, once somebody has joined | Ends the sign-up. If duel replays are still playing, the fight waits for them. Goes on if it was paused |
+| *Start now* | Sign-up, once somebody has joined | Ends the sign-up. If something else has the stage, e.g. a duel replay, the fight waits for that. Goes on if it was paused |
 | *Pause*, *Continue* | Until the end | Stops the time, and lets it go on. The overlay shows `overlay.texts.paused` |
 | *Cancel fight* | Until the end | Asks first, then ends it without a result: points back, no consumables used up |
 
@@ -95,7 +95,7 @@ Nobody has to own the cards, so a card can be used any number of times. Cards ca
 The admin area's **Simulators** page (title `simulators_title`) previews overlay cues without touching player data. Each simulator is a tab with an address of its own (`.../simulators/pack`, `.../simulators/duel`); what was entered stays when switching:
 
 - **Pack opening**: pick a pack and either roll it with its real odds or choose exact cards to show, set the viewer name, then play the `pack_opened` cue on the overlay. Nothing is saved and no cards are given to anyone.
-- **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no consumables are consumed, and no chat message is sent. The preview goes into the same replay queue as real duels, so it doesn't overlap them; if the arena is full, the page shows an error.
+- **Duel replay**: set up the left and the right side, then simulate one real fight and play its `duel` replay on the overlay (with a `seed`, always the same fight). No duel is recorded, no consumables are consumed, and no chat message is sent. The preview takes its turn on the [stage](../../../docs/guide/overlay.md#stages) like real duels, so it doesn't overlap anything; if the arena is full, the page shows an error.
   - **Fighters**: each side has 1 to `simulators.max_per_side` fighters, each with a name, a character and its cards in slots (see [Editing a fighter](#editing-a-fighter)). *Add fighter* adds an empty one, *Add random fighter* one with random cards, *Add a player* a player's current loadout, in the same slots; *Remove* takes one away. The sides are kept in the browser.
   - **Randomize** gives one fighter, a side or everyone another character with random cards that fit: at least one, up to as many as there is room for, starting with one to attack with. Names stay.
   - **Replay settings** opens a form with everything in `[settings.duels.replay]` (what it looks like is designed in the [combat lab](cues.md#combat-lab)). *Play on overlay* uses the form's values for this replay only. *Save for real duels* writes them to the config file through the manager (`tgame run` or `tgame dev`); real duels use them after a **system restart**.

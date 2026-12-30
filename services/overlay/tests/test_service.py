@@ -8,7 +8,7 @@ from pathlib import Path
 import websockets
 from pydantic import BaseModel
 
-from tg_contracts import OverlayPagesChanged, PlayCue
+from tg_contracts import OverlayPagesChanged, PlayCue, StopCue
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -37,18 +37,27 @@ async def test_cue_reaches_a_connected_page(tmp_path: Path):
     service = OverlayService(bus, [feature], OverlaySettings(port=0, assets_override_dir=None))
     supervisor = Supervisor(bus)
     supervisor.add(service)
+    connected = asyncio.Event()
+
+    async def on_pages(_: OverlayPagesChanged) -> None:
+        connected.set()
+
+    bus.subscribe(OverlayPagesChanged, on_pages)
     await supervisor.start_all()
     try:
         await asyncio.wait_for(service.listening.wait(), timeout=30)
         async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
-            assert json.loads(await page.recv()) == {"type": "live_cues", "cues": []}
-            await bus.publish(PlayCue(cue="demo.hi", data={"viewer": "Alice"}))
-            message = json.loads(await asyncio.wait_for(page.recv(), timeout=30))
+            async with asyncio.timeout(30):
+                await connected.wait()
+                await bus.publish(PlayCue(cue="demo.hi", data={"viewer": "Alice"}))
+                await bus.publish(StopCue(cue="demo.hi"))
+                message, stop = [json.loads(await page.recv()) for _ in range(2)]
     finally:
         await supervisor.stop_all()
 
     assert message["template_url"] == "/assets/demo/hi.html"
     assert message["data"] == {"viewer": "Alice"}
+    assert stop == {"type": "stop", "cue": "demo.hi"}
 
 
 async def test_the_test_cue_needs_no_feature_and_open_pages_are_counted(tmp_path: Path):
@@ -74,7 +83,6 @@ async def test_the_test_cue_needs_no_feature_and_open_pages_are_counted(tmp_path
             await service.listening.wait()
             async with websockets.connect(f"ws://127.0.0.1:{service.bound_port}/ws") as page:
                 assert await counts.get() == 1
-                await page.recv()  # the live cues there are
                 await service.play_test_cue()
                 message = json.loads(await page.recv())
             assert await counts.get() == 0

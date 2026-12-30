@@ -67,49 +67,6 @@ A *progress* fills from `{{ at_ms }}` for `{{ dur_ms }}`, up to `{{ fill }}` (`1
 
 The template is one file, [`assets/cues/duel.html`](../src/tg_feature_cards/assets/cues/duel.html), with style and markup. Make your own with the [combat lab](#combat-lab), or write one by hand and put it at `assets/cards/cues/duel.html`. Character images go to `assets/cards/images/`.
 
-## `cards.boss_fight`
-
-A [live cue](../../../docs/guide/overlay.md#live-cues): shows a [boss fight](duels-and-boss-fights.md#boss-fights) from the opening of the sign-up to its result. The boss is on the left. Next to it are the first `detailed_fighters` who joined, with picture and health; everybody else is below them with name and health bar. Allies are above the viewers, always with picture, an outline and the label `ally`. If a detailed fighter dies, a living one gets the place after a moment. A shot flies from the attacker to the target (grey if it misses or is blocked, red if critical), and damage and healing appear as numbers over the boss and the detailed fighters. Damage within a short time is added up to one number. The name of an action card that is no weapon appears for a moment at the fighter who uses it: above the boss, below the others. Who is dead turns grey. In the corner, the time left: until the fight starts, then until the time limit.
-
-Sizes are made for a 1920x1080 browser source and scale to others. It stays readable with 100 fighters, but takes up more of the screen the more there are.
-
-| Config (`[live_cues.boss_fight]`) | Default |
-|-----------------------------------|---------|
-| `script` | `"cues/boss_fight.js"` |
-| `buffer_ms` | `500`; keep it above `step_ms` |
-
-The state:
-
-| Key | Value |
-|-----|-------|
-| `phase` | `sign_up`, `waiting` (for the last duel replays), `fight` or `over` |
-| `outcome` | Only when `over`: `won`, `lost`, `time_up`, `draw`, `nobody` or `cancelled` |
-| `headline`, `count` | Texts from `[settings.boss_fight.overlay.texts]`, filled in |
-| `time` | When the state was like this. All times are seconds on the cue's `clock`, which starts with the sign-up |
-| `paused` | Whether the time stands still. The `clock` does too |
-| `until` | When the phase ends. Missing if nobody knows, and when `over` |
-| `boss` | A fighter, see below |
-| `fighters` | Key → fighter, in the order they joined. A key stays the same during the fight; it is no name to show |
-| `allies`, `ally_label` | Key (`ally:1`, ...) → fighter, for the allies, and the label for them |
-| `detailed_fighters`, `outro_ms` | From the settings |
-
-A fighter has `name` and `image` (below `assets`; the character's). From the start of the fight also `health`, `max_health` and `alive`.
-
-The events, each with `t` (when) and `type`. `fighter` is who it happens to: a key of `fighters` or `allies`, or `boss`.
-
-| `type` | Also has |
-|--------|----------|
-| `attack` | `by` (the attacker), `outcome` (`miss`, `blocked`, `hit` or `crit`), `amount` of damage, `health` after it |
-| `damage` | `amount`, `health`: damage by a card's effect |
-| `heal` | `amount`, `health` |
-| `action` | `name`: the fighter used this action card, which is no weapon. What it does follows as events of its own |
-| `saved` | `health`: a card set it |
-| `capped` | `health`: their max health dropped below what they had |
-| `joined` | Somebody joined late |
-| `died` | |
-
-An update brings the events since the last one, and the state after them. So show each event at its `t`, then the state at `time`, as [`boss_fight.js`](../src/tg_feature_cards/assets/cues/boss_fight.js) does. To change the look, copy that file to `assets/cards/cues/boss_fight.js` in the project folder and edit the copy.
-
 ## Combat lab
 
 A page to design what the duel replay looks like. It replays fights with pause, slow motion and scrubbing, and writes the finished look to a file the game uses. It isn't part of the running game; both can run at the same time.

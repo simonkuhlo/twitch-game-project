@@ -104,6 +104,7 @@ class Fights:
         cue, duration_ms = self._cue_of(result, fighters)
         self._replays.add(
             Replay(
+                title=self._texts.on_stage.format(a=a.name, b=b.name),
                 cue=cue,
                 duration_ms=duration_ms,
                 starting=self._texts.starting.format(a=a.name, b=b.name),

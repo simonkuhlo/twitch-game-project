@@ -37,11 +37,11 @@ class Broadcaster:
 
     def __init__(
         self,
-        greeting: Callable[[], BaseModel],
+        greeting: Callable[[], BaseModel] | None = None,
         on_change: Callable[[int], Awaitable[None]] | None = None,
     ) -> None:
-        """``greeting`` makes the first message for a page that connects. ``on_change`` is told
-        the number of pages whenever it changes."""
+        """``greeting`` makes the first message for a page that connects, if it needs one.
+        ``on_change`` is told the number of pages whenever it changes."""
         self._pages: set[_Page] = set()
         self._greeting = greeting
         self._on_change = on_change
@@ -54,7 +54,8 @@ class Broadcaster:
         """Send everything to an accepted socket, until it closes or can't keep up."""
         page = _Page(socket)
         # No await between these two: the page misses nothing and gets nothing twice.
-        page.waiting.put_nowait(self._greeting())
+        if self._greeting is not None:
+            page.waiting.put_nowait(self._greeting())
         self._pages.add(page)
         reader = asyncio.create_task(_until_closed(socket))
         try:

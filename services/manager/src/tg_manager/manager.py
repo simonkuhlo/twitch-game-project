@@ -30,7 +30,6 @@ from tg_contracts import (
     FeatureSettingsRequested,
     FeatureSettingsSaved,
     FeatureSetupReported,
-    LiveCueUpdated,
     Message,
     OperatorPromptCleared,
     OperatorPromptRaised,
@@ -466,7 +465,7 @@ class Manager:
         ]
 
     async def _on_message(self, message: Message) -> None:
-        if isinstance(message, (LiveCueUpdated, OverlayUpdated)):
+        if isinstance(message, OverlayUpdated):
             return  # several per second while one is shown: they would push out all the rest
         self.emit(
             MessageEntry(

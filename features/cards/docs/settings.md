@@ -119,6 +119,7 @@ What it looks like isn't a setting: see [Combat lab](cues.md#combat-lab).
 | `busy` | `{viewer}` | The arena is full (`max_waiting`) |
 | `paused` | `{viewer}` | A viewer asked for a duel just when a boss fight opened |
 | `starting` | `{a}`, `{b}` | A replay starts in the overlay |
+| `on_stage`, `preview_on_stage` | `{a}`, `{b}` | Not in chat: what the manager's dashboard calls a replay on the stage, and one from the simulator |
 | `won` | `{winner}`, `{loser}`, `{burned}` | The replay ended with a winner |
 | `draw` | `{a}`, `{b}`, `{burned}` | The replay ended in a draw |
 | `burned` | `{player}`, `{cards}` | Appended as `{burned}` per player who used up consumables |
@@ -133,11 +134,11 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `sign_up_seconds` | `60` | How long viewers can sign up before the fight starts. It starts later if duel replays are still playing |
+| `sign_up_seconds` | `60` | How long viewers can sign up before the fight starts. It starts later if something else has the [stage](duels-and-boss-fights.md#boss-fights) |
 | `time_limit` | `300` | Seconds the fight may take. If the boss is still alive then, it has won. Replaces `time_limit` and `time_limit_winner` of `[settings.combat]`; `min_action_rate` applies as everywhere |
 | `max_fighters` | `30` | Most viewers in one fight, those who died included |
 | `max_allies` | `3` | Most allies the streamer can add. A saved setup with more has to be changed first |
-| `step_ms` | `200` | How often the running fight is brought up to the current time, in milliseconds (20–1000). It doesn't change the fight, only how soon its events are known. Keep it below the `buffer_ms` of the [live cue](cues.md#cardsboss_fight), or the overlay shows them late |
+| `step_ms` | `200` | How often the running fight is brought up to the current time, in milliseconds (20–1000). It doesn't change the fight, only how soon its events are known. Keep it below the `buffer_ms` of the [combat overlay](combat-overlay.md), or the overlay shows them late |
 | `admin_history` | `50` | Latest boss fights of a player the [admin area](admin-area.md#admin-area) lists (1–1000) |
 | `scenes` | see below | Scenes that open and pause boss fights |
 | `overlay` | see below | What the overlay shows |
@@ -157,7 +158,9 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `detailed_fighters` | `10` | How many fighters are shown with picture and health in numbers. The others are compact: name and health bar |
-| `outro_ms` | `6000` | How long the result is shown, in milliseconds (at most `14000`: the overlay removes every live cue 15 seconds after its end) |
+| `view` | `"boss_fight"` | What it looks like: a [view](combat-overlay.md#views) of the combat overlay, the name of a script without `.js` |
+| `outro_ms` | `6000` | How long the result is shown, in milliseconds |
+| `fade_ms` | `500` | How long it takes to disappear after that, in milliseconds. The next show begins when it is gone |
 | `texts` | see below | Texts in the overlay |
 
 `[settings.boss_fight.overlay.texts]`. All get `{boss}`, except `fighters` and `ally`:
@@ -165,7 +168,6 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 | Key | When |
 |-----|------|
 | `sign_up` | During the sign-up |
-| `waiting` | The sign-up time is over, but duel replays are still playing |
 | `fight` | During the fight |
 | `paused` | While it is paused, instead of the one for the phase |
 | `fighters` | Always, next to the headline: `{fighters}` (how many viewers) and `{places}` (`max_fighters`) |
@@ -180,7 +182,7 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 |-----|--------------|------|
 | `sign_up` | `{boss}`, `{seconds}` | The sign-up opens |
 | `nobody` | `{boss}` | The sign-up is over and nobody can fight |
-| `waiting_for_duels` | `{boss}` | The sign-up time is over, but duel replays are still playing |
+| `waiting` | `{boss}` | The sign-up time is over, but something else has the stage, e.g. the last duel replays |
 | `started` | `{boss}`, `{fighters}` (how many) | The fight starts |
 | `won` | `{boss}`, `{survivors}` (names), `{fighters}` | The boss is dead |
 | `lost` | `{boss}`, `{fighters}` | All viewers are dead |
@@ -191,6 +193,7 @@ The defaults are in [`duels/settings.py`](../src/tg_feature_cards/duels/settings
 | `already_joined` | `{viewer}` | Joining twice |
 | `full` | `{viewer}` | `max_fighters` take part |
 | `no_weapon` | `{viewer}` | Joining, or starting, without an action card equipped |
+| `on_stage` | `{boss}` | Not in chat: what the manager's dashboard calls the fight on the stage |
 
 The defaults are in [`bosses/settings.py`](../src/tg_feature_cards/bosses/settings.py) (classes `BossFightTexts` and `BossFightOverlayTexts`).
 

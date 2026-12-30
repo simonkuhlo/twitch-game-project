@@ -1,26 +1,21 @@
-// The live cue "cards.boss_fight": a boss fight from the sign-up to its result.
-// Copy it to assets/cards/cues/boss_fight.js in the project folder to change it.
-//
-// The state and the events are described in features/cards/docs/cues.md#cardsboss_fight.
-// Events change what is shown at the moment they happened; the state that came with them
-// follows right after, so nothing is wrong for long, whatever an event left out.
+// A boss fight from the sign-up to its result: the boss on the left, everybody else on the right.
+// Copy it to assets/cards/overlays/views/ in the project folder to change it. What it gets is
+// described in features/cards/docs/combat-overlay.md.
 
 import { html, render } from "/static/common/kit.js";
+import { Effects, fadeOut, fitScreen } from "/static/common/overlay.js";
 
 const DEAD_STAYS_S = 1.5; // then a living fighter gets the place among the detailed ones
 const SHOT_MS = 140;
 const NUMBER_MS = 1000;
 const USED_MS = 1200;
 const ONE_NUMBER_MS = 300; // damage within this time is added up, or nobody could read it
-const TOO_LATE_S = 1; // e.g. while OBS didn't show the page: no effects for what is long over
-const FADE_MS = 500;
 const MANY = 40; // compact fighters, from which on they get smaller
 
 const STYLE = `
 .boss-fight {
-  /* Sizes are for a 1920x1080 overlay, 1em = 16px there, and scale to the real size. */
-  font-size: min(0.8333vw, 1.4815vh);
-  position: relative;
+  font-size: 16px; /* of the 1920x1080 screen it is on */
+  position: absolute; left: 50%; bottom: 48px; margin-left: -50em;
   display: grid;
   grid-template-columns: 20em 1fr;
   gap: 0 1.5em;
@@ -28,7 +23,6 @@ const STYLE = `
   padding: 1.25em 1.5em;
   animation: tg-pop-in 400ms var(--tg-ease-pop) both;
 }
-.boss-fight.leaves { animation: tg-fade-out ${FADE_MS}ms forwards; }
 .boss-fight header {
   grid-column: 1 / -1;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
@@ -85,7 +79,6 @@ const STYLE = `
 .boss-fight .dead .name { text-decoration: line-through; }
 
 .boss-fight .effects { position: absolute; inset: 0; pointer-events: none; }
-.boss-fight .effects > * { position: absolute; left: 0; top: 0; }
 .boss-fight .shot { width: 1.6em; height: 0.3em; border-radius: 0.15em; background: var(--tg-gold); }
 .boss-fight .shot.crit { background: var(--tg-error); height: 0.45em; }
 .boss-fight .shot.miss, .boss-fight .shot.blocked { background: var(--tg-muted); }
@@ -94,7 +87,7 @@ const STYLE = `
   text-shadow: 0 0 0.2em var(--tg-panel), 0 0 0.2em var(--tg-panel);
   font-variant-numeric: tabular-nums lining-nums;
 }
-.boss-fight .number.boss { font-size: 2.4em; }
+.boss-fight .number.on-boss { font-size: 2.4em; }
 .boss-fight .number.heal { color: var(--tg-success); }
 .boss-fight .used {
   padding: 0.1em 0.5em; border-radius: var(--tg-radius); background: var(--tg-panel);
@@ -102,9 +95,10 @@ const STYLE = `
 }
 `;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const isDead = (fighter) => fighter.alive === false;
+
+const withRole = (fight, role) =>
+  Object.fromEntries(Object.entries(fight.fighters).filter(([, f]) => f.role === role));
 
 const clockText = (seconds) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -124,36 +118,35 @@ const Health = ({ fighter }) =>
       : "\u00a0"
   }</div>`;
 
-// `label`: only for allies, before their name.
-const Fighter = ({ id, fighter, assets, detailed, label }) => html`
+const Fighter = ({ id, fighter, assets, detailed }) => html`
   <div class=${isDead(fighter) ? "fighter dead" : "fighter"} data-fighter=${id}>
     ${detailed && html`<img src=${`${assets}/${fighter.image}`} alt="" />`}
-    <div class="name">${label && html`<span class="label">${label}</span> `}${fighter.name}</div>
+    <div class="name">${fighter.label && html`<span class="label">${fighter.label}</span> `}${fighter.name}</div>
     <${Bar} fighter=${fighter} />
     ${detailed && html`<${Health} fighter=${fighter} />`}
   </div>`;
 
-const Fight = ({ state, seconds, detailed, compact, assets }) => {
+const Fight = ({ fight, seconds, detailed, compact, assets }) => {
   const list = (ids, big) =>
     ids.map((id) => html`<${Fighter}
-      key=${id} id=${id} fighter=${state.fighters[id]} assets=${assets} detailed=${big} />`);
-  const allies = Object.entries(state.allies ?? {});
+      key=${id} id=${id} fighter=${fight.fighters[id]} assets=${assets} detailed=${big} />`);
+  const allies = Object.keys(withRole(fight, "ally"));
+  const [bossId, boss] = Object.entries(withRole(fight, "boss"))[0];
   return html`
-    <header class=${state.phase}>
-      <div class="count">${state.count}</div>
-      <h1>${state.headline}</h1>
-      ${seconds !== null && html`<div class=${state.paused ? "timer paused" : "timer"}>${clockText(seconds)}</div>`}
+    <header class=${fight.phase}>
+      <div class="count">${fight.count}</div>
+      <h1>${fight.headline}</h1>
+      ${seconds !== null && html`<div class=${fight.paused ? "timer paused" : "timer"}>${clockText(seconds)}</div>`}
     </header>
-    <div class=${isDead(state.boss) ? "boss dead" : "boss"} data-fighter="boss">
-      <img src=${`${assets}/${state.boss.image}`} alt="" />
-      <div class="name">${state.boss.name}</div>
-      <${Bar} fighter=${state.boss} />
-      <${Health} fighter=${state.boss} />
+    <div class=${isDead(boss) ? "boss dead" : "boss"} data-fighter=${bossId}>
+      <img src=${`${assets}/${boss.image}`} alt="" />
+      <div class="name">${boss.name}</div>
+      <${Bar} fighter=${boss} />
+      <${Health} fighter=${boss} />
     </div>
     <div>
       ${allies.length > 0 && html`<div class="detailed allies">
-        ${allies.map(([id, ally]) => html`<${Fighter}
-          key=${id} id=${id} fighter=${ally} assets=${assets} detailed label=${state.ally_label} />`)}
+        ${list(allies, true)}
       </div>`}
       <div class="detailed joined">${list(detailed, true)}</div>
       <div class=${compact.length > MANY ? "compact many" : "compact"}>${list(compact, false)}</div>
@@ -187,102 +180,76 @@ class Places {
   }
 }
 
-// Shots and numbers: short-lived elements on top of the rest.
-class Effects {
+// Shots, numbers and names over the fighters.
+class FightEffects {
   #box;
-  #layer;
+  #effects;
   #numbers = new Map(); // fighter → the last number over them, while more is added to it
 
-  constructor(box, layer) {
+  constructor(box, layer, clock) {
     this.#box = box;
-    this.#layer = layer;
+    this.#effects = new Effects(layer, { clock });
   }
 
-  shot(from, to, outcome) {
-    const start = this.#middle(from);
-    const end = this.#middle(to);
-    if (!start || !end) return;
-    const angle = Math.atan2(end.y - start.y, end.x - start.x);
-    const at = ({ x, y }) =>
-      `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${angle}rad)`;
-    const shot = this.#add(`shot ${outcome}`);
-    const flight = [{ transform: at(start) }, { transform: at(end) }];
-    this.#play(shot, flight, { duration: SHOT_MS });
+  show(event, fighter) {
+    const at = event.t;
+    const isBoss = fighter.role === "boss";
+    if (event.type === "attack") {
+      const [from, to] = [this.#place(event.by), this.#place(event.fighter)];
+      if (from && to) this.#effects.fly(`shot ${event.outcome}`, from, to, { at, duration: SHOT_MS });
+    }
+    if (event.type === "action") this.#used(event.fighter, event.name, isBoss, at);
+    if (event.amount > 0) {
+      const kind = event.type === "heal" ? "heal" : "damage";
+      this.#number(event.fighter, event.amount, kind, isBoss, at);
+    }
   }
 
-  number(id, amount, kind) {
+  #number(id, amount, kind, isBoss, at) {
     const now = performance.now();
     const last = this.#numbers.get(`${kind} ${id}`);
+    const text = (sum) => `${kind === "heal" ? "+" : "-"}${Math.round(sum)}`;
     if (last && now - last.since < ONE_NUMBER_MS) {
       last.amount += amount;
-      last.write();
+      last.element.textContent = text(last.amount);
       return;
     }
-    const place = this.#middle(id);
+    const place = this.#place(id);
     if (!place || place.compact) return; // too small for numbers; their bar shows it
-    const element = this.#add(`number ${kind} ${id === "boss" ? "boss" : ""}`);
-    const entry = { since: now, amount, write: () => {
-      element.textContent = `${kind === "heal" ? "+" : "-"}${Math.round(entry.amount)}`;
-    } };
-    entry.write();
-    this.#numbers.set(`${kind} ${id}`, entry);
     const x = place.x + (Math.random() - 0.5) * place.width * 0.4;
-    const at = (up) => `translate(${x}px, ${place.y}px) translate(-50%, ${-50 - up}%)`;
-    this.#play(
-      element,
-      [
-        { transform: at(0), opacity: 1 },
-        { transform: at(80), opacity: 1, offset: 0.7 },
-        { transform: at(110), opacity: 0 },
-      ],
-      { duration: NUMBER_MS, easing: "ease-out" },
+    const element = this.#effects.float(
+      isBoss ? `number ${kind} on-boss` : `number ${kind}`,
+      { x, y: place.y },
+      { at, text: text(amount), duration: NUMBER_MS, rise: isBoss ? 50 : 32 },
     );
+    if (element) this.#numbers.set(`${kind} ${id}`, { since: now, amount, element });
   }
 
   // The name of the action card a fighter uses, on the edge of their box: above the boss, below
   // the others, where it covers neither name nor health.
-  used(id, name) {
-    const place = this.#middle(id);
+  #used(id, name, isBoss, at) {
+    const place = this.#place(id);
     if (!place || place.compact) return;
-    const element = this.#add("used");
-    element.textContent = name;
-    const at = `translate(${place.x}px, ${place.y + (id === "boss" ? -place.height : place.height) / 2}px) translate(-50%, -50%)`;
+    const y = place.y + (isBoss ? -place.height : place.height) / 2;
+    const there = `translate(${place.x}px, ${y}px) translate(-50%, -50%)`;
     const frames = [
-      { transform: `${at} scale(0.6)`, opacity: 0 },
-      { transform: at, opacity: 1, offset: 0.15 },
-      { transform: at, opacity: 1, offset: 0.8 },
-      { transform: at, opacity: 0 },
+      { transform: `${there} scale(0.6)`, opacity: 0 },
+      { transform: there, opacity: 1, offset: 0.15 },
+      { transform: there, opacity: 1, offset: 0.8 },
+      { transform: there, opacity: 0 },
     ];
-    this.#play(element, frames, { duration: USED_MS });
+    this.#effects.play("used", frames, { at, text: name, duration: USED_MS });
   }
 
-  #add(className) {
-    const element = document.createElement("div");
-    element.className = className;
-    this.#layer.append(element);
-    return element;
-  }
-
-  #play(element, frames, options) {
-    element.animate(frames, { ...options, fill: "both" }).finished.finally(() => element.remove());
-  }
-
-  #middle(id) {
+  #place(id) {
     const element = this.#box.querySelector(`[data-fighter="${CSS.escape(id)}"]`);
     if (!element) return null;
-    const box = this.#box.getBoundingClientRect();
-    const { left, top, width, height } = element.getBoundingClientRect();
-    return {
-      x: left - box.left - this.#box.clientLeft + width / 2,
-      y: top - box.top - this.#box.clientTop + height / 2,
-      width,
-      height,
-      compact: element.parentElement.classList.contains("compact"),
-    };
+    const compact = element.parentElement.classList.contains("compact");
+    return { ...this.#effects.place(element), compact };
   }
 }
 
-export function start({ element, state: first, assets, clock }) {
+export function start({ element, fight: first, assets, clock }) {
   const style = document.createElement("style");
   style.textContent = STYLE;
   const box = document.createElement("div");
@@ -292,25 +259,24 @@ export function start({ element, state: first, assets, clock }) {
   const layer = document.createElement("div");
   layer.className = "effects";
   box.append(content, layer);
-  element.append(style, box);
+  element.append(style);
+  fitScreen(element).append(box);
 
   const places = new Places();
-  const effects = new Effects(box, layer);
-  let state; // what is shown: changed by events, replaced by every new state
+  const effects = new FightEffects(box, layer, clock);
+  let fight = first;
   let seconds = null;
-  let over = false;
   let drawing = false;
 
   const timeLeft = () =>
-    state.until === undefined ? null : Math.max(Math.ceil(state.until - clock.time), 0);
+    fight.until === undefined ? null : Math.max(Math.ceil(fight.until - clock.time), 0);
 
   const draw = () => {
     drawing = false;
     seconds = timeLeft();
-    const { detailed, compact } = places.arrange(
-      state.fighters, state.detailed_fighters, clock.time,
-    );
-    render(html`<${Fight} ...${{ state, seconds, detailed, compact, assets }} />`, content);
+    const viewers = withRole(fight, "fighter");
+    const { detailed, compact } = places.arrange(viewers, fight.detailed_fighters, clock.time);
+    render(html`<${Fight} ...${{ fight, seconds, detailed, compact, assets }} />`, content);
   };
   // However much happens at the same moment, it is drawn once.
   const drawSoon = () => {
@@ -318,46 +284,26 @@ export function start({ element, state: first, assets, clock }) {
     drawing = true;
     requestAnimationFrame(draw);
   };
-  const show = (next) => {
-    state = structuredClone(next);
-    drawSoon();
-  };
 
-  const happen = (event) => {
-    const fighter = event.fighter === "boss"
-      ? state.boss : state.fighters[event.fighter] ?? state.allies?.[event.fighter];
-    if (!fighter) return; // they have just joined: the state follows
-    if (event.health !== undefined && fighter.max_health) fighter.health = event.health;
-    if (event.type === "died") {
-      fighter.alive = false;
-      clock.at(event.t + DEAD_STAYS_S, drawSoon);
-    }
-    drawSoon();
-    if (clock.time - event.t > TOO_LATE_S) return;
-    if (event.type === "attack") effects.shot(event.by, event.fighter, event.outcome);
-    if (event.type === "action") effects.used(event.fighter, event.name);
-    if (event.amount > 0) {
-      effects.number(event.fighter, event.amount, event.type === "heal" ? "heal" : "damage");
-    }
-  };
-
-  state = structuredClone(first);
   draw();
-  clock.watch(() => {
-    if (!over && timeLeft() !== seconds) drawSoon();
+  const stopWatching = clock.watch(() => {
+    if (timeLeft() !== seconds) drawSoon();
   });
 
   return {
-    update(next, events) {
-      for (const event of events) clock.at(event.t, () => over || happen(event));
-      clock.at(next.time, () => over || show(next));
+    show(next) {
+      fight = next;
+      drawSoon();
     },
-    async end(last) {
-      over = true;
-      show(last);
-      await sleep(Math.max(last.outro_ms - FADE_MS, 0));
-      box.classList.add("leaves");
-      await sleep(FADE_MS);
+    happen(event, now) {
+      fight = now;
+      if (event.type === "died") clock.at(event.t + DEAD_STAYS_S, drawSoon);
+      drawSoon();
+      effects.show(event, fight.fighters[event.fighter]);
+    },
+    async leave() {
+      stopWatching();
+      await fadeOut(box, fight.fade_ms);
     },
   };
 }

@@ -138,7 +138,7 @@ def test_replay_settings_are_tried_on_the_overlay_and_saved(live: RunningSystem,
 @pytest.mark.parametrize("live", ["starter weapon"], indirect=True)
 def test_a_boss_fight_is_controlled_from_the_admin_area(live: RunningSystem, page: Page):
     overlay = page.context.new_page()
-    overlay.goto(live.overlay_url)
+    overlay.goto(f"{live.overlay_url}/o/cards/combat")
     headline = overlay.locator(".boss-fight h1")
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto(f"{live.player_url}/admin")

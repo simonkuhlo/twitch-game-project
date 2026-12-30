@@ -17,6 +17,8 @@ from tg_contracts import (
     PlayCue,
     SendChatMessage,
     ServiceStateChanged,
+    StageChanged,
+    StopCue,
     Viewer,
 )
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
@@ -26,7 +28,7 @@ from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules,
 from tg_feature_cards.domain.duels import Challenges, Duelist
 from tg_feature_cards.duels.chat import target_login
 from tg_feature_cards.duels.replay import ReplaySettings, replay_data
-from tg_runtime import ConfigStore, FeatureContext, InMemoryBus
+from tg_runtime import ConfigStore, FeatureContext, InMemoryBus, Stages, stages_of
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
 BOB = Viewer(id="2", login="bob", display_name="Bob")
@@ -538,14 +540,17 @@ class Arena:
             ConfigStore(tmp_path / "config", environ=environ), data_dir=tmp_path / "data"
         )
         self.bus = InMemoryBus()
-        self.ctx = FeatureContext[CardsSettings](loaded, self.bus, data_dir=tmp_path / "data")
+        self.stages = Stages(self.bus, {**stages_of([loaded]), "other.show": "main"})
+        self.ctx = FeatureContext[CardsSettings](
+            loaded, self.bus, data_dir=tmp_path / "data", stages=self.stages
+        )
         self.db_path = tmp_path / "data" / "cards.sqlite3"
         self.seen: list[Message] = []
 
         async def remember(message: Message) -> None:
             self.seen.append(message)
 
-        for kind in (PlayCue, SendChatMessage, CompleteRedemption):
+        for kind in (PlayCue, StopCue, SendChatMessage, CompleteRedemption, StageChanged):
             self.bus.subscribe(kind, remember)
         feature.setup(self.ctx)
 
@@ -875,3 +880,43 @@ async def test_replays_queue_up_and_a_full_arena_refuses(
         assert len(arena.rows("SELECT * FROM duels")) == 2
     finally:
         await arena.ctx.close()  # cancels the replay worker
+
+
+async def test_a_replay_waits_for_the_show_of_another_feature(arena: Arena):
+    await arena.armed(ALICE, BOB)
+    async with arena.stages.book("other.show", "A big show"):
+        await arena.trigger("duel", ALICE)
+        await arena.trigger("accept_duel", BOB)
+        waiting: list[str] = []
+        async with asyncio.timeout(10):
+            while not waiting:
+                await asyncio.sleep(0.01)
+                shown = [m for m in arena.seen if isinstance(m, StageChanged)]
+                waiting = [show.title for m in shown[-1:] for show in m.waiting]
+        assert waiting == ["Duel: Alice vs Bob"]
+        assert arena.cues() == []
+    await arena.until_chat("defeats")
+    assert len(arena.cues()) == 1
+
+
+async def test_the_result_of_a_cancelled_replay_is_posted_right_away(
+    tmp_path: Path, data_dir: Path, environ: dict[str, str]
+):
+    slow = FAST.replace("speed = 1000", "speed = 0.001").replace("cooldown = 30", "cooldown = 0")
+    arena = Arena(tmp_path, environ, slow)
+    try:
+        await arena.armed(ALICE, BOB, CAROL)
+        for other in (BOB, CAROL):
+            await arena.trigger("duel", ALICE)
+            await arena.trigger("accept_duel", other)
+        await arena.until_chat("Alice vs Bob: the duel begins")
+        assert not any("defeats" in text for text in arena.chat())
+        running = [m for m in arena.seen if isinstance(m, StageChanged)][-1].running
+        assert running is not None
+        assert arena.stages.cancel("main", running.show)
+        await arena.until_chat("defeats")
+        await arena.until_chat("Alice vs Carol: the duel begins")
+        assert [m.cue for m in arena.seen if isinstance(m, StopCue)] == ["cards.duel"]
+        assert len(arena.cues()) == 2
+    finally:
+        await arena.ctx.close()

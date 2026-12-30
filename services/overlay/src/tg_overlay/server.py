@@ -2,14 +2,14 @@
 
 Routes:
 - ``/``                      the page OBS shows as a Browser Source
-- ``/ws``                    WebSocket that pushes cues and live cues to the page
+- ``/ws``                    WebSocket that pushes cues to the page
 - ``/o/<feature>/<name>``    the page of a feature overlay, a Browser Source of its own
 - ``/ws/<feature>/<name>``   WebSocket that tells it what to show
 - ``/assets/<feature>/<path>`` feature assets (templates, images, ...), overridable
 - ``/theme.css``             the streamer's theme (``theme_css``), empty when not set
-- ``/static/common/*``       the shared frontend kit, of which the page uses ``theme.css``,
-                             ``cues.css``, ``template.js`` and ``cue-clock.js``; the
-                             scripts of live cues may use all of it
+- ``/static/common/*``       the shared frontend kit, of which the pages use ``theme.css``,
+                             ``cues.css``, ``template.js`` and ``overlay-clock.js``; the
+                             scripts of feature overlays may use all of it
 
 Protected like the other web servers (``tg_runtime.webserver``): trusted Host names while
 bound to a loopback address, and the WebSocket only accepts pages of this server.
@@ -29,21 +29,16 @@ from fastapi.websockets import WebSocketState
 from pydantic import BaseModel, ConfigDict, Field
 
 from tg_contracts import (
-    LiveCueEnded,
-    LiveCuesRequested,
-    LiveCueStarted,
-    LiveCueUpdated,
     OverlayPagesChanged,
     OverlayReported,
     OverlaysRequested,
     OverlayUpdated,
     PlayCue,
     StageChanged,
+    StopCue,
 )
 from tg_overlay.broadcaster import Broadcaster
-from tg_overlay.countdown import Countdown
-from tg_overlay.cues import OVERLAY_KEY, CueResolver, script_of
-from tg_overlay.live import LiveCues
+from tg_overlay.cues import OVERLAY_KEY, CueResolver, CueStop
 from tg_overlay.pages import FeatureOverlay, FeatureOverlays
 from tg_runtime import (
     NO_STORE,
@@ -52,7 +47,6 @@ from tg_runtime import (
     CueConfig,
     EmbeddedServer,
     EventBus,
-    LiveCueConfig,
     LoadedFeature,
     OverlayConfig,
     accept_same_origin,
@@ -66,7 +60,6 @@ logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).parent / "web"
 OWN_ASSETS_DIR = Path(__file__).parent / "assets"
 TEST_CUE = "test"
-COUNTDOWN_CUE = "countdown"
 DEMO_OVERLAY = f"{OVERLAY_KEY}.demo"
 STOP_TIMEOUT_S = 2
 
@@ -86,9 +79,6 @@ class OverlaySettings(BaseModel):
     test_cue: CueConfig = CueConfig(template="cues/test.html", duration_ms=6000)
     """What the setup page's test shows. The template is replaced like a feature's:
     ``assets/overlay/cues/test.html``."""
-    countdown_cue: LiveCueConfig = LiveCueConfig(script="cues/countdown.js")
-    """The live cue behind ``countdown`` in the ``tgame dev`` console, to try live cues. The
-    script is replaced like a feature's: ``assets/overlay/cues/countdown.js``."""
     demo_overlay: OverlayConfig = OverlayConfig(script="overlays/demo.js")
     """The overlay behind ``demo`` in the ``tgame dev`` console, to try feature overlays and
     stages. The script is replaced like a feature's: ``assets/overlay/overlays/demo.js``."""
@@ -174,11 +164,8 @@ class OverlayService:
     ) -> None:
         self._bus = bus
         self.settings = settings
-        self._cues = CueResolver(
-            features, {TEST_CUE: settings.test_cue}, {COUNTDOWN_CUE: settings.countdown_cue}
-        )
-        self._live = LiveCues()
-        self._broadcaster = Broadcaster(self._live.now, self._on_pages_changed)
+        self._cues = CueResolver(features, {TEST_CUE: settings.test_cue})
+        self._broadcaster = Broadcaster(on_change=self._on_pages_changed)
         self.overlays = FeatureOverlays(
             {
                 **{key: config for f in features for key, config in f.overlays.items()},
@@ -187,8 +174,6 @@ class OverlayService:
             self._on_pages_changed,
         )
         """The features' overlays, and the demo."""
-        self.countdown = Countdown(bus, f"{OVERLAY_KEY}.{COUNTDOWN_CUE}")
-        """A live cue to try things with. Needs no feature."""
         self.bound_port: int | None = None
         """The actual port while running (useful when configured as 0 = any free port)."""
         self.listening = asyncio.Event()
@@ -232,24 +217,8 @@ class OverlayService:
             logger.warning("Cue %s played, but no overlay page is connected", command.cue)
         self._broadcaster.send(message)
 
-    async def _on_live_cue_started(self, event: LiveCueStarted) -> None:
-        found = self._cues.live_cue(event.cue)
-        if found is None:
-            logger.warning("No configured live cue %s", event.cue)
-            return
-        feature, config = found
-        if self._assets.resolve(feature, config.script) is None:
-            logger.error("The script %s of the live cue %s is missing", config.script, event.cue)
-            return
-        self._broadcaster.send(self._live.start(event, script_of(feature, config)))
-
-    async def _on_live_cue_updated(self, event: LiveCueUpdated) -> None:
-        if (message := self._live.update(event)) is not None:
-            self._broadcaster.send(message)
-
-    async def _on_live_cue_ended(self, event: LiveCueEnded) -> None:
-        if (message := self._live.end(event)) is not None:
-            self._broadcaster.send(message)
+    async def _on_stop_cue(self, command: StopCue) -> None:
+        self._broadcaster.send(CueStop(cue=command.cue))
 
     async def run(self) -> None:
         server = EmbeddedServer(
@@ -265,9 +234,7 @@ class OverlayService:
             self.listening.set()
             subscriptions = [
                 self._bus.subscribe(PlayCue, self._on_play_cue),
-                self._bus.subscribe(LiveCueStarted, self._on_live_cue_started),
-                self._bus.subscribe(LiveCueUpdated, self._on_live_cue_updated),
-                self._bus.subscribe(LiveCueEnded, self._on_live_cue_ended),
+                self._bus.subscribe(StopCue, self._on_stop_cue),
                 self._bus.subscribe(OverlayReported, self.overlays.on_reported),
                 self._bus.subscribe(OverlayUpdated, self.overlays.on_updated),
                 self._bus.subscribe(StageChanged, self.overlays.on_stage),
@@ -277,14 +244,11 @@ class OverlayService:
             self._check_scripts()
             try:
                 # What features show already: they started before this service.
-                await self._bus.publish(LiveCuesRequested())
                 await self._bus.publish(OverlaysRequested())
                 await server.wait()
             finally:
-                await self.countdown.end()
                 for subscription in subscriptions:
                     subscription.cancel()
-                self._live.clear()
                 self.overlays.clear()
                 self.bound_port = None
                 self.listening.clear()

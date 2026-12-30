@@ -1,15 +1,16 @@
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
-from tg_contracts import CueClock, Message, OverlayReported, OverlaysRequested, OverlayUpdated
+from tg_contracts import Message, OverlayClock, OverlayReported, OverlaysRequested, OverlayUpdated
 from tg_runtime import (
     ConfigError,
     ConfigStore,
     FeatureContext,
     FeatureDefinition,
     InMemoryBus,
+    merge_patch,
 )
 
 
@@ -55,7 +56,7 @@ async def test_shows_updates_and_clears(ctx: FeatureContext[NoSettings], message
     await overlay.clear()
     assert messages == [], "nothing was shown"
 
-    await overlay.show({"health": 9, "name": "Ann"}, clock=CueClock(time=0))
+    await overlay.show({"health": 9, "name": "Ann"}, clock=OverlayClock(time=0))
     await overlay.update({"health": 5, "name": None}, events=[{"hit": 4}])
     assert overlay.state == {"health": 5}
     await overlay.clear()
@@ -75,14 +76,14 @@ async def test_answers_with_the_state_now(
     ctx: FeatureContext[NoSettings], bus: InMemoryBus, messages: list[Message]
 ):
     overlay = ctx.overlay("fight")
-    await overlay.show({"health": 9}, clock=CueClock(time=0))
-    await overlay.update({"health": 5}, clock=CueClock(time=3, running=False))
+    await overlay.show({"health": 9}, clock=OverlayClock(time=0))
+    await overlay.update({"health": 5}, clock=OverlayClock(time=3, running=False))
     messages.clear()
     await bus.publish(OverlaysRequested())
     [answer] = messages
     assert isinstance(answer, OverlayReported)
     assert answer.state == {"health": 5}
-    assert answer.clock == CueClock(time=3, running=False)
+    assert answer.clock == OverlayClock(time=3, running=False)
 
 
 async def test_is_cleared_when_the_feature_stops(
@@ -101,3 +102,21 @@ async def test_is_cleared_when_the_feature_stops(
 def test_an_overlay_has_to_be_configured(ctx: FeatureContext[NoSettings]):
     with pytest.raises(ConfigError, match="no overlay 'nope'"):
         ctx.overlay("nope")
+
+
+@pytest.mark.parametrize(
+    ("state", "changes", "merged"),
+    [
+        ({"a": 1, "b": 2}, {"b": 3, "c": 4}, {"a": 1, "b": 3, "c": 4}),
+        ({"a": 1, "b": 2}, {"a": None, "gone": None}, {"b": 2}),
+        ({"a": {"x": 1, "y": 2}}, {"a": {"y": None, "z": 3}}, {"a": {"x": 1, "z": 3}}),
+        ({"a": [1, 2]}, {"a": [3]}, {"a": [3]}),
+        ({"a": 1}, {"a": {"b": {"c": None, "d": 1}}}, {"a": {"b": {"d": 1}}}),
+    ],
+)
+def test_merge_patch(
+    state: dict[str, JsonValue], changes: dict[str, JsonValue], merged: dict[str, JsonValue]
+):
+    before = repr(state)
+    assert merge_patch(state, changes) == merged
+    assert repr(state) == before, "the old state is left alone"
