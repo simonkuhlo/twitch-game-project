@@ -36,7 +36,6 @@ from tg_contracts.generic import (
     SettingsProblem,
     StageChanged,
     StageShow,
-    StopCue,
     Viewer,
 )
 from tg_contracts.messages import Command, Event, Message
@@ -92,7 +91,6 @@ __all__ = [
     "SettingsProblem",
     "StageChanged",
     "StageShow",
-    "StopCue",
     "TriggerKind",
     "TriggerSpec",
     "Viewer",

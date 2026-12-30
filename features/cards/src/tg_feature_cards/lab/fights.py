@@ -4,9 +4,13 @@ import logging
 import random
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
+
+from tg_feature_cards.combat_overlay.description import Role
 from tg_feature_cards.domain import StrictModel, WeaponCard
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import (
@@ -31,6 +35,9 @@ RANDOM = "random"
 """In place of a fighter's character and cards. No id: those have the collection in front."""
 
 
+type Kind = Literal["duel", "boss_fight"]
+
+
 @dataclass(frozen=True)
 class Caption:
     """A text the lab shows for a while (combat time)."""
@@ -44,14 +51,26 @@ class Caption:
 class Fight:
     name: str
     result: CombatResult
-    fighters: Sequence[Combatant]
+    sides: Sequence[Sequence[Combatant]]
+    kind: Kind = "duel"
     captions: Sequence[Caption] = ()
+
+    @property
+    def roles(self) -> dict[str, tuple[Role, str | None]]:
+        """In a boss fight, everybody on the second side is a boss."""
+        if self.kind == "duel":
+            return {}
+        return {fighter.id: ("boss", None) for fighter in self.sides[1]}
 
 
 class FightSpec(StrictModel):
     name: str
     seed: int
-    sides: tuple[tuple[str, ...], ...]
+    kind: Kind = "duel"
+    """Which settings it is shown with."""
+    boss_health: int | None = Field(default=None, gt=0)
+    """In a boss fight: replaces the max health of the second side's characters."""
+    sides: tuple[tuple[str, ...], tuple[str, ...]]
     """Fighters per side, each ``<name> = <character>:<card>,<card>,...`` or
     ``<name> = random``."""
 
@@ -71,8 +90,10 @@ def load_fights(game: CardsGame, path: Path = FIGHTS) -> list[Fight]:
         except ValueError as error:
             logger.warning("Left out the fight %r: %s", spec.name, error)
             continue
+        if spec.boss_health is not None:
+            sides[1] = [_with_health(boss, spec.boss_health) for boss in sides[1]]
         result = simulate(sides, game.combat, rng)
-        fights.append(Fight(spec.name, result, [f for side in sides for f in side]))
+        fights.append(Fight(spec.name, result, sides, spec.kind))
     return fights
 
 
@@ -82,6 +103,12 @@ def _fighter(text: str, game: CardsGame, rng: random.Random) -> Combatant:
         character_id, loadout = random_loadout(game, rng)
         return build_fighter(game, character_id, loadout, name)
     return parse_fighter(spec, name, game)
+
+
+def _with_health(fighter: Combatant, health: int) -> Combatant:
+    stats = fighter.character.stats.model_copy(update={"max_health": health})
+    character = fighter.character.model_copy(update={"stats": stats})
+    return replace(fighter, character=character)
 
 
 GAP = 1.5
@@ -165,4 +192,4 @@ def showcase(game: CardsGame) -> Fight:
         burned={},
         timeline=(started, *sorted(events, key=lambda event: event.t)),
     )
-    return Fight("Every attack", result, [left, right], captions)
+    return Fight("Every attack", result, [[left], [right]], captions=captions)

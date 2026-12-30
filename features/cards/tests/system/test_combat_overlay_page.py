@@ -1,4 +1,4 @@
-"""The combat overlay's page in Chromium: a boss fight, and views of the streamer's own."""
+"""The combat overlay's page in Chromium: a boss fight, a duel, and views of the streamer's own."""
 
 import re
 import shutil
@@ -280,6 +280,63 @@ def test_a_paused_fight_stands_still_also_after_a_reload(arena: Arena, page: Pag
         page.wait_for_timeout(1200)
         assert timer.inner_text() == "4:50"
         page.reload()
+
+
+DUEL = """
+[settings]
+collections = ["demo"]
+starter_cards = { "demo/pocket_pistol" = 1, "demo/quick_hand" = 1 }
+[settings.duels.replay]
+max_seconds = 5
+outro_ms = 2500
+"""
+
+
+def test_a_whole_duel_is_shown_also_after_a_reload(
+    tmp_path: Path, show_overlay: ShowOverlay, page: Page
+):
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    arena = Arena(tmp_path, show_overlay, DUEL)
+    try:
+        page.goto(arena.url)
+        arena.trigger("duel", "<b>Ann</b>")
+        arena.trigger("accept_duel", "Bob")
+        duel = page.locator(".duel")
+        expect(duel).to_have_attribute("data-layout", "compact")
+        expect(duel.locator(".duel-name")).to_have_text(["<b>Ann</b>", "Bob"])  # escaped
+        expect(duel.locator(".duel-action-cards .duel-tile")).to_have_count(2)
+        expect(duel.locator(".duel-action .duel-progress").first).to_be_visible()
+        expect(duel.locator(".duel-attack").first).to_be_attached()
+        page.reload()
+        expect(duel.locator(".duel-name")).to_have_text(["<b>Ann</b>", "Bob"])
+        # It goes on where it was instead of starting again.
+        intro = duel.evaluate("duel => parseFloat(duel.style.getPropertyValue('--begin'))")
+        assert intro < -1000
+        expect(duel.locator(".duel-result")).to_have_text(re.compile("wins!$|^Draw"), timeout=9000)
+        expect(duel.locator('.duel-fighter[data-won="true"]')).to_have_count(1)
+        expect(duel).to_have_count(0)
+        assert errors == []
+    finally:
+        arena.close()
+
+
+def test_a_cancelled_duel_makes_room_for_a_boss_fight(
+    tmp_path: Path, show_overlay: ShowOverlay, page: Page
+):
+    arena = Arena(tmp_path, show_overlay, DUEL)
+    try:
+        page.goto(arena.url)
+        arena.trigger("duel", "Ann")
+        arena.trigger("accept_duel", "Bob")
+        expect(page.locator(".duel")).to_be_visible()
+        arena.trigger("open_boss_fight", "Streamer")
+        arena.cancel_show()
+        expect(page.locator(".boss-fight")).to_be_visible()
+        expect(page.locator(".duel")).to_have_count(0)
+    finally:
+        arena.close()
 
 
 def test_one_fight_leaves_and_the_next_one_comes(arena: Arena, page: Page):

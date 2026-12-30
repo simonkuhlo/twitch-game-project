@@ -3,6 +3,8 @@
 # file of yours: `tgame-combat-lab --fights <file>`.
 # `sides`: a list of fighters per side, each "<name> = <character>:<card>,<card>,..." or
 # "<name> = random": a random character of the enabled collections with random cards that fit.
+# `kind`: "duel" (if left out) or "boss_fight", where the second side is the boss: the settings of
+# which fights it is shown with. `boss_health` replaces the max health of its character.
 # The `seed` decides the random fighters and how the fight goes: the same cards and rules always
 # give the same fight.
 
@@ -25,3 +27,26 @@ sides = [["Alice = random"], ["Bob = random"]]
 name = "Random 2 against 2"
 seed = 4
 sides = [["Alice = random", "Carol = random"], ["Bob = random", "Dave = random"]]
+
+[[fights]]
+name = "Boss fight"
+kind = "boss_fight"
+boss_health = 3000
+seed = 5
+sides = [
+  [
+    "Ann = random",
+    "Ben = random",
+    "Cleo = random",
+    "Dan = random",
+    "Eve = random",
+    "Finn = random",
+    "Gina = random",
+    "Hugo = random",
+    "Ida = random",
+    "Jack = random",
+    "Kim = random",
+    "Liam = random",
+  ],
+  ["Boss = random"],
+]

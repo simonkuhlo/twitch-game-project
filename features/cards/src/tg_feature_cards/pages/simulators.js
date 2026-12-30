@@ -221,26 +221,20 @@ function useReplayOptions() {
   return { loaded, value, setValue, errors, setErrors, showErrors, changed, generation, reset, setLoaded };
 }
 
-// Whether the overlay's duel look was exported by the combat lab for an older version of the
-// replay's data. A template from elsewhere doesn't say, so it is left alone.
-function useOldLook(version) {
+// Whether there is a look the combat lab has exported, from before looks were settings.
+function useOldLook() {
   const [old, setOld] = useState(false);
   useEffect(() => {
-    if (version === undefined) return;
     fetch("/f/cards/assets/cues/duel.html", { cache: "no-store" })
-      .then((response) => (response.ok ? response.text() : ""))
-      .then((text) => {
-        const made = /<!-- combat-lab \{"data_version": (\d+)/.exec(text);
-        setOld(made !== null && Number(made[1]) !== version);
-      })
+      .then((response) => setOld(response.ok))
       .catch(() => {});
-  }, [version]);
+  }, []);
   return old;
 }
 
 function ReplayOptions({ replay }) {
   const { loaded, value, changed } = replay;
-  const oldLook = useOldLook(loaded?.data_version);
+  const oldLook = useOldLook();
   const [message, setMessage] = useState(null); // { text, error }
   if (!loaded) return null;
   const change = (next) => { setMessage(null); replay.setValue(next); };
@@ -256,10 +250,10 @@ function ReplayOptions({ replay }) {
     }
   };
   return html`
-    ${oldLook && html`<p class="error">The look in assets/cards/cues/duel.html was made for another version of the game and may show things wrong. Open it in the combat lab and press "Use in game" again.</p>`}
+    ${oldLook && html`<p class="error">The look in assets/cards/cues/duel.html isn't used any more: what duels look like is in the settings below. Choose it there or in the combat lab, and delete the file.</p>`}
     <details>
       <summary>Replay settings${changed && " (changed, not saved)"}</summary>
-      <p class="muted small">Change them and press Play on overlay to try them out. Real duels keep the saved settings. What it looks like is designed in the combat lab.</p>
+      <p class="muted small">Change them and press Play on overlay to try them out. Real duels keep the saved settings. The combat lab shows what the look changes right away.</p>
       <${SchemaForm} key=${replay.generation} schema=${loaded.json_schema} value=${value}
         onChange=${change} errors=${replay.errors} />
       <div class="row">

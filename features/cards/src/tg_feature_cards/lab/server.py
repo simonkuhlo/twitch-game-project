@@ -1,71 +1,99 @@
 """The combat lab's page and API, only for this computer."""
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, JsonValue
 
-from tg_feature_cards.duels.replay import ReplaySettings, replay_data
-from tg_feature_cards.lab.fights import Fight
-from tg_feature_cards.lab.look import Look, look_of, template_of
+from tg_feature_cards.combat_overlay.description import ViewName
+from tg_feature_cards.combat_overlay.replay import replay_of
+from tg_feature_cards.duels.settings import ReplaySettings
+from tg_feature_cards.lab.fights import Fight, Kind
+from tg_feature_cards.lab.saving import SettingsFile
 from tg_feature_cards.settings import CardsGame
-from tg_runtime import AssetResolver, harden, mount_kit
+from tg_runtime import AssetResolver, ConfigError, harden, mount_kit
 
 PAGE = Path(__file__).parent / "page"
 HOST = "127.0.0.1"
-CUE = "cues/duel.html"
+VIEWS = "overlays/views"
+VIEW_FILE = re.compile(r"[A-Za-z0-9_-]+\.js")
+OLD_LOOK = "cues/duel.html"
+"""Where an exported look was before looks were settings."""
 NO_STORE = {"Cache-Control": "no-store"}
 
 
+class ShownFight(BaseModel):
+    name: str
+    kind: Kind
+
+
 class LabState(BaseModel):
-    fights: list[str]
-    look: Look
-    """What the game uses now, to start with; the standard look if the lab can't open it."""
+    fights: list[ShownFight]
+    views: list[str]
+    """The scripts there are, the streamer's own included."""
+    used_views: dict[Kind, str]
+    """The view the game uses for each kind of fight."""
     replay: ReplaySettings
     """The game's settings, to start with."""
+    standard: ReplaySettings
     target: str
-    """The file *Use in game* writes."""
+    """The file the settings are saved to."""
+    old_look: str | None
+    """An exported look that isn't used any more."""
 
 
 class ShownCaption(BaseModel):
-    at_ms: int
-    until_ms: int
+    since: float
+    until: float
     text: str
+
+
+class ShownStep(BaseModel):
+    state: dict[str, JsonValue]
+    """Like the overlay gets it, but always the whole of it."""
+    events: list[dict[str, JsonValue]]
 
 
 class Replay(BaseModel):
-    data: dict[str, JsonValue]
-    """What the overlay would get."""
-    duration_ms: int
+    steps: list[ShownStep]
+    end: float
+    """Seconds, like all times here."""
+    over: float
+    """When the result comes."""
     captions: list[ShownCaption]
 
 
-class ReplayChoices(BaseModel):
-    """The game's settings that can be tried out in the lab."""
+class Shown(BaseModel):
+    """What to show: a fight, and the settings to try out."""
 
-    speed: float = Field(gt=0)
-    intro_ms: int = Field(ge=0)
-    outro_ms: int = Field(ge=0)
-    usual_rate: Literal["card", "lasting"]
-    busy_below_ms: int = Field(ge=0)
-    card_ms: int = Field(ge=100)
+    fight: int
+    view: ViewName
+    replay: ReplaySettings
 
 
-class Template(BaseModel):
-    text: str
+class Chosen(BaseModel):
+    """What to save. ``view`` is for fights of this ``kind``."""
+
+    kind: Kind
+    view: ViewName
+    replay: ReplaySettings
 
 
 class Saved(BaseModel):
     path: str
+    ignored: bool
+    """Something else, like an environment variable, wins over the file."""
 
 
 def create_lab(
     game: CardsGame,
     fights: Sequence[Fight],
+    settings: SettingsFile,
     *,
     assets_dir: Path,
     override_dir: Path,
@@ -76,7 +104,7 @@ def create_lab(
     app = FastAPI(title="Combat lab", docs_url=None, redoc_url=None)
     harden(app, host=HOST, revalidate=("/static/", "/lab/"))
     assets = AssetResolver({"cards": assets_dir}, override_dir, {"cards": served_folders})
-    target = override_dir / "cards" / CUE
+    own_assets = override_dir / "cards"
 
     @app.get("/", include_in_schema=False)
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
@@ -87,68 +115,86 @@ def create_lab(
         file = assets.resolve("cards", path)
         if file is None:
             raise HTTPException(404)
-        return FileResponse(file)
+        return FileResponse(file, headers=NO_STORE)
 
     @app.get("/api/lab")
     async def state() -> LabState:  # pyright: ignore[reportUnusedFunction]
-        current = look_of(target.read_text(encoding="utf-8")) if target.is_file() else None
+        saved = settings.read()
+        found = {
+            file.stem
+            for folder in (assets_dir, own_assets)
+            for file in (folder / VIEWS).glob("*.js")
+            if VIEW_FILE.fullmatch(file.name)
+        }
+        old_look = own_assets / OLD_LOOK
         return LabState(
-            fights=[fight.name for fight in fights],
-            look=current or Look(),
-            replay=game.duels.replay,
-            target=target.as_posix(),
+            fights=[ShownFight(name=fight.name, kind=fight.kind) for fight in fights],
+            views=sorted(found),
+            used_views={
+                "duel": saved.duels.replay.view,
+                "boss_fight": saved.boss_fight.overlay.view,
+            },
+            replay=saved.duels.replay,
+            standard=ReplaySettings(),
+            target=settings.path.as_posix(),
+            old_look=old_look.as_posix() if old_look.is_file() else None,
         )
 
-    @app.get("/api/replay")
-    async def replay(  # pyright: ignore[reportUnusedFunction]
-        fight: int, settings: Annotated[ReplayChoices, Query()]
-    ) -> Replay:
-        if not 0 <= fight < len(fights):
+    @app.post("/api/replay")
+    def replay(body: Shown) -> Replay:  # pyright: ignore[reportUnusedFunction]
+        if not 0 <= body.fight < len(fights):
             raise HTTPException(404)
-        shown = fights[fight]
-        replay = game.duels.replay.model_copy(update=settings.model_dump())
-        data, duration_ms = replay_data(
-            shown.result,
-            shown.fighters,
-            replay=replay,
-            image_of=game.image_of,
-            color_of=lambda card: game.rarities[card.rarity].color,
+        fight = fights[body.fight]
+        shown = replay_of(
+            fight.result,
+            fight.sides,
+            game,
+            body.replay.model_copy(update={"view": body.view}),
+            roles=fight.roles,
         )
-        ms = replay.ms_per_second(shown.result.duration)
-        captions = [
-            ShownCaption(
-                at_ms=replay.intro_ms + round(ms * caption.start),
-                until_ms=replay.intro_ms + round(ms * caption.until),
-                text=caption.text,
-            )
-            for caption in shown.captions
-        ]
-        return Replay(data=data, duration_ms=duration_ms, captions=captions)
-
-    @app.get("/api/template")
-    async def template(look: Annotated[Look, Query()]) -> Template:  # pyright: ignore[reportUnusedFunction]
-        return Template(text=template_of(look))
-
-    @app.post("/api/open")
-    async def open_template(body: Template) -> Look:  # pyright: ignore[reportUnusedFunction]
-        """The look of an exported file."""
-        look = look_of(body.text)
-        if look is None:
-            raise HTTPException(422, "The combat lab can't open this file: it didn't make it.")
-        return look
-
-    @app.put("/api/look")
-    async def use(body: Look, replace: bool = False) -> Saved:  # pyright: ignore[reportUnusedFunction]
-        """Use the look in the game: the overlay reads the file for the next duel."""
-        if target.is_file() and not replace:
-            existing = target.read_text(encoding="utf-8")
-            if look_of(existing) is None:
-                raise HTTPException(
-                    409, f"{target.as_posix()} isn't from the combat lab. Replace it?"
+        more: dict[str, JsonValue] = {"fight": "lab"}
+        if fight.kind == "boss_fight":
+            more["detailed_fighters"] = game.boss_fight.overlay.detailed_fighters
+        start = body.replay.intro_ms / 1000
+        scale = body.replay.ms_per_second(fight.result.duration) / 1000
+        return Replay(
+            steps=[
+                ShownStep(
+                    state=step.view.model_dump(mode="json", exclude_none=True) | more,
+                    events=[event.model_dump(mode="json") for event in step.events],
                 )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(template_of(body), encoding="utf-8", newline="\n")
-        return Saved(path=target.as_posix())
+                for step in shown.steps
+            ],
+            end=shown.end,
+            over=shown.steps[-1].view.time,
+            captions=[
+                ShownCaption(
+                    since=start + scale * caption.start,
+                    until=start + scale * caption.until,
+                    text=caption.text,
+                )
+                for caption in fight.captions
+            ],
+        )
+
+    @app.put("/api/settings")
+    def save(body: Chosen) -> Saved:  # pyright: ignore[reportUnusedFunction]
+        """Save what was chosen for the game."""
+        changes: dict[str, Any] = {}
+        replay = body.replay
+        if body.kind == "duel":
+            replay = replay.model_copy(update={"view": body.view})
+        else:
+            changes["boss_fight"] = {"overlay": {"view": body.view}}
+        changes["duels"] = {"replay": replay.model_dump(mode="json")}
+        try:
+            settings.write(changes)
+            saved = settings.read()
+        except (ConfigError, OSError, ValueError) as error:
+            raise HTTPException(409, f"The settings can't be saved: {error}") from None
+        used = (saved.duels.replay, saved.boss_fight.overlay.view)
+        wanted = (replay, used[1] if body.kind == "duel" else body.view)
+        return Saved(path=settings.path.as_posix(), ignored=used != wanted)
 
     mount_kit(app)
     app.mount("/lab", StaticFiles(directory=PAGE), name="lab")

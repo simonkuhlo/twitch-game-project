@@ -76,7 +76,12 @@ async def test_only_what_changes_is_sent(ctx: FeatureContext[CardsSettings]):
 
     ctx.subscribe(OverlayUpdated, record)
     loading = CardView(
-        name="Gun", kind="weapon", image="g.svg", color="#fff", cycling=Progress(since=0, until=2)
+        name="Gun",
+        kind="weapon",
+        place="action",
+        image="g.svg",
+        color="#fff",
+        cycling=Progress(since=0, until=2),
     )
     ann, bob = fighter("ann", health=9, cards={"0": loading}), fighter("bob")
     show = FightShow(ctx, Stopwatch(), fight(ann, bob, until=5))

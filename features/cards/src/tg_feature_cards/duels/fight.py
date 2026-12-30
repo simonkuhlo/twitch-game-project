@@ -3,15 +3,13 @@
 import logging
 import random
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
-from typing import Protocol
-
-from pydantic import JsonValue
 
 from tg_contracts import Viewer
 from tg_feature_cards import store
+from tg_feature_cards.combat_overlay.replay import FightReplay
 from tg_feature_cards.domain import Catalog
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenge
@@ -25,13 +23,8 @@ logger = logging.getLogger(__name__)
 type Fighters = tuple[Combatant, Combatant]
 """The challenger and who answers the challenge."""
 
-
-class ReplayCue(Protocol):
-    """Makes a fight's ``duel`` cue: its data and duration in milliseconds."""
-
-    def __call__(
-        self, result: CombatResult, fighters: Sequence[Combatant]
-    ) -> tuple[dict[str, JsonValue], int]: ...
+type ReplayMaker = Callable[[CombatResult, Fighters], FightReplay]
+"""Makes what the overlay shows of a duel."""
 
 
 class Fights:
@@ -41,7 +34,7 @@ class Fights:
         catalog: Catalog,
         combat: CombatRules,
         texts: DuelTexts,
-        cue_of: ReplayCue,
+        replay_of: ReplayMaker,
         replays: ReplayQueue,
         *,
         auto_equip: bool,
@@ -51,7 +44,7 @@ class Fights:
         self._catalog = catalog
         self._combat = combat
         self._texts = texts
-        self._cue_of = cue_of
+        self._replay_of = replay_of
         self._replays = replays
         self._auto_equip = auto_equip
         self._rng = rng
@@ -101,12 +94,10 @@ class Fights:
             "draw" if result.winner is None else f"{fighters[result.winner].name} wins",
             extra=log_fields(seed=seed, duration=result.duration),
         )
-        cue, duration_ms = self._cue_of(result, fighters)
         self._replays.add(
             Replay(
                 title=self._texts.on_stage.format(a=a.name, b=b.name),
-                cue=cue,
-                duration_ms=duration_ms,
+                fight=self._replay_of(result, fighters),
                 starting=self._texts.starting.format(a=a.name, b=b.name),
                 result=self._result_text(result, fighters),
             )

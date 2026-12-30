@@ -1,6 +1,6 @@
 /* Start: the fighters face each other in the middle with a "VS", then take their places. */
-.duel-portrait { --enter: duel-face-off var(--intro) ease-in-out backwards; }
-.duel-info { --enter: tg-show calc(0.2 * var(--intro)) ease-out calc(0.8 * var(--intro)) backwards; }
+.duel-portrait { --enter: duel-face-off var(--intro) ease-in-out var(--begin) backwards; }
+.duel-info { --enter: tg-show calc(0.2 * var(--intro)) ease-out calc(var(--begin) + 0.8 * var(--intro)) backwards; }
 .duel-versus {
   display: block;
   position: absolute;
@@ -14,7 +14,7 @@
   -webkit-text-stroke: 8px var(--tg-panel);
   paint-order: stroke fill;
   opacity: 0;
-  animation: duel-versus calc(0.75 * var(--intro)) ease-out;
+  animation: duel-versus calc(0.75 * var(--intro)) ease-out var(--begin);
 }
 
 @keyframes duel-face-off {

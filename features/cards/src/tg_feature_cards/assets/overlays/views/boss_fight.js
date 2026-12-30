@@ -131,19 +131,19 @@ const Fight = ({ fight, seconds, detailed, compact, assets }) => {
     ids.map((id) => html`<${Fighter}
       key=${id} id=${id} fighter=${fight.fighters[id]} assets=${assets} detailed=${big} />`);
   const allies = Object.keys(withRole(fight, "ally"));
-  const [bossId, boss] = Object.entries(withRole(fight, "boss"))[0];
+  const [bossId, boss] = Object.entries(withRole(fight, "boss"))[0] ?? [];
   return html`
     <header class=${fight.phase}>
       <div class="count">${fight.count}</div>
       <h1>${fight.headline}</h1>
       ${seconds !== null && html`<div class=${fight.paused ? "timer paused" : "timer"}>${clockText(seconds)}</div>`}
     </header>
-    <div class=${isDead(boss) ? "boss dead" : "boss"} data-fighter=${bossId}>
+    ${boss && html`<div class=${isDead(boss) ? "boss dead" : "boss"} data-fighter=${bossId}>
       <img src=${`${assets}/${boss.image}`} alt="" />
       <div class="name">${boss.name}</div>
       <${Bar} fighter=${boss} />
       <${Health} fighter=${boss} />
-    </div>
+    </div>`}
     <div>
       ${allies.length > 0 && html`<div class="detailed allies">
         ${list(allies, true)}
@@ -275,7 +275,8 @@ export function start({ element, fight: first, assets, clock }) {
     drawing = false;
     seconds = timeLeft();
     const viewers = withRole(fight, "fighter");
-    const { detailed, compact } = places.arrange(viewers, fight.detailed_fighters, clock.time);
+    const amount = fight.detailed_fighters ?? Infinity; // a fight that doesn't say has few
+    const { detailed, compact } = places.arrange(viewers, amount, clock.time);
     render(html`<${Fight} ...${{ fight, seconds, detailed, compact, assets }} />`, content);
   };
   // However much happens at the same moment, it is drawn once.

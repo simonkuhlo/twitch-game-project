@@ -5,6 +5,7 @@ from typing import Literal, Self, cast
 
 from pydantic import Field, model_validator
 
+from tg_feature_cards.combat_overlay.description import ViewName
 from tg_feature_cards.domain import StrictModel, known_placeholders
 
 
@@ -80,7 +81,7 @@ class BossFightOverlayTexts(StrictModel):
 class BossFightOverlaySettings(StrictModel):
     """How the overlay shows a boss fight. What it looks like is up to its view."""
 
-    view: str = Field(default="boss_fight", pattern=r"^[A-Za-z0-9_-]+$")
+    view: ViewName = "boss_fight"
     """The script that draws it: ``assets/overlays/views/<view>.js``, or one of yours in
     ``assets/cards/overlays/views/``."""
     detailed_fighters: int = Field(default=10, ge=0)

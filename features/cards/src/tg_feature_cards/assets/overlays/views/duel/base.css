@@ -1,7 +1,9 @@
-/* What every look has. Sizes are for a 1920x1080 overlay; everything is scaled to the real
-   size. The fight's timing arrives as custom properties: --at (when) and --dur (how long) on
-   everything that happens, --end and --total on .duel. Colours come from the shared theme
-   (--tg-*); the cue's own ones are at the top. */
+/* What every look has. Sizes are pixels of a 1920x1080 screen, which is scaled to the real size.
+   ../duel.js sets the timing as custom properties, always counted from when an element appears:
+   --at on everything that happens, --died on portraits, and --begin (when the fight starts),
+   --intro (how long that takes) and --end (when it is decided) on .duel. A negative one is in the
+   past, so an animation starts in the middle. How far progress is (--done, 0 to 1) is set for
+   every frame. Colours come from the shared theme (--tg-*); the view's own ones are at the top. */
 .duel {
   --duel-faster: #4f9a2f;
   --duel-slower: #c8452f;
@@ -14,22 +16,18 @@
   --duel-ink: 48 39 25;
   --duel-shimmer: 900ms; /* one round of the gradient on busy progress */
 
-  /* Lengths divided by lengths aren't possible everywhere yet; tan(atan2()) does it. */
-  --screen: min(tan(atan2(100vw, 1920px)), tan(atan2(100vh, 1080px)));
   /* The layout decides how much everything is enlarged (--zoom, and --part for what isn't
      part of a fighter) and where fighters are: portraits of --size stand --apart from the
      middle, a side's fighters --row below each other, smaller (--fit) if there are several,
      --lift above the middle of their row. */
   --reach: calc(var(--size) * var(--fit) / 2 + 14px); /* attacks start and end here */
 
-  position: relative;
+  position: absolute;
   width: calc(var(--width) * var(--zoom));
   height: calc(var(--height) * var(--zoom));
   color: var(--tg-text);
   font: 600 20px/1.25 var(--tg-font);
-  animation:
-    tg-show 400ms ease-out both,
-    tg-fade-out 400ms ease-in calc(var(--total) - 400ms) forwards;
+  animation: tg-show 400ms ease-out var(--begin) both;
 }
 
 .duel-scene {
@@ -102,9 +100,7 @@
   white-space: nowrap;
 }
 
-/* All states sit on top of each other; each appears at its moment. */
 .duel-health {
-  display: grid;
   box-sizing: border-box;
   height: 20px;
   overflow: hidden;
@@ -113,19 +109,17 @@
   background: var(--tg-track);
 }
 .duel-health > i {
-  --pct: 100%;
-  grid-area: 1 / 1;
-  background: linear-gradient(90deg, var(--tg-success) var(--pct), var(--tg-track) var(--pct));
-  animation: tg-show 120ms ease-out var(--at, 0ms) both;
+  display: block;
+  height: 100%;
+  background: var(--tg-success);
+  transition: width 120ms ease-out;
 }
 
-/* --- Progress: an element per wait, visible only while it lasts ------------------ */
+/* --- Progress: an element per wait, there only while it lasts --------------------- */
 
 .duel-progress {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  animation: duel-visible var(--dur) linear var(--at);
 }
 .duel-progress > svg { position: absolute; inset: 0; width: 100%; height: 100%; rotate: -90deg; }
 .duel-progress circle {
@@ -133,8 +127,7 @@
   stroke: var(--tone);
   stroke-width: 9;
   stroke-dasharray: 100px 100px;
-  stroke-dashoffset: 100px;
-  animation: duel-draw var(--dur) linear var(--at) both;
+  stroke-dashoffset: calc(100px - 100px * var(--done, 0));
 }
 .duel-progress > i { display: none; }
 
@@ -153,7 +146,7 @@
   display: block;
   border-radius: 50%;
   background: conic-gradient(var(--tone) 0 45%, var(--shine) 80%, var(--tone) 100%);
-  animation: duel-spin var(--duel-shimmer) linear var(--at) infinite;
+  animation: duel-spin var(--duel-shimmer) linear infinite;
 }
 
 /* --- Action rate: a pie, behind the portrait or as a badge on it ------------------ */
@@ -167,6 +160,8 @@
 
 /* What was done when the pie was full: a bright pulse for an action, a grey one if no
    card was ready. */
+/* While it is busy it stays calm. */
+.duel-action:has([data-busy="true"]) .duel-blink { display: none; }
 .duel-blink { position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
 .duel-blink:is([data-action="attack"], [data-action="use"]) { background: #fff3c4; animation: duel-pulse 260ms ease-out var(--at); }
 .duel-blink[data-action="idle"] { background: #55504a; animation: duel-dim 260ms ease-out var(--at); }
@@ -199,12 +194,13 @@
   opacity: 0;
   animation: duel-flash-out 450ms ease-out var(--at);
 }
+.duel-tile:has([data-busy="true"]) .duel-used { display: none; }
 .duel-burned {
   position: absolute;
   inset: 0;
   border-radius: 50%;
   background: rgb(var(--duel-ink) / 70%);
-  animation: tg-show 300ms ease-out calc(var(--at) + 450ms) both;
+  animation: tg-show 300ms ease-out 450ms both;
 }
 
 .duel-tile > [data-busy="true"]::before { /* the card is in constant use */
@@ -240,8 +236,8 @@
 
 /* --- Over the fighter: damage numbers, a blocked hit, saved by a card ---------------- */
 
+/* --spread: neighbours in time get other places. */
 .duel-numbers > b {
-  --spread: -1;
   position: absolute;
   left: calc(var(--spread) * 46px);
   top: calc(var(--size) / -2 - 6px);
@@ -254,9 +250,6 @@
   opacity: 0;
   animation: duel-number 1000ms ease-out var(--at);
 }
-/* Neighbours in time get other places. */
-.duel-numbers > b:nth-child(3n + 2) { --spread: 0; }
-.duel-numbers > b:nth-child(3n) { --spread: 1; }
 .duel-numbers > b[data-heal="true"] { color: var(--duel-saved); }
 .duel-numbers > b[data-crit="true"] { color: var(--duel-crit); font-size: 50px; }
 
@@ -377,8 +370,6 @@
 
 /* --- Motion ---------------------------------------------------------------------- */
 
-@keyframes duel-visible { from, to { opacity: 1; } }
-@keyframes duel-draw { to { stroke-dashoffset: calc(100px - 100px * var(--fill)); } }
 @keyframes duel-spin { to { rotate: 1turn; } }
 @keyframes duel-flash-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes duel-pop-in { from { opacity: 0; transform: scale(0.6); } }

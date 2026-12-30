@@ -35,10 +35,9 @@ from tg_contracts import (
     OverlayUpdated,
     PlayCue,
     StageChanged,
-    StopCue,
 )
 from tg_overlay.broadcaster import Broadcaster
-from tg_overlay.cues import OVERLAY_KEY, CueResolver, CueStop
+from tg_overlay.cues import OVERLAY_KEY, CueResolver
 from tg_overlay.pages import FeatureOverlay, FeatureOverlays
 from tg_runtime import (
     NO_STORE,
@@ -217,9 +216,6 @@ class OverlayService:
             logger.warning("Cue %s played, but no overlay page is connected", command.cue)
         self._broadcaster.send(message)
 
-    async def _on_stop_cue(self, command: StopCue) -> None:
-        self._broadcaster.send(CueStop(cue=command.cue))
-
     async def run(self) -> None:
         server = EmbeddedServer(
             self.app,
@@ -234,7 +230,6 @@ class OverlayService:
             self.listening.set()
             subscriptions = [
                 self._bus.subscribe(PlayCue, self._on_play_cue),
-                self._bus.subscribe(StopCue, self._on_stop_cue),
                 self._bus.subscribe(OverlayReported, self.overlays.on_reported),
                 self._bus.subscribe(OverlayUpdated, self.overlays.on_updated),
                 self._bus.subscribe(StageChanged, self.overlays.on_stage),

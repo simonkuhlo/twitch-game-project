@@ -5,7 +5,9 @@ All times are seconds on the clock that is sent along. What is ``None`` is left 
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import Field, JsonValue
 
 from tg_feature_cards.domain import Card, StrictModel
 from tg_feature_cards.domain.combat import (
@@ -21,7 +23,11 @@ from tg_feature_cards.domain.combat import (
     TimelineEvent,
 )
 
-type Phase = Literal["sign_up", "fight", "over"]
+type ViewName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+"""The name of a script in ``overlays/views/``, without ``.js``."""
+type Phase = Literal["sign_up", "start", "fight", "over"]
+"""``start``: everybody is there, and the fight is about to begin."""
+type Pace = Literal["usual", "faster", "slower"]
 type Role = Literal["fighter", "ally", "boss"]
 
 
@@ -30,6 +36,10 @@ class Progress(StrictModel):
 
     since: float
     until: float
+    pace: Pace = "usual"
+    """Whether it takes unusually long or short."""
+    busy: bool = False
+    """It gets ready again and again, too fast to follow."""
 
 
 class CardView(StrictModel):
@@ -37,6 +47,9 @@ class CardView(StrictModel):
 
     name: str
     kind: str
+    place: Literal["character", "action", "passive"]
+    """What it is for them: who they are, a card they act with, or one that works by itself."""
+    weapon_type: str | None = None
     image: str
     color: str
     cycling: Progress | None = None
@@ -74,11 +87,15 @@ class FightView(StrictModel):
     phase: Phase
     outcome: str | None = None
     """Once it is ``over``."""
-    headline: str
+    winner: int | None = None
+    """The side that has won, for fights between equals."""
+    headline: str | None = None
     count: str | None = None
     """How many take part, as a text."""
     time: float
     """When it was like this."""
+    since: float | None = None
+    """When the phase began, for views that need it."""
     until: float | None = None
     """When the phase ends, if that is known."""
     paused: bool = False
@@ -88,6 +105,8 @@ class FightView(StrictModel):
     """For views that show only some of them in detail."""
     fade_ms: int = 0
     """How long the view takes to disappear."""
+    look: dict[str, JsonValue] | None = None
+    """The view's own settings."""
 
 
 class _Happened(StrictModel):
@@ -101,7 +120,11 @@ class AttackHappened(_Happened):
     by: str
     """The attacker's key."""
     outcome: Literal["miss", "blocked", "hit", "crit"]
+    card: str | None = None
+    """The weapon: a key of the attacker's :attr:`FighterView.cards`, if they are shown."""
     amount: float
+    text: str | None = None
+    """The amount as the settings want it written, like in :class:`HealthChanged`."""
     health: float
     """After it, like in the other events."""
 
@@ -111,11 +134,22 @@ class CardUsed(_Happened):
 
     type: Literal["action"] = "action"
     name: str
+    card: str | None = None
+
+
+class CardWorked(_Happened):
+    """A card did something by itself. Only for fighters whose cards are shown."""
+
+    type: Literal["rule"] = "rule"
+    name: str
+    """Of what worked: a weapon's passive has a name of its own."""
+    card: str
 
 
 class HealthChanged(_Happened):
     type: Literal["damage", "heal"]
     amount: float
+    text: str | None = None
     health: float
 
 
@@ -127,10 +161,14 @@ class HealthBecame(_Happened):
 
 
 class FighterChanged(_Happened):
-    type: Literal["joined", "died"]
+    """``idle``: it was their turn, but none of their cards was ready."""
+
+    type: Literal["joined", "died", "idle"]
 
 
-type FightEvent = AttackHappened | CardUsed | HealthChanged | HealthBecame | FighterChanged
+type FightEvent = (
+    AttackHappened | CardUsed | CardWorked | HealthChanged | HealthBecame | FighterChanged
+)
 
 
 def key_of(fighter_id: str) -> str:

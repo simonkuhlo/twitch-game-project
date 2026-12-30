@@ -1,18 +1,20 @@
-// The combat lab's page: the choices, and the clock that plays, pauses and seeks. The template
-// and the replay's data come from the server; they are rendered like on the overlay.
+// The combat lab's page: the choices, and the buttons that play, pause and seek. What there is to
+// show comes from the server; stage.js draws it like the overlay does.
 
 import { api } from "/static/common/api.js";
-import { renderTemplate } from "/static/common/template.js";
 
 const lab = await api("GET", "/api/lab");
-const { look: gameLook, replay: gameReplay } = lab;
+const { replay: gameReplay, standard } = lab;
+const gameLook = gameReplay.look;
+const own = "As the game does"; // the view the game uses for this kind of fight
 
 const TABS = [["show", "Presentation"], ["parts", "Components"], ["effects", "Effects"]];
 
-// Options without a tab are always visible, above the tabs. Those with `look` are part of the
-// exported file; the others are only for the lab, or a setting of the game (`setting`).
+// Options without a tab are always visible, above the tabs. Those with `look` are settings of the
+// duel view, those with `setting` are settings of the replay; the others are only for the lab.
 const OPTIONS = [
-  { key: "fight", label: "Fight", start: "0", choices: lab.fights.map((name, i) => [String(i), name]) },
+  { key: "fight", label: "Fight", start: "0", choices: lab.fights.map(({ name }, i) => [String(i), name]) },
+  { key: "view", label: "View", start: "", choices: [["", own], ...lab.views.map((name) => [name, name])] },
   { tab: "show", look: true, key: "layout", label: "Layout", choices: [["compact", "Compact"], ["full", "Full screen"], ["corner", "Corner"]] },
   { tab: "show", look: true, key: "corner", label: "Which corner", choices: [["bottom-right", "Bottom right"], ["bottom-left", "Bottom left"], ["top-right", "Top right"], ["top-left", "Top left"]] },
   { tab: "show", key: "background", label: "Background", start: "dark", choices: [["dark", "Dark"], ["bright", "Bright"], ["busy", "Busy"]] },
@@ -26,7 +28,6 @@ const OPTIONS = [
   { tab: "effects", look: true, key: "result", label: "End of the fight", choices: [["banner", "Banner"], ["spotlight", "Winner steps forward"], ["stamp", "Stamp"]] },
 ];
 
-// `cards` and `limit` are seconds the viewer sees, also in slow motion.
 const times = (value) => `${value.toFixed(2)}x`;
 const seconds = (value) => `${value.toFixed(1)} s`;
 const SLIDERS = {
@@ -36,7 +37,7 @@ const SLIDERS = {
   pace: { tab: "show", setting: "speed", label: "Fight speed", min: 0.1, max: 3, step: 0.05, start: gameReplay.speed, text: times },
   opening: { tab: "effects", setting: "intro_ms", label: "Time for the start", min: 0, max: 5, step: 0.1, start: gameReplay.intro_ms / 1000, text: seconds },
   ending: { tab: "effects", setting: "outro_ms", label: "Time for the end", min: 0, max: 10, step: 0.1, start: gameReplay.outro_ms / 1000, text: seconds },
-  cards: { tab: "parts", setting: "card_ms", label: "How long a card flashes", min: 0.1, max: 3, step: 0.1, start: gameReplay.card_ms / 1000, text: seconds },
+  card_ms: { tab: "parts", look: true, label: "How long a card flashes", min: 100, max: 3000, step: 100, text: (value) => seconds(value / 1000) },
   limit: { tab: "parts", setting: "busy_below_ms", label: "Stay filled when refilling faster than", min: 0, max: 1.5, step: 0.05, start: gameReplay.busy_below_ms / 1000, text: (value) => (value ? `${value.toFixed(2)} s` : "Never") },
 };
 
@@ -47,7 +48,9 @@ if (frame.contentDocument?.readyState !== "complete" || frame.contentDocument.UR
   await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
 }
 const page = frame.contentDocument;
-const stage = page.getElementById("stage");
+// Loaded in there, so that everything it draws belongs to that page.
+const { Player } = await frame.contentWindow.eval('import("/lab/stage.js")');
+const player = new Player();
 
 // --- What is chosen. It lives in the address, so a reload keeps it.
 
@@ -66,81 +69,55 @@ const currentLook = () => Object.fromEntries(
   controls.filter(({ look }) => look).map(({ key }) => [key, SLIDERS[key] ? Number(chosen[key]) : chosen[key]]),
 );
 
-// --- The replay on the stage
+const fightKind = () => lab.fights[Number(chosen.fight)].kind;
+const currentView = () => chosen.view || lab.used_views[fightKind()];
 
-let animations = [];
-let clock = null; // an animation without effect that lasts as long as the replay
+// The game's settings with what is chosen here.
+const currentReplay = () => ({
+  ...gameReplay,
+  speed: Number(chosen.pace),
+  intro_ms: Math.round(chosen.opening * 1000),
+  outro_ms: Math.round(chosen.ending * 1000),
+  usual_rate: chosen.usual,
+  busy_below_ms: Math.round(chosen.limit * 1000),
+  look: currentLook(),
+});
+
+// --- The fight on the stage
+
 let captions = [];
-let playing = true;
-let shown = ""; // the HTML on the stage
 let fightEnd = 0; // when the result comes
+let shown = ""; // what the server was asked for last
 let latest = 0; // the newest refresh; older ones that finish later are ignored
 
-function setTime(ms) {
-  const position = Math.min(Math.max(ms, 0), Number(seek.max));
-  const rate = Number(chosen.speed);
-  for (const animation of animations) {
-    animation.playbackRate = rate;
-    if (playing) {
-      // One shared start, so that hundreds of animations stay in step. play() wouldn't do that.
-      animation.startTime = page.timeline.currentTime - position / rate;
-    } else {
-      animation.pause();
-      animation.currentTime = position;
-    }
-  }
-  playButton.textContent = playing ? "Pause" : "Play";
+const showPlaying = () => { playButton.textContent = player.playing ? "Pause" : "Play"; };
+
+function seekTo(time) {
+  showPlaying();
+  player.seek(time).catch((error) => say(error.message, true));
 }
 
-const answers = new Map(); // path -> what the server said
-function get(path, params) {
-  const url = `${path}?${new URLSearchParams(params)}`;
-  if (!answers.has(url)) {
-    const answer = api("GET", url);
-    answers.set(url, answer);
-    answer.catch(() => answers.delete(url));
-  }
-  return answers.get(url);
-}
-
-async function refresh(position = clock?.currentTime ?? 0) {
+async function refresh(position = () => player.time) {
   const id = ++latest;
-  const speed = Number(chosen.speed);
   page.body.dataset.background = chosen.background;
-  form.querySelector('[data-key="corner"]').disabled = chosen.layout !== "corner";
-  form.querySelector('[data-key="weapon_progress"]').disabled = chosen.activation === "cards";
-  form.querySelector('[data-key="usual"]').disabled = chosen.action_rate === "off";
-  byId("cards").disabled = chosen.activation === "loadout";
+  const isDuel = currentView() === "duel";
+  for (const { key, look } of OPTIONS) if (look) form.querySelector(`[data-key="${key}"]`).disabled = !isDuel;
+  for (const [key, { look }] of Object.entries(SLIDERS)) if (look) byId(key).disabled = !isDuel;
+  if (chosen.layout !== "corner") form.querySelector('[data-key="corner"]').disabled = true;
+  if (chosen.activation === "cards") form.querySelector('[data-key="weapon_progress"]').disabled = true;
+  if (chosen.activation === "loadout") byId("card_ms").disabled = true;
+  form.querySelector('[data-key="usual"]').disabled = !isDuel || chosen.action_rate === "off";
+  const wanted = { fight: Number(chosen.fight), view: currentView(), replay: currentReplay() };
+  if (JSON.stringify(wanted) === shown) return;
   try {
-    const [template, replay] = await Promise.all([
-      get("/api/template", currentLook()),
-      get("/api/replay", {
-        fight: chosen.fight,
-        speed: chosen.pace,
-        intro_ms: Math.round(chosen.opening * 1000),
-        outro_ms: Math.round(chosen.ending * 1000),
-        usual_rate: chosen.usual,
-        busy_below_ms: Math.round(chosen.limit * 1000 * speed),
-        card_ms: Math.max(Math.round(chosen.cards * 1000 * speed), 100),
-      }),
-    ]);
-    const html = await renderTemplate(template.text, { ...replay.data, $assets: "/assets" });
+    const replay = await api("POST", "/api/replay", wanted);
     if (id !== latest) return;
-    if (html !== shown) {
-      shown = html;
-      stage.innerHTML = `<div class="cue">${html}</div>`;
-      captions = replay.captions;
-      seek.max = replay.duration_ms;
-      fightEnd = replay.data.end_ms;
-      clock = stage.animate([], { duration: replay.duration_ms, fill: "both" });
-    }
-    // The gradient on busy progress moves at the same visible pace at every speed.
-    const duel = stage.querySelector(".duel");
-    duel.style.removeProperty("--duel-shimmer");
-    const round = parseFloat(page.defaultView.getComputedStyle(duel).getPropertyValue("--duel-shimmer"));
-    duel.style.setProperty("--duel-shimmer", `${round * speed}ms`);
-    animations = [clock, ...page.getAnimations().filter((a) => a !== clock)];
-    setTime(typeof position === "function" ? position() : position);
+    shown = JSON.stringify(wanted);
+    captions = replay.captions;
+    seek.max = replay.end * 1000;
+    fightEnd = replay.over;
+    await player.load(replay, position());
+    showPlaying();
   } catch (error) {
     say(error.message, true);
   }
@@ -170,12 +147,12 @@ function showTab() {
 form.append(tabBar, ...Object.values(panels));
 showTab();
 
-// The game's settings come last in a tab, below a note that they aren't in the exported file.
+// The settings that count for every view come last in a tab.
 const settings = {};
 for (const tab of Object.keys(panels)) {
   settings[tab] = document.createElement("div");
   settings[tab].className = "settings";
-  settings[tab].innerHTML = "<p>Settings of the game, not part of the look. Save them on the Simulators page.</p>";
+  settings[tab].innerHTML = "<p>For every view of a duel:</p>";
 }
 const place = ({ tab, setting }) => (setting ? settings : panels)[tab];
 
@@ -196,7 +173,7 @@ for (const [key, slider] of Object.entries(SLIDERS)) {
   if (!slider.tab) continue;
   const row = document.createElement("label");
   row.className = "slider";
-  row.title = slider.look ? "Double-click for the standard" : "Double-click for the game's setting";
+  row.title = slider.look ? "Double-click for the standard" : "Double-click for the saved setting";
   row.innerHTML = `<span>${slider.label}</span><input id="${key}" type="range"><output id="${key}-value"></output>`;
   place(slider).append(row);
 }
@@ -215,8 +192,8 @@ form.addEventListener("change", ({ target }) => {
   chosen[target.name] = target.value;
   remember();
   // Show what was chosen: a new fight and how one starts from the beginning, the end at the end.
-  const from = { fight: 0, intro: 0, result: () => fightEnd - 300 }[target.name];
-  if (from !== undefined) playing = true;
+  const from = { fight: () => 0, intro: () => 0, result: () => fightEnd - 0.3 }[target.name];
+  if (from) player.set({ playing: true });
   refresh(from);
 });
 for (const [key, { min, max, step, look, start }] of Object.entries(SLIDERS)) {
@@ -226,42 +203,43 @@ for (const [key, { min, max, step, look, start }] of Object.entries(SLIDERS)) {
     chosen[key] = String(value);
     showChoices();
     remember();
-    if (key === "speed" && clock) setTime(clock.currentTime); // at once, the rest follows
-    refresh();
+    if (key === "speed") player.set({ rate: Number(value) });
+    else refresh();
   };
   slider.addEventListener("input", () => set(slider.value));
-  slider.addEventListener("dblclick", () => set(look ? 1 : start));
+  slider.addEventListener("dblclick", () => set(look ? standard.look[key] : start));
 }
 showChoices();
 
 const toggle = () => {
-  const over = clock.currentTime >= Number(seek.max);
-  playing = over || !playing;
-  setTime(over ? 0 : clock.currentTime);
+  const again = player.over;
+  player.set({ playing: again || !player.playing });
+  if (again) seekTo(0);
+  showPlaying();
 };
 const restart = () => {
-  playing = true;
-  setTime(0);
+  player.set({ playing: true });
+  seekTo(0);
 };
 playButton.addEventListener("click", toggle);
 byId("restart").addEventListener("click", restart);
 seek.addEventListener("input", () => {
-  playing = false;
-  setTime(Number(seek.value));
+  player.set({ playing: false });
+  seekTo(seek.value / 1000);
 });
 document.addEventListener("keydown", (event) => {
-  if (!clock || (event.target.id in SLIDERS && event.key.startsWith("Arrow"))) return; // they move the slider
-  const step = { ArrowLeft: -100, ArrowRight: 100 }[event.key];
+  if (event.target.id in SLIDERS && event.key.startsWith("Arrow")) return; // they move the slider
+  const step = { ArrowLeft: -0.1, ArrowRight: 0.1 }[event.key];
   if (event.key === " ") toggle();
   else if (event.key === "r" && !event.ctrlKey && !event.metaKey) restart();
   else if (step) {
-    playing = false;
-    setTime(clock.currentTime + step);
+    player.set({ playing: false });
+    seekTo(player.time + step);
   } else return;
   event.preventDefault();
 });
 
-// --- Exported looks
+// --- Saving
 
 function say(text, error = false) {
   message.textContent = text;
@@ -275,44 +253,20 @@ const attempt = (action) => async () => {
     say(error.message, true);
   }
 };
-function choose(look) {
-  for (const [key, value] of Object.entries(look)) chosen[key] = String(value);
-  showChoices();
-  remember();
-  refresh();
-}
-
 byId("use").addEventListener("click", attempt(async () => {
-  let saved;
-  try {
-    saved = await api("PUT", "/api/look", currentLook());
-  } catch (error) {
-    if (error.status !== 409 || !confirm(error.message)) throw error;
-    saved = await api("PUT", "/api/look?replace=true", currentLook());
-  }
-  say(`Saved as ${saved.path}. The next duel uses it.`);
-}));
-byId("download").addEventListener("click", attempt(async () => {
-  const { text } = await api("GET", `/api/template?${new URLSearchParams(currentLook())}`);
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/html" }));
-  link.download = "duel.html";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  say(`Put it at ${lab.target} to use it.`);
-}));
-byId("open").addEventListener("click", () => byId("file").click());
-byId("file").addEventListener("change", attempt(async () => {
-  const [file] = byId("file").files;
-  if (!file) return;
-  const text = await file.text();
-  byId("file").value = ""; // so the same file can be opened again
-  choose(await api("POST", "/api/open", { text }));
-  say(`Opened ${file.name}.`);
+  const kind = fightKind();
+  const { path, ignored } = await api("PUT", "/api/settings", { kind, view: currentView(), replay: currentReplay() });
+  lab.used_views[kind] = currentView();
+  if (ignored) throw new Error(`Saved in ${path}, but something else sets it too, e.g. cards.local.toml or an environment variable.`);
+  say(`Saved in ${path}. The game uses it after a restart of the system.`);
 }));
 byId("standard").addEventListener("click", attempt(async () => {
-  choose(await api("POST", "/api/open", await api("GET", "/api/template")));
+  for (const [key, value] of Object.entries(standard.look)) chosen[key] = String(value);
+  showChoices();
+  remember();
+  await refresh();
 }));
+if (lab.old_look) say(`${lab.old_look} isn't used any more: looks are settings now. Choose it here, press Use in game, and delete the file.`, true);
 
 // --- The page
 
@@ -322,18 +276,20 @@ function fit() {
 new ResizeObserver(fit).observe(viewport);
 
 function tick() {
-  const now = clock.currentTime;
-  if (clock.playState === "finished" && playing) {
-    playing = false;
-    playButton.textContent = "Play";
+  player.tick();
+  const now = player.time;
+  if (player.over && player.playing) {
+    player.set({ playing: false });
+    showPlaying();
   }
-  if (document.activeElement !== seek || playing) seek.value = now;
-  time.textContent = `${(now / 1000).toFixed(1)} / ${(seek.max / 1000).toFixed(1)} s`;
-  const text = captions.find(({ at_ms, until_ms }) => at_ms <= now && now < until_ms)?.text ?? "";
+  if (document.activeElement !== seek || player.playing) seek.value = now * 1000;
+  time.textContent = `${now.toFixed(1)} / ${(seek.max / 1000).toFixed(1)} s`;
+  const text = captions.find(({ since, until }) => since <= now && now < until)?.text ?? "";
   caption.hidden = !text;
   if (caption.textContent !== text) caption.textContent = text;
   requestAnimationFrame(tick);
 }
 
-await refresh(0);
-if (clock) tick();
+player.set({ rate: Number(chosen.speed) });
+await refresh(() => 0);
+tick();

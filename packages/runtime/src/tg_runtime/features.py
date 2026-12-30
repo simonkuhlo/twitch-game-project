@@ -38,7 +38,6 @@ from tg_contracts import (
     PlayCue,
     SaveFeatureSettings,
     SaveFeatureTriggers,
-    StopCue,
     TriggerSpec,
 )
 from tg_runtime.bus import EventBus, Handler, Subscription, request
@@ -536,11 +535,6 @@ class FeatureContext[S: BaseModel]:
         await self._bus.publish(
             PlayCue(cue=self._feature.qualify(name), data=data, duration_ms=duration_ms)
         )
-
-    async def stop_cue(self, name: str, /) -> None:
-        """Remove one of this feature's cues from the overlay before its time is over. Harmless
-        if it isn't shown."""
-        await self._bus.publish(StopCue(cue=self._feature.qualify(name)))
 
     def overlay(self, name: str) -> Overlay:
         """The feature's overlay page ``[overlays.<name>]``, to show something on it and change

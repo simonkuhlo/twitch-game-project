@@ -15,7 +15,7 @@ from tg_feature_cards.admin import admin_router
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
 from tg_feature_cards.duels.queue import ArenaFull
-from tg_feature_cards.duels.replay import DATA_VERSION, ReplaySettings
+from tg_feature_cards.duels.settings import ReplaySettings
 from tg_runtime import FeatureStorage, NoReplyError
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")  # exists, see conftest.py
@@ -317,7 +317,6 @@ async def test_replay_settings_are_saved_through_the_manager(
     options = (await sim_client.get("/admin/simulate/replay")).json()
     assert options["replay"] == ReplaySettings().model_dump(mode="json")
     assert "usual_rate" in options["json_schema"]["properties"]
-    assert options["data_version"] == DATA_VERSION
 
     changed = options["replay"] | {"speed": 0.5}
     assert (await sim_client.put("/admin/simulate/replay", json=changed)).status_code == 200

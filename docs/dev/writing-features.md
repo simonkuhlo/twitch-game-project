@@ -152,7 +152,7 @@ async def duel(a: Player, b: Player) -> None:
 - `max_wait=…` raises `StageBusyError` if the stage isn't free in that many seconds (`0`: right now). Let it out of an action handler, and the redemption is refunded. `ctx.stage_is_busy("fight")` only asks, e.g. to tell the viewer that it takes a moment.
 - The streamer can **cancel** a show. The block sees `asyncio.CancelledError` where it waits, so clean up with `finally`, and don't swallow the error. Behind the block it is a `ShowCancelledError`: catch it there if the task goes on, e.g. in a queue, or if something has to be refunded. In a handler or in `ctx.spawn` it needs no handling: it is only a line in the log.
 - Take what belongs to the show (a fee, a reward) into account: everything after the `async with` is skipped when it was cancelled.
-- A cue can take part in this, too: book the stage of an overlay, play the cue, wait as long as it takes, and take it away with `ctx.stop_cue` if the show is cancelled. The cards feature does that with its duels (`features/cards/src/tg_feature_cards/duels/queue.py`).
+- Something that is already decided can be shown like something live: the cards feature simulates a duel at once and then sends its replay step by step (`features/cards/src/tg_feature_cards/combat_overlay/replay.py`).
 - A task can have only one stage at a time. Booking a second one raises a `RuntimeError`.
 - Don't book the stage for something that is always there, or no other feature gets a turn. Its script can make room in `stage(taken)`.
 
@@ -178,7 +178,6 @@ If a line is right as it is, e.g. a colour that is data and not a look, say why 
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
 | `ctx.switch_action(name, on=...)` | Make an action available or not while the game runs, see [below](#switching-actions-on-and-off) |
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
-| `await ctx.stop_cue(name)` | Remove `[cues.<name>]` from the overlay before its time is over |
 | `ctx.overlay(name)` | The `Overlay` of `[overlays.<name>]`: `show`, `update`, `clear`, `state`. See [above](#an-overlay-of-its-own) |
 | `async with ctx.stage(overlay, title, *, max_wait=None)`, `ctx.stage_is_busy(overlay)` | Wait for the stage of `[overlays.<overlay>]` and keep it while the block runs. `title` is what the streamer sees on the dashboard |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |

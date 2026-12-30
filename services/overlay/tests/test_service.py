@@ -8,7 +8,7 @@ from pathlib import Path
 import websockets
 from pydantic import BaseModel
 
-from tg_contracts import OverlayPagesChanged, PlayCue, StopCue
+from tg_contracts import OverlayPagesChanged, PlayCue
 from tg_overlay import OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -50,14 +50,12 @@ async def test_cue_reaches_a_connected_page(tmp_path: Path):
             async with asyncio.timeout(30):
                 await connected.wait()
                 await bus.publish(PlayCue(cue="demo.hi", data={"viewer": "Alice"}))
-                await bus.publish(StopCue(cue="demo.hi"))
-                message, stop = [json.loads(await page.recv()) for _ in range(2)]
+                message = json.loads(await page.recv())
     finally:
         await supervisor.stop_all()
 
     assert message["template_url"] == "/assets/demo/hi.html"
     assert message["data"] == {"viewer": "Alice"}
-    assert stop == {"type": "stop", "cue": "demo.hi"}
 
 
 async def test_the_test_cue_needs_no_feature_and_open_pages_are_counted(tmp_path: Path):

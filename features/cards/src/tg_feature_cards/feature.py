@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from functools import partial
 
 from fastapi import APIRouter, HTTPException
-from pydantic import JsonValue
 
 from tg_contracts import ActionTriggered
 from tg_feature_cards import store
@@ -19,9 +18,10 @@ from tg_feature_cards.chat import format_loadout, format_player_page, format_pla
 from tg_feature_cards.collections.api import collections_router
 from tg_feature_cards.collections.library import Assembled, CollectionLibrary, assemble_feature
 from tg_feature_cards.collections.rewards import OPEN_PACK, packs_without_trigger
+from tg_feature_cards.combat_overlay.replay import FightReplay, replay_of
 from tg_feature_cards.domain import Card, Pack
 from tg_feature_cards.domain.combat import Combatant, CombatResult
-from tg_feature_cards.duels.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.settings import ReplaySettings
 from tg_feature_cards.duels.stream import setup_duels
 from tg_feature_cards.player_api import player_router
 from tg_feature_cards.replies import Replies
@@ -130,25 +130,16 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
             for found in await storage.run(partial(store.find_players, query=query))
         ]
 
-    def duel_cue(
-        result: CombatResult,
-        fighters: Sequence[Combatant],
-        replay: ReplaySettings = settings.duels.replay,
-    ) -> tuple[dict[str, JsonValue], int]:
-        return replay_data(
-            result,
-            fighters,
-            replay=replay,
-            image_of=settings.image_of,
-            color_of=lambda card: settings.rarities[card.rarity].color,
-        )
+    def duel_replay(result: CombatResult, fighters: Sequence[Combatant]) -> FightReplay:
+        sides = [[fighter] for fighter in fighters]
+        return replay_of(result, sides, settings, settings.duels.replay)
 
     duels = setup_duels(
         ctx,
         settings,
         settings.combat,
         settings.duels,
-        duel_cue,
+        duel_replay,
         storage,
         auto_equip=settings.auto_equip,
     )
@@ -166,11 +157,11 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
     async def preview_duel(
         *, result: CombatResult, sides: Sequence[Sequence[Combatant]], replay: ReplaySettings
     ) -> None:
-        fighters = [fighter for side in sides for fighter in side]
-        cue, duration_ms = duel_cue(result, fighters, replay)
         a, b = (", ".join(fighter.name for fighter in side) for side in sides)
         title = settings.duels.texts.preview_on_stage.format(a=a, b=b)
-        await duels.replays.add_preview(title=title, cue=cue, duration_ms=duration_ms)
+        await duels.replays.add_preview(
+            title=title, fight=replay_of(result, sides, settings, replay)
+        )
 
     router = admin_router(
         settings,

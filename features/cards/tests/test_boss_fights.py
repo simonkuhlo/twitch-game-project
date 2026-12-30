@@ -35,6 +35,7 @@ from tg_feature_cards.bosses.fight import (
 from tg_feature_cards.bosses.settings import BossFightOverlayTexts, BossFightTexts
 from tg_feature_cards.bosses.setup import AllyChoice, BossChoice, BossSetup
 from tg_feature_cards.bosses.stream import setup_boss_fights
+from tg_feature_cards.combat_overlay import replay
 from tg_feature_cards.duels.queue import ArenaFull, ReplayQueue
 from tg_feature_cards.replies import Replies
 from tg_runtime import (
@@ -480,7 +481,7 @@ async def test_a_broken_replay_does_not_keep_the_fight_from_starting(
     async def fail(*_: object, **__: object) -> None:
         raise RuntimeError("broken")
 
-    monkeypatch.setattr(lair.ctx, "play_cue", fail)
+    monkeypatch.setattr(replay, "play", fail)
     await lair.trigger("duel", ALICE)
     await lair.trigger("duel", BOB)
     await lair.start(ALICE)
@@ -491,7 +492,7 @@ async def test_no_previews_during_a_boss_fight():
     queue = ReplayQueue(ctx, Replies(ctx), max_waiting=3)
     queue.previews_allowed = False
     with pytest.raises(ArenaFull, match="boss fight"):
-        await queue.add_preview(title="", cue={}, duration_ms=1)
+        await queue.add_preview(title="", fight=replay.FightReplay((), 0))
     assert not queue.full
 
 

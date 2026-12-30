@@ -18,7 +18,7 @@ from tg_contracts import Viewer
 from tg_feature_cards import CardsGame, store
 from tg_feature_cards.admin import admin_router
 from tg_feature_cards.domain.combat import Combatant, CombatResult
-from tg_feature_cards.duels.replay import ReplaySettings
+from tg_feature_cards.duels.settings import ReplaySettings
 from tg_runtime import Admin, EmbeddedServer, FeatureStorage
 from tg_runtime.webserver import mount_kit
 
