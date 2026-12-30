@@ -171,6 +171,9 @@ async def test_the_overlay_is_added_to_obs(
     (config / "obs.local.toml").write_text(
         f'password = "x"\nport = {fake_obs.port}\n', encoding="utf-8"
     )
+    with (config / "app.toml").open("a", encoding="utf-8") as file:
+        file.write('[features]\nenabled = ["toys"]\n')
+    await manager.restart_system("the toys")
     assert manager.system is not None
     overlay = manager.system.overlay
     await until(lambda: overlay.bound_port)
@@ -179,6 +182,15 @@ async def test_the_overlay_is_added_to_obs(
         assert answer.json() == {"outcome": outcome}
     [created] = fake_obs.created
     assert created["inputSettings"]["url"] == f"http://127.0.0.1:{overlay.bound_port}/"
+
+    body = {"scene": "Lobby", "overlay": "toys.shelf"}
+    answer = await client.post("/api/setup/obs/overlay", json=body)
+    assert answer.json() == {"outcome": "added"}
+    shelf = fake_obs.created[1]
+    assert shelf["inputName"] == "Game overlay - Toy shelf"
+    assert shelf["inputSettings"]["url"].endswith("/o/toys/shelf")
+    unknown = await client.post("/api/setup/obs/overlay", json={**body, "overlay": "toys.nope"})
+    assert unknown.status_code == 409
 
     (config / "obs.local.toml").write_text('host = "192.168.1.5"\n', encoding="utf-8")
     remote = await client.post("/api/setup/obs/overlay", json={"scene": "Lobby"})
@@ -262,10 +274,10 @@ async def test_the_snapshot_forgets_what_a_stopped_service_reported(
     await bus.publish(BroadcasterIdentified(broadcaster=viewer))
     await bus.publish(OverlayPagesChanged(count=2))
     assert manager.snapshot().account == AccountInfo(name="Ann", channel_points=None)
-    assert manager.snapshot().overlay_pages == 2
+    assert manager.snapshot().overlays[0].pages == 2
 
     await manager.stop_service("overlay")
-    assert manager.snapshot().overlay_pages == 0
+    assert manager.snapshot().overlays[0].pages == 0
     await manager.restart_system("test")
     assert manager.snapshot().account is None
 

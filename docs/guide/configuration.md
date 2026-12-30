@@ -152,7 +152,7 @@ password = "the password from OBS"
 | `password` | text, or omit | none | obs-websocket password, if authentication is enabled in OBS. It never appears in logs |
 | `reconnect_seconds` | number ≥ 0.1 | `2` | Wait before the first reconnect attempt after OBS became unreachable. The wait doubles after each failed attempt (with a little randomness) |
 | `reconnect_max_seconds` | number ≥ 0.1 | `30` | Longest wait between reconnect attempts |
-| `overlay_source` | text | `"Game overlay"` | Name of the Browser Source that the [setup page](manager.md#guided-setup) adds to OBS. If the name is taken, it gets a number |
+| `overlay_source` | text | `"Game overlay"` | Name of the Browser Source that the [setup page](manager.md#guided-setup) adds to OBS. If the name is taken, it gets a number. Those of [feature overlays](overlay.md#feature-overlays) have their title behind it: `Game overlay - <title>` |
 
 ## `twitch.toml`
 
@@ -207,6 +207,7 @@ assets_override_dir = "assets"
 | `theme_css` | path or omit | omitted | A stylesheet the overlay page loads after the shared theme, to change the look of every cue at once (usually by setting `--tg-*` colours); see [Overlay → Theme](overlay.md#theme). Relative to the current directory like `assets_override_dir`. Read on every page load, so edits show after reloading the Browser Source |
 | `test_cue` | table | see below | What the test on the [setup page](manager.md#guided-setup) shows: a `template` and `duration_ms`, like a [feature's cue](#cuescue). Default: `{ template = "cues/test.html", duration_ms = 6000 }`. The template is replaced by the file `assets/overlay/cues/test.html` |
 | `countdown_cue` | table | see below | The [countdown](overlay.md#trying-it-the-countdown) for trying live cues: a `script` and `buffer_ms`, like a [feature's live cue](#live_cueslive-cue). Default: `{ script = "cues/countdown.js", buffer_ms = 500 }`. The script is replaced by the file `assets/overlay/cues/countdown.js` |
+| `demo_overlay` | table | see below | The [demo](overlay.md#trying-it-the-demo) for trying feature overlays and stages, set like a [feature's overlay](#overlaysoverlay). Default: `{ script = "overlays/demo.js", stage = "main", buffer_ms = 500 }`. The script is replaced by the file `assets/overlay/overlays/demo.js` |
 
 ## `web.toml`
 
@@ -302,7 +303,7 @@ Read once when `tgame` starts; changes need a restart of `tgame` itself. If this
 
 ## Feature files
 
-`config/features/<feature>.toml` has the same three sections for every feature. Each feature's own README lists what its sections contain.
+`config/features/<feature>.toml` has the same sections for every feature. Each feature's own README lists what its sections contain.
 
 ```toml
 [settings]            # the feature's own settings, see its README
@@ -319,6 +320,10 @@ duration_ms = 4000
 [live_cues.<live cue>]  # one table per live cue
 script = "cues/something.js"
 buffer_ms = 500
+
+[overlays.<overlay>]  # one table per overlay of its own
+script = "overlays/something.js"
+stage = "main"
 ```
 
 The file only needs the values you want to change; everything else comes from the feature's `defaults.toml`.
@@ -396,3 +401,14 @@ A live cue changes while it is shown, until the feature ends it. See [Overlay �
 |-----|------|---------|---------|
 | `script` | path ending in `.js` or `.mjs` | required | JavaScript module that draws it, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
 | `buffer_ms` | number ≥ 0 | `500` | How far the overlay stays behind, in milliseconds. More makes it smoother if updates arrive irregularly |
+
+### `[overlays.<overlay>]`
+
+An overlay of the feature's own: a page and a Browser Source of its own, `http://127.0.0.1:8090/o/<feature>/<overlay>`. See [Overlay → Feature overlays](overlay.md#feature-overlays).
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `script` | path ending in `.js` or `.mjs` | required | JavaScript module that draws it, relative to the feature's assets folder (overridable, see [Overlay](overlay.md#overriding-assets)) |
+| `title` | text or omit | `<feature>: <overlay>` | What the manager calls it, and its Browser Source in OBS |
+| `stage` | text: lowercase letters, digits, `_`, `-` | `"main"` | The [stage](overlay.md#stages) it is on. Overlays on the same stage take turns; give one that has a place of its own on your stream a stage of its own |
+| `buffer_ms` | number ≥ 0 | `500` | How far the page stays behind, in milliseconds, as for live cues |

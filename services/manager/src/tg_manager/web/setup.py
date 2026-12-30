@@ -79,7 +79,7 @@ def setup_router(manager: Manager) -> APIRouter:
     @router.post("/obs/overlay")
     async def add_overlay(request: OverlayRequest) -> OverlayResult:  # pyright: ignore[reportUnusedFunction]
         with _explained():
-            return OverlayResult(outcome=await setup.add_overlay(request.scene))
+            return OverlayResult(outcome=await setup.add_overlay(request.scene, request.overlay))
 
     @router.put("/scenes")
     async def choose_scenes(request: ScenesRequest) -> SetupDetails:  # pyright: ignore[reportUnusedFunction]

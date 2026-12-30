@@ -3,6 +3,8 @@
 Routes:
 - ``/``                      the page OBS shows as a Browser Source
 - ``/ws``                    WebSocket that pushes cues and live cues to the page
+- ``/o/<feature>/<name>``    the page of a feature overlay, a Browser Source of its own
+- ``/ws/<feature>/<name>``   WebSocket that tells it what to show
 - ``/assets/<feature>/<path>`` feature assets (templates, images, ...), overridable
 - ``/theme.css``             the streamer's theme (``theme_css``), empty when not set
 - ``/static/common/*``       the shared frontend kit, of which the page uses ``theme.css``,
@@ -16,7 +18,7 @@ bound to a loopback address, and the WebSocket only accepts pages of this server
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -32,11 +34,17 @@ from tg_contracts import (
     LiveCueStarted,
     LiveCueUpdated,
     OverlayPagesChanged,
+    OverlayReported,
+    OverlaysRequested,
+    OverlayUpdated,
     PlayCue,
+    StageChanged,
 )
+from tg_overlay.broadcaster import Broadcaster
 from tg_overlay.countdown import Countdown
 from tg_overlay.cues import OVERLAY_KEY, CueResolver, script_of
 from tg_overlay.live import LiveCues
+from tg_overlay.pages import FeatureOverlay, FeatureOverlays
 from tg_runtime import (
     NO_STORE,
     SCRIPT_SUFFIXES,
@@ -46,6 +54,7 @@ from tg_runtime import (
     EventBus,
     LiveCueConfig,
     LoadedFeature,
+    OverlayConfig,
     accept_same_origin,
     harden,
     local_url,
@@ -58,9 +67,8 @@ WEB_DIR = Path(__file__).parent / "web"
 OWN_ASSETS_DIR = Path(__file__).parent / "assets"
 TEST_CUE = "test"
 COUNTDOWN_CUE = "countdown"
+DEMO_OVERLAY = f"{OVERLAY_KEY}.demo"
 STOP_TIMEOUT_S = 2
-MAX_WAITING = 1000
-"""Messages a page may be behind before it is disconnected."""
 
 
 class OverlaySettings(BaseModel):
@@ -81,96 +89,35 @@ class OverlaySettings(BaseModel):
     countdown_cue: LiveCueConfig = LiveCueConfig(script="cues/countdown.js")
     """The live cue behind ``countdown`` in the ``tgame dev`` console, to try live cues. The
     script is replaced like a feature's: ``assets/overlay/cues/countdown.js``."""
-
-
-class _Page:
-    """One connected overlay page and what still has to be sent to it."""
-
-    def __init__(self, socket: WebSocket) -> None:
-        self.socket = socket
-        self.waiting: asyncio.Queue[BaseModel] = asyncio.Queue(MAX_WAITING)
-        self.writer = asyncio.create_task(self._write())
-
-    async def _write(self) -> None:
-        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # the page is gone
-            while True:
-                message = await self.waiting.get()
-                await self.socket.send_json(message.model_dump(mode="json"))
-
-
-class Broadcaster:
-    """Keeps track of connected overlay pages and sends them messages.
-
-    Every page has a queue of its own: messages arrive in order, and a page that hangs holds up
-    neither the others nor whoever sends."""
-
-    def __init__(
-        self,
-        greeting: Callable[[], BaseModel],
-        on_change: Callable[[int], Awaitable[None]] | None = None,
-    ) -> None:
-        """``greeting`` makes the first message for a page that connects. ``on_change`` is told
-        the number of pages whenever it changes."""
-        self._pages: set[_Page] = set()
-        self._greeting = greeting
-        self._on_change = on_change
-
-    @property
-    def connection_count(self) -> int:
-        return len(self._pages)
-
-    async def serve(self, socket: WebSocket) -> None:
-        """Send everything to an accepted socket, until it closes or can't keep up."""
-        page = _Page(socket)
-        # No await between these two: the page misses nothing and gets nothing twice.
-        page.waiting.put_nowait(self._greeting())
-        self._pages.add(page)
-        reader = asyncio.create_task(_until_closed(socket))
-        try:
-            await self._changed()
-            await asyncio.wait((reader, page.writer), return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            # Nothing to wait for: this may be cancelled again, and the page has to go anyway.
-            reader.cancel()
-            page.writer.cancel()
-            self._pages.discard(page)
-            await self._changed()
-
-    async def _changed(self) -> None:
-        if self._on_change is not None:
-            await self._on_change(self.connection_count)
-
-    def send(self, message: BaseModel) -> None:
-        for page in self._pages:
-            try:
-                page.waiting.put_nowait(message)
-            except asyncio.QueueFull:
-                if not page.writer.cancelling():
-                    logger.warning("An overlay page can't keep up; disconnecting it")
-                    page.writer.cancel()  # it connects again and gets the current state
-
-
-async def _until_closed(socket: WebSocket) -> None:
-    try:
-        while True:
-            await socket.receive_text()  # we never expect messages; this detects closing
-    except WebSocketDisconnect:
-        pass
+    demo_overlay: OverlayConfig = OverlayConfig(script="overlays/demo.js")
+    """The overlay behind ``demo`` in the ``tgame dev`` console, to try feature overlays and
+    stages. The script is replaced like a feature's: ``assets/overlay/overlays/demo.js``."""
 
 
 def create_app(
     assets: AssetResolver,
     broadcaster: Broadcaster,
+    overlays: FeatureOverlays | None = None,
     *,
     host: str = "127.0.0.1",
     theme_css: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Overlay", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def _overlay(feature: str, name: str) -> FeatureOverlay | None:
+        return None if overlays is None else overlays.get(f"{feature}.{name}")
+
     harden(app, host=host)  # static scripts revalidate: OBS must not keep an old one
 
     @app.get("/", include_in_schema=False)
     async def page() -> FileResponse:  # pyright: ignore[reportUnusedFunction]
         return FileResponse(WEB_DIR / "index.html", headers=NO_STORE)
+
+    @app.get("/o/{feature}/{name}", include_in_schema=False)
+    async def feature_page(feature: str, name: str) -> FileResponse:  # pyright: ignore[reportUnusedFunction]
+        if _overlay(feature, name) is None:
+            raise HTTPException(status_code=404, detail=f"No overlay {feature}/{name}")
+        return FileResponse(WEB_DIR / "feature-overlay.html", headers=NO_STORE)
 
     @app.get("/assets/{feature}/{path:path}", include_in_schema=False)
     async def asset(feature: str, path: str) -> FileResponse:  # pyright: ignore[reportUnusedFunction]
@@ -194,9 +141,19 @@ def create_app(
 
     @app.websocket("/ws")
     async def websocket(socket: WebSocket) -> None:  # pyright: ignore[reportUnusedFunction]
+        await serve(socket, broadcaster)
+
+    @app.websocket("/ws/{feature}/{name}")
+    async def feature_websocket(socket: WebSocket, feature: str, name: str) -> None:  # pyright: ignore[reportUnusedFunction]
+        if (overlay := _overlay(feature, name)) is None:
+            await socket.close()
+            return
+        await serve(socket, overlay.pages)
+
+    async def serve(socket: WebSocket, pages: Broadcaster) -> None:
         if not await accept_same_origin(socket):
             return
-        await broadcaster.serve(socket)
+        await pages.serve(socket)
         if socket.client_state is WebSocketState.CONNECTED:  # it couldn't keep up
             with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # or it is gone
                 await socket.close()
@@ -222,6 +179,14 @@ class OverlayService:
         )
         self._live = LiveCues()
         self._broadcaster = Broadcaster(self._live.now, self._on_pages_changed)
+        self.overlays = FeatureOverlays(
+            {
+                **{key: config for f in features for key, config in f.overlays.items()},
+                DEMO_OVERLAY: settings.demo_overlay,
+            },
+            self._on_pages_changed,
+        )
+        """The features' overlays, and the demo."""
         self.countdown = Countdown(bus, f"{OVERLAY_KEY}.{COUNTDOWN_CUE}")
         """A live cue to try things with. Needs no feature."""
         self.bound_port: int | None = None
@@ -235,12 +200,24 @@ class OverlayService:
         self.app = create_app(
             self._assets,
             self._broadcaster,
+            self.overlays,
             host=settings.host,
             theme_css=settings.theme_css,
         )
 
-    async def _on_pages_changed(self, count: int) -> None:
-        await self._bus.publish(OverlayPagesChanged(count=count))
+    def feature_overlays(self) -> list[FeatureOverlay]:
+        """Those a streamer needs in OBS: all without the demo."""
+        return [overlay for overlay in self.overlays if overlay.feature != OVERLAY_KEY]
+
+    async def _on_pages_changed(self, count: int, overlay: str | None = None) -> None:
+        await self._bus.publish(OverlayPagesChanged(count=count, overlay=overlay))
+
+    def _check_scripts(self) -> None:
+        for overlay in self.overlays:
+            if self._assets.resolve(overlay.feature, overlay.config.script) is None:
+                logger.error(
+                    "The script %s of the overlay %s is missing", overlay.config.script, overlay.key
+                )
 
     async def play_test_cue(self) -> None:
         """Show ``test_cue``, to see whether the overlay works. Needs no feature."""
@@ -291,16 +268,23 @@ class OverlayService:
                 self._bus.subscribe(LiveCueStarted, self._on_live_cue_started),
                 self._bus.subscribe(LiveCueUpdated, self._on_live_cue_updated),
                 self._bus.subscribe(LiveCueEnded, self._on_live_cue_ended),
+                self._bus.subscribe(OverlayReported, self.overlays.on_reported),
+                self._bus.subscribe(OverlayUpdated, self.overlays.on_updated),
+                self._bus.subscribe(StageChanged, self.overlays.on_stage),
             ]
             port = self.bound_port or self.settings.port
             logger.info("Overlay at %s", local_url(self.settings.host, port))
+            self._check_scripts()
             try:
-                await self._bus.publish(LiveCuesRequested())  # started before this service
+                # What features show already: they started before this service.
+                await self._bus.publish(LiveCuesRequested())
+                await self._bus.publish(OverlaysRequested())
                 await server.wait()
             finally:
                 await self.countdown.end()
                 for subscription in subscriptions:
                     subscription.cancel()
                 self._live.clear()
+                self.overlays.clear()
                 self.bound_port = None
                 self.listening.clear()

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from tg_contracts import (
     BroadcasterIdentified,
+    CancelShow,
     Command,
     ConnectionStateChanged,
     FeatureSettingsReported,
@@ -34,6 +35,7 @@ from tg_contracts import (
     OperatorPromptCleared,
     OperatorPromptRaised,
     OverlayPagesChanged,
+    OverlayUpdated,
     PlayerLoggedIn,
     RestartSystem,
     SaveFeatureSettings,
@@ -42,6 +44,8 @@ from tg_contracts import (
     ServiceStateChanged,
     SettingsPath,
     SettingsProblem,
+    StageChanged,
+    StageShow,
     TriggerSpec,
 )
 from tg_manager.api import (
@@ -51,9 +55,12 @@ from tg_manager.api import (
     HistoryEntry,
     LogEntry,
     MessageEntry,
+    OverlayInfo,
     PromptInfo,
     ScenarioInfo,
     ServiceInfo,
+    ShowInfo,
+    StageInfo,
     StateSnapshot,
     SystemInfo,
     WebUiInfo,
@@ -184,7 +191,8 @@ class Manager:
         self._setup_finished = self._setup_record.is_finished()
         self._scenario: ScenarioInfo | None = None
         self._account: AccountInfo | None = None
-        self._overlay_pages = 0
+        self._overlay_pages: dict[str | None, int] = {}
+        self._stages: dict[str, StageChanged] = {}
         self._internet_login: str | None = None
         self._feature_setups: dict[str, FeatureSetupReported] = {}
         self._requested_restart: asyncio.Task[None] | None = None
@@ -201,7 +209,8 @@ class Manager:
         """Read the configuration and create a new system (not started)."""
         self._scenario = None
         self._account = None
-        self._overlay_pages = 0
+        self._overlay_pages.clear()
+        self._stages.clear()
         self._internet_login = None
         self._feature_setups.clear()
         self._setup_finished = self._setup_record.is_finished()
@@ -324,7 +333,15 @@ class Manager:
             ],
             web_uis=web_uis,
             account=self._account,
-            overlay_pages=self._overlay_pages,
+            overlays=self._overlays(),
+            stages=[
+                StageInfo(
+                    stage=s.stage,
+                    running=None if s.running is None else _show_info(s.running),
+                    waiting=[_show_info(show) for show in s.waiting],
+                )
+                for _, s in sorted(self._stages.items())
+            ],
             internet_login=self._internet_login,
             feature_setups=[
                 FeatureSetupInfo(feature=s.feature, title=s.title, ready=s.ready)
@@ -357,6 +374,37 @@ class Manager:
         if (setup := self._feature_setups.get(feature)) is None:
             raise AdminAreaUnavailableError(f"The feature {feature!r} has no setup")
         return web.operator_link(setup.page)
+
+    def _overlays(self) -> list[OverlayInfo]:
+        if self.system is None:
+            return []
+        service = self.system.overlay
+        port = service.bound_port or service.settings.port
+        base = local_url(service.settings.host, port)
+        general = OverlayInfo(
+            key=None,
+            title="General overlay",
+            url=base,
+            pages=self._overlay_pages.get(None, 0),
+            stage=None,
+        )
+        return [
+            general,
+            *(
+                OverlayInfo(
+                    key=overlay.key,
+                    title=overlay.title,
+                    url=f"{base.rstrip('/')}{overlay.path}",
+                    pages=self._overlay_pages.get(overlay.key, 0),
+                    stage=overlay.config.stage,
+                )
+                for overlay in service.feature_overlays()
+            ),
+        ]
+
+    async def cancel_show(self, stage: str, show: str) -> None:
+        """End what is on ``stage``, if it is still ``show``."""
+        await self._require_system().bus.publish(CancelShow(stage=stage, show=show))
 
     def _web_uis(self) -> list[WebUiInfo]:
         if self.system is None:
@@ -406,6 +454,7 @@ class Manager:
             (ScenarioChanged, self._on_scenario),
             (BroadcasterIdentified, self._on_account),
             (OverlayPagesChanged, self._on_overlay_pages),
+            (StageChanged, self._on_stage),
             (PlayerLoggedIn, self._on_player_login),
             (OperatorPromptRaised, self._on_prompt_raised),
             (OperatorPromptCleared, self._on_prompt_cleared),
@@ -417,7 +466,7 @@ class Manager:
         ]
 
     async def _on_message(self, message: Message) -> None:
-        if isinstance(message, LiveCueUpdated):
+        if isinstance(message, (LiveCueUpdated, OverlayUpdated)):
             return  # several per second while one is shown: they would push out all the rest
         self.emit(
             MessageEntry(
@@ -435,9 +484,10 @@ class Manager:
             if event.service == TwitchGateway.name:
                 self._account = None
             if self.system is not None and event.service == self.system.overlay.name:
-                self._overlay_pages = 0
+                self._overlay_pages.clear()
             if self.system is not None and event.service == self.system.game.name:
                 self._feature_setups.clear()
+                self._stages.clear()
         self._publish_state()
 
     async def _on_connection_state(self, event: ConnectionStateChanged) -> None:
@@ -455,7 +505,13 @@ class Manager:
         self._publish_state()
 
     async def _on_overlay_pages(self, event: OverlayPagesChanged) -> None:
-        self._overlay_pages = event.count
+        self._overlay_pages[event.overlay] = event.count
+        self._publish_state()
+
+    async def _on_stage(self, event: StageChanged) -> None:
+        if self.system is None or self.system.supervisor.state(self.system.game.name) != "running":
+            return  # what is left is announced while the game stops
+        self._stages[event.stage] = event
         self._publish_state()
 
     async def _on_player_login(self, event: PlayerLoggedIn) -> None:
@@ -672,3 +728,7 @@ class UiLogHandler(logging.Handler):
                 self._loop.call_soon_threadsafe(self._manager.emit, update)
         except Exception:  # logging must never raise; the loop may be closed at exit
             self.handleError(record)
+
+
+def _show_info(show: StageShow) -> ShowInfo:
+    return ShowInfo(show=show.show, title=show.title, overlay=show.overlay, since=show.since)

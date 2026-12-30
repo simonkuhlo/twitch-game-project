@@ -17,9 +17,11 @@ from tg_contracts import (
     ActionTriggered,
     BroadcasterIdentified,
     BroadcasterRequested,
+    CancelShow,
     CompleteRedemption,
     CurrentScenarioRequested,
     CurrentSceneRequested,
+    OverlaysRequested,
     PlayerLoggedIn,
     RestartSystem,
     ScenarioChanged,
@@ -35,9 +37,13 @@ from tg_runtime import (
     EventBus,
     FeatureContext,
     LoadedFeature,
+    ShowCancelledError,
+    StageBusyError,
+    Stages,
     Subscription,
     log_context,
     run_forever,
+    stages_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,8 +60,11 @@ class GameHost:
         *,
         data_dir: Path,
         web: PlayerWeb | None = None,
+        stages: Stages | None = None,
     ) -> None:
+        """``stages``: omitted, it has those of the features' overlays."""
         self._bus = bus
+        self.stages = stages or Stages(bus, stages_of(features))
         self._web = web
         self._data_dir = data_dir
         self._features = features
@@ -104,7 +113,10 @@ class GameHost:
                 self._bus.subscribe(SceneChanged, self._on_scene_changed),
                 self._bus.subscribe(CurrentScenarioRequested, self._on_scenario_requested),
                 self._bus.subscribe(BroadcasterIdentified, self._on_broadcaster_identified),
+                self._bus.subscribe(CancelShow, self._on_cancel_show),
+                self._bus.subscribe(OverlaysRequested, self._on_overlays_requested),
             ]
+            self.stages.announce()
             logger.info("Game host ready with actions: %s", ", ".join(self._handlers) or "none")
             contributions = [c.web_contribution for c in contexts if c.web_contribution is not None]
             admin = [c.admin_contribution for c in contexts if c.admin_contribution is not None]
@@ -134,6 +146,7 @@ class GameHost:
             await asyncio.gather(*self._announcements, return_exceptions=True)
             for context in contexts:
                 await context.close()
+            self.stages.close()  # what other tasks still show, e.g. action handlers
             self._contexts = []
             self._handlers.clear()
             self._scenario = None
@@ -161,6 +174,7 @@ class GameHost:
             data_dir=self._data_dir,
             page_url=page_url,
             on_switched=self._on_switched,
+            stages=self.stages,
         )
 
     def _set_up(self, feature: LoadedFeature[Any], context: FeatureContext[Any]) -> None:
@@ -184,6 +198,14 @@ class GameHost:
 
     async def _on_restart(self, requested_by: str) -> None:
         await self._bus.publish(RestartSystem(requested_by=requested_by))
+
+    # --- Stages ------------------------------------------------------------
+
+    async def _on_cancel_show(self, command: CancelShow) -> None:
+        self.stages.cancel(command.stage, command.show)
+
+    async def _on_overlays_requested(self, _: OverlaysRequested) -> None:
+        self.stages.announce()
 
     # --- Scenarios ---------------------------------------------------------
 
@@ -258,8 +280,11 @@ class GameHost:
         logger.info("%s triggered %s", event.viewer.display_name, event.action)
         try:
             await handler(event)
-        except Exception:
-            logger.exception("Handler of %s failed", event.action)
+        except Exception as error:
+            if isinstance(error, (ShowCancelledError, StageBusyError)):
+                logger.info("%s ended early: %s", event.action, error)
+            else:
+                logger.exception("Handler of %s failed", event.action)
             if event.redemption_id is not None:
                 # Refund, or the redemption would wait in the queue forever. If the handler
                 # completed it before failing, the gateway ignores this second completion.

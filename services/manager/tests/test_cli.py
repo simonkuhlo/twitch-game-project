@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from tg_contracts import Event, LiveCueEnded, LiveCueStarted, LiveCueUpdated
+from tg_contracts import (
+    Event,
+    LiveCueEnded,
+    LiveCueStarted,
+    LiveCueUpdated,
+    OverlayReported,
+    OverlayUpdated,
+)
 from tg_manager.api import MessageEntry
 from tg_manager.cli import safe_console, serve
 from tg_manager.config_cli import config_parser, run_config
@@ -222,3 +229,35 @@ async def test_the_dev_console_controls_the_countdown(
     names = [entry.name for entry in manager.history if isinstance(entry, MessageEntry)]
     assert "LiveCueStarted" in names
     assert "LiveCueUpdated" not in names, "too many for the Events page"
+
+
+async def test_the_dev_console_controls_the_demo(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    lines: asyncio.Queue[str | None] = asyncio.Queue()
+    monkeypatch.setattr("tg_manager.cli._stdin_lines", lambda: lines)
+    seen: list[OverlayReported | OverlayUpdated] = []
+
+    async def record(event: Event) -> None:
+        if not isinstance(event, OverlayReported | OverlayUpdated):
+            return
+        if event.overlay == "overlay.demo" and (isinstance(event, OverlayUpdated) or event.state):
+            seen.append(event)
+            if isinstance(event, OverlayReported):  # it is shown now
+                for line in ("demo pause", "demo continue", "demo 0", "demo end", "quit"):
+                    lines.put_nowait(line)
+
+    manager.observe(Event, record)
+    lines.put_nowait("demo 90")
+    async with asyncio.timeout(20):
+        await serve(manager, dev_console=True)
+
+    shown, paused, resumed = seen
+    assert isinstance(shown, OverlayReported)
+    assert shown.state["seconds"] == 90
+    assert isinstance(paused, OverlayUpdated)
+    assert paused.changes == {"paused": True}
+    assert isinstance(resumed, OverlayUpdated)
+    assert capsys.readouterr().out.count("Use 'demo") == 1
+    names = [entry.name for entry in manager.history if isinstance(entry, MessageEntry)]
+    assert "OverlayUpdated" not in names, "too many for the Events page"

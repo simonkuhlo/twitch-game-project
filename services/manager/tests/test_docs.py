@@ -25,7 +25,14 @@ from tg_manager.manager import LogSettings, ManagerSettings, SandboxSettings
 from tg_manager.system import AppSettings, FeaturesSection, StorageSection
 from tg_obs_gateway import ObsSettings
 from tg_overlay import OverlaySettings
-from tg_runtime import ActionConfig, CueConfig, FeatureDefinition, discover_features
+from tg_runtime import (
+    ActionConfig,
+    CueConfig,
+    FeatureDefinition,
+    LiveCueConfig,
+    OverlayConfig,
+    discover_features,
+)
 from tg_runtime.settings import read_toml
 from tg_twitch_gateway import TwitchSettings
 
@@ -66,6 +73,8 @@ def fields(model: type[BaseModel]) -> list[str]:
         ScenarioConfig,
         ActionConfig,
         CueConfig,
+        LiveCueConfig,
+        OverlayConfig,
         ChannelPointTrigger,
         ChatCommandTrigger,
     ],
@@ -96,6 +105,7 @@ def test_every_feature_is_documented(key: str):
         + [f"{key}.{name}" for name in defaults.get("actions", {})]
         + [f"{key}.{name}" for name in defaults.get("cues", {})]
         + [f"{key}.{name}" for name in defaults.get("live_cues", {})]
+        + [f"{key}.{name}" for name in defaults.get("overlays", {})]
     )
     assert undocumented(expected, *feature_pages(readme.parent)) == []
     assert undocumented([key], DOCS / "README.md") == [], "add the feature to docs/README.md"

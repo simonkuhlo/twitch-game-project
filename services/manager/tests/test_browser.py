@@ -69,6 +69,11 @@ def test_the_guided_setup_from_start_to_finish(
     page.get_by_role("button", name="Add to OBS").click()
     expect(page.get_by_text("The overlay was added to Lobby.")).to_be_visible()
     [created] = fake_obs.created
+    page.locator("label", has_text="Overlay").locator("select").first.select_option("Toy shelf")
+    page.get_by_role("button", name="Add to OBS").click()
+    expect(page.get_by_text("“Toy shelf” was added to Lobby.")).to_be_visible()
+    assert fake_obs.created[-1]["inputName"] == "Game overlay - Toy shelf"
+
     overlay = page.context.new_page()  # what OBS would open
     overlay.goto(created["inputSettings"]["url"])
     expect(step("Add the overlay")).to_have_class("done")
@@ -428,3 +433,15 @@ def test_dashboard_offers_links_to_other_web_uis(live: RunningSystem, page: Page
     expect(player).to_be_visible()
     expect(overlay).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))
     expect(player).to_have_attribute("href", re.compile(r"http://localhost:\d+/$"))
+
+
+def test_the_dashboard_shows_which_overlays_are_open(live: RunningSystem, page: Page):
+    page.goto(live.manager_url)
+    expect(page.locator('[data-stage="main"]')).to_contain_text("free")
+    shelf = page.locator(".overlay").filter(has_text="Toy shelf")
+    expect(shelf).to_contain_text("not open")
+    opened = page.context.new_page()
+    opened.goto(f"{live.overlay_url}/o/toys/shelf")
+    expect(shelf).not_to_contain_text("not open")
+    opened.close()
+    expect(shelf).to_contain_text("not open")

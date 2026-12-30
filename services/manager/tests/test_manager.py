@@ -552,3 +552,48 @@ async def test_snapshot_exposes_web_ui_links(manager: Manager):
         ("Overlay", "http://localhost:0/"),
         ("Player page", "http://localhost:0/"),
     ]
+
+
+async def test_the_state_has_the_overlays_and_the_stages(client: httpx2.AsyncClient):
+    state = (await client.get("/api/state")).json()
+    assert (state["overlays"], state["stages"]) == ([], []), "nothing is built yet"
+
+    await client.post("/api/system/start")
+    async with asyncio.timeout(20):
+        while not (state := (await client.get("/api/state")).json())["stages"]:  # noqa: ASYNC110
+            await asyncio.sleep(0.02)
+    general, shelf = state["overlays"]
+    assert (general["key"], general["stage"], general["pages"]) == (None, None, 0)
+    assert shelf["key"] == "toys.shelf"
+    assert shelf["title"] == "Toy shelf"
+    assert shelf["url"] == f"{general['url']}o/toys/shelf"
+    assert shelf["stage"] == "main"
+    assert state["stages"] == [{"stage": "main", "running": None, "waiting": []}]
+
+    stopped = (await client.post("/api/services/game/stop")).json()
+    assert stopped["stages"] == []
+
+
+async def test_cancelling_a_show_starts_the_next(client: httpx2.AsyncClient, manager: Manager):
+    await client.post("/api/system/start")
+    assert manager.system is not None
+    for _ in range(2):
+        manager.system.demo.start(60)
+
+    async def running(title: str) -> dict[str, Any]:
+        while True:
+            for stage in (await client.get("/api/state")).json()["stages"]:
+                if stage["running"] is not None and stage["running"]["title"] == title:
+                    return stage
+            await asyncio.sleep(0.02)
+
+    async with asyncio.timeout(20):
+        first = await running("Demo 1")
+        assert [show["title"] for show in first["waiting"]] == ["Demo 2"]
+        body = {"show": first["running"]["show"]}
+        assert (await client.post("/api/stages/main/cancel", json=body)).status_code == 200
+        second = await running("Demo 2")
+        # A second click comes too late, and doesn't hit the next one.
+        assert (await client.post("/api/stages/main/cancel", json=body)).status_code == 200
+        await asyncio.sleep(0.1)
+        assert await running("Demo 2") == second

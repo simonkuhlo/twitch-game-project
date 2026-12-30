@@ -94,6 +94,35 @@ class FeatureSetupInfo(_Wire):
     ready: bool
 
 
+class OverlayInfo(_Wire):
+    """An overlay a streamer can add to OBS."""
+
+    key: str | None
+    """``<feature>.<overlay>``. ``None``: the general overlay."""
+    title: str
+    url: str
+    pages: int
+    """Open pages of it (OBS Browser Sources, browser tabs)."""
+    stage: str | None
+    """``None`` for the general overlay, which has none."""
+
+
+class ShowInfo(_Wire):
+    """Something that has a stage, or waits for it."""
+
+    show: str
+    title: str
+    overlay: str
+    since: datetime
+
+
+class StageInfo(_Wire):
+    stage: str
+    running: ShowInfo | None
+    waiting: list[ShowInfo]
+    """In the order they get their turn."""
+
+
 class StateSnapshot(_Wire):
     type: Literal["state"] = "state"
     system: SystemInfo
@@ -103,8 +132,10 @@ class StateSnapshot(_Wire):
     web_uis: list[WebUiInfo]
     account: AccountInfo | None
     """``None`` while no gateway is signed in."""
-    overlay_pages: int
-    """Open overlay pages (OBS Browser Sources, browser tabs)."""
+    overlays: list[OverlayInfo]
+    """The general overlay first, then those of the features. Empty if no system is built."""
+    stages: list[StageInfo]
+    """By name; empty while the game isn't running."""
     internet_login: str | None
     """Who logged in to the player page at its internet address last, since the system was
     built. ``None``: nobody yet."""
@@ -238,6 +269,14 @@ class ImportAllResult(_Wire):
     applied: bool
 
 
+# --- stages --------------------------------------------------------------------------
+
+
+class CancelRequest(BaseModel):
+    show: str
+    """Another show that has the stage by now is left alone."""
+
+
 # --- guided setup --------------------------------------------------------------------
 
 
@@ -301,6 +340,8 @@ class FallbackRequest(BaseModel):
 
 class OverlayRequest(BaseModel):
     scene: str
+    overlay: str | None = None
+    """``<feature>.<overlay>``. Omitted: the general overlay."""
 
 
 class OverlayResult(_Wire):

@@ -21,6 +21,7 @@ const TWITCH_SECURITY = "https://www.twitch.tv/settings/security";
 const CLIENT_ID = /^[A-Za-z0-9]{5,64}$/;
 
 const service = (/** @type {StateSnapshot} */ state, name) => state.services.find((s) => s.name === name);
+const overlayOpen = (/** @type {StateSnapshot} */ state) => state.overlays.some((o) => o.key === null && o.pages > 0);
 const connected = (state, name) =>
   service(state, name)?.connections.some((c) => c.state === "connected") ?? false;
 
@@ -32,7 +33,7 @@ const connected = (state, name) =>
 const STEPS = [
   { key: "obs", title: "Connect OBS", component: ObsStep, done: ({ state }) => connected(state, "obs") },
   { key: "scenes", title: "Choose scenes", component: ScenesStep, done: scenesChosen },
-  { key: "overlay", title: "Add the overlay", component: OverlayStep, done: ({ state }) => state.overlay_pages > 0 },
+  { key: "overlay", title: "Add the overlay", component: OverlayStep, done: ({ state }) => overlayOpen(state) },
   { key: "twitch", title: "Connect Twitch", component: TwitchStep, done: ({ state }) => state.account !== null },
   { key: "features", title: "Set up the features", component: FeaturesStep, shown: ({ state }) => state.feature_setups.length > 0,
     done: ({ state }) => state.feature_setups.every((f) => f.ready) },
@@ -184,20 +185,31 @@ function ScenesStep(/** @type {StepProps} */ { state, details, scenes, reload })
 
 function OverlayStep(/** @type {StepProps} */ { state, scenes }) {
   const [picked, setPicked] = useState("");
+  const [key, setKey] = useState(/** @type {string | null} */ (null)); // null: the general overlay
   const [outcome, setOutcome] = useState("");
   const [problem, guarded] = useProblem();
   const scene = picked || scenes?.current || scenes?.scenes[0] || "";
-  const url = state.web_uis.find((ui) => ui.name === "Overlay")?.url;
+  const overlay = state.overlays.find((o) => o.key === key) ?? state.overlays[0];
+  const url = overlay?.url;
+  const named = overlay?.key ? `“${overlay.title}”` : "The overlay";
   const messages = {
-    added: `The overlay was added to ${scene}.`,
-    reused: `The overlay you already had in another scene now shows in ${scene} too.`,
-    exists: `${scene} already has the overlay. Nothing was changed.`,
+    added: `${named} was added to ${scene}.`,
+    reused: `${named}, which you already had in another scene, now shows in ${scene} too.`,
+    exists: `${scene} already has ${overlay?.key ? named : "the overlay"}. Nothing was changed.`,
   };
   return html`
     <p>The overlay is a transparent page that shows what happens in the game on your stream.</p>
-    ${state.overlay_pages > 0
+    ${overlayOpen(state)
       ? html`<${Status} tone="ok">The overlay is open and connected to the game.<//>`
       : html`<${Status}>No overlay is open yet. OBS opens it once a scene with it is shown.<//>`}
+    ${state.overlays.length > 1 && html`
+      <p>Some features have overlays of their own, so you can place each of them where you like. Add every one you want to use.</p>
+      <label class="input">Overlay
+        <select value=${overlay?.key ?? ""} onChange=${(e) => { setKey(e.currentTarget.value || null); setOutcome(""); }}>
+          ${state.overlays.map((o) => html`
+            <option value=${o.key ?? ""}>${o.title}${o.pages ? " (open)" : ""}</option>`)}
+        </select>
+      </label>`}
     ${scenes ? html`
       <label class="input">Add it to this scene
         <select value=${scene} onChange=${(e) => { setPicked(e.currentTarget.value); setOutcome(""); }}>
@@ -206,7 +218,7 @@ function OverlayStep(/** @type {StepProps} */ { state, scenes }) {
       </label>
       <${ActionButton} class="primary" action=${guarded(async () => {
         setOutcome("");
-        setOutcome((await api("POST", "/api/setup/obs/overlay", { scene })).outcome);
+        setOutcome((await api("POST", "/api/setup/obs/overlay", { scene, overlay: overlay?.key ?? null })).outcome);
       })}>Add to OBS<//>
       <p class="muted">This adds one Browser Source to the scene, in the size of your stream. Nothing else in OBS
         changes. Repeat it for every scene that should show the overlay.</p>`
@@ -358,9 +370,9 @@ function FinishStep(/** @type {StepProps} */ props) {
   const [problem, guarded] = useProblem();
   return html`
     <p>Play a test and look at OBS: a message appears on the overlay for a few seconds.</p>
-    ${state.overlay_pages === 0 && html`
+    ${!overlayOpen(state) && html`
       <${Status} tone="warn">No overlay is open, so there is nothing to see it on. In OBS, show a scene that has the overlay.<//>`}
-    <${ActionButton} class="primary" disabled=${state.overlay_pages === 0} action=${guarded(async () => {
+    <${ActionButton} class="primary" disabled=${!overlayOpen(state)} action=${guarded(async () => {
       await api("POST", "/api/setup/test-cue");
       setPlayed(true);
     })}>Play a test<//>

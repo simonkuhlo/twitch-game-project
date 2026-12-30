@@ -2,12 +2,10 @@
 // template.js for what they can contain). Live cues are drawn by scripts, see live.js.
 
 import { renderTemplate } from "/static/common/template.js";
+import { connect } from "./connection.js";
 import { LiveCues } from "./live.js";
 
 const stage = document.getElementById("stage");
-const status = document.getElementById("status");
-const debug = new URLSearchParams(location.search).has("debug");
-document.body.classList.toggle("debug", debug);
 const live = new LiveCues(stage);
 
 async function play(message) {
@@ -28,24 +26,10 @@ async function play(message) {
   setTimeout(() => element.remove(), message.duration_ms);
 }
 
-function connect() {
-  const socket = new WebSocket(`ws://${location.host}/ws`);
-  socket.addEventListener("open", () => {
-    status.hidden = true;
-  });
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
+connect("/ws", {
+  onMessage(message) {
     if (message.type === "cue") play(message).catch(console.error);
     else live.receive(message);
-  });
-  socket.addEventListener("close", () => {
-    live.disconnected();
-    if (debug) {
-      status.textContent = "Disconnected, retrying…";
-      status.hidden = false;
-    }
-    setTimeout(connect, 1000);
-  });
-}
-
-connect();
+  },
+  onLost: () => live.disconnected(),
+});

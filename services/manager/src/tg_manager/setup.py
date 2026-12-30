@@ -135,7 +135,8 @@ class Setup:
         if name not in self._manager.store.load("scenarios", ScenariosSettings).scenarios:
             raise SetupError(f"There is no scenario {name!r}")
 
-    async def add_overlay(self, scene: str) -> OverlayOutcome:
+    async def add_overlay(self, scene: str, key: str | None = None) -> OverlayOutcome:
+        """``key``: a feature overlay; ``None``: the general one."""
         self._refuse_in_sandbox()
         system = self._manager.system
         if system is None:
@@ -148,8 +149,15 @@ class Setup:
                 "OBS runs on another computer: add the Browser Source by hand, with an address "
                 "of this computer that OBS can reach"
             )
-        outcome = await add_overlay(obs, scene=scene, url=f"http://127.0.0.1:{port}/")
-        logger.info("Overlay in OBS scene %r: %s", scene, outcome)
+        path, title = "/", None
+        if key is not None:
+            found = {o.key: o for o in overlay.feature_overlays()}.get(key)
+            if found is None:
+                raise SetupError(f"There is no overlay {key!r}")
+            path, title = found.path, found.title
+        url = f"http://127.0.0.1:{port}{path}"
+        outcome = await add_overlay(obs, scene=scene, url=url, title=title)
+        logger.info("%s in OBS scene %r: %s", title or "Overlay", scene, outcome)
         return outcome
 
     # --- Twitch --------------------------------------------------------------------------

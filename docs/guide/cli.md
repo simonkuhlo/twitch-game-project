@@ -71,6 +71,8 @@ Like `run` (manager UI included), plus an interactive console for triggering act
 | `scene <name>` | Pretend OBS switched to scene `<name>` (spaces allowed), then show the status |
 | `countdown [seconds]` | Show a [countdown](overlay.md#trying-it-the-countdown) in the overlay (30 seconds if omitted), to try live cues |
 | `countdown pause`, `continue` or `end` | Pause it, let it go on, or remove it |
+| `demo [seconds]` | Show a countdown on the [demo overlay](overlay.md#trying-it-the-demo) (10 seconds if omitted), to try feature overlays and stages. Several take turns |
+| `demo pause`, `continue` or `end` | Pause the one that is shown, let it go on, or end it |
 | `status` | Show the active scenario and the actions available in it |
 | `actions` | List all enabled actions, available or not |
 | `help` | Show the command list |
@@ -224,6 +226,9 @@ Useful messages:
 | `No configured cue ...` | A feature asked for a cue that has no `[cues.*]` entry |
 | `No configured live cue ...` | A feature started a live cue that has no `[live_cues.*]` entry |
 | `The script ... of the live cue ... is missing` | There is no such file in the feature's assets or the override folder, so the cue isn't shown |
+| `The script ... of the overlay ... is missing` | The same for a [feature overlay](overlay.md#feature-overlays): its page stays empty |
+| `'...' started, but no page of the overlay ... is open` | A feature shows something on an overlay of its own that nobody sees: add it to OBS (guided setup), or check its Browser Source |
+| `... ended early: ...` | A show was cancelled on the dashboard, or its [stage](overlay.md#stages) wasn't free in time. A channel point redemption is refunded |
 | `An overlay page can't keep up; disconnecting it` | The page hangs, e.g. because OBS is overloaded. It connects again by itself |
 
 `uvicorn.error` is the name of the web server's general logger (overlay and manager UI); its messages are not necessarily errors.

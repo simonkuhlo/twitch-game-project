@@ -310,3 +310,15 @@ def test_the_same_overlay_page_is_recognised():
     assert not same_page("http://192.168.1.5:8090/", OVERLAY)
     assert not same_page("", OVERLAY)
     assert not same_page("http://x:port/", OVERLAY)
+
+
+async def test_several_overlays_are_sources_of_their_own():
+    obs = FakeObs(scene="Lobby")
+    fights = f"{OVERLAY}o/cards/fights"
+    async with serving(obs) as settings:
+        assert await add_overlay(settings, scene="Lobby", url=OVERLAY) == "added"
+        for outcome in ("added", "exists"):
+            added = await add_overlay(settings, scene="Lobby", url=fights, title="Fights")
+            assert added == outcome
+    assert obs.scenes["Lobby"] == ["Game overlay", "Game overlay - Fights"]
+    assert obs.inputs["Game overlay - Fights"]["settings"]["url"] == fights

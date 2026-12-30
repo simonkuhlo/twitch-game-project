@@ -9,9 +9,10 @@ from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect
 
 from tg_contracts import PlayCue
+from tg_overlay.broadcaster import MAX_WAITING, Broadcaster
 from tg_overlay.cues import CueMessage, CueResolver
 from tg_overlay.live import LiveCues
-from tg_overlay.server import MAX_WAITING, Broadcaster, create_app
+from tg_overlay.server import create_app
 from tg_runtime import (
     AssetResolver,
     ConfigStore,
