@@ -109,7 +109,7 @@ render(html`<${App} />`, document.getElementById("app"));
 
 
 async def show_nothing(
-    *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+    *, result: CombatResult, sides: Sequence[Sequence[Combatant]], replay: ReplaySettings
 ) -> None:
     """Stands in for the overlay."""
 

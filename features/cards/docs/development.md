@@ -29,14 +29,17 @@ src/tg_feature_cards/
                   (admin.py: what they share)
   duels/          stream.py connects the parts: matchmaking.py: finding an opponent; waiting.py:
                   unanswered challenges and their refunds; fight.py: the fight and its result;
-                  queue.py: the replay queue; stats.py: the stats commands; chat.py: what they read
+                  queue.py: replays taking turns on the stage; stats.py: the stats commands; chat.py: what they read
                   from chat; settings.py: settings and texts; replay.py: a fight's timeline → the
                   data of the `cards.duel` cue; history.py: fought duels for the pages
   bosses/         stream.py connects the parts: scenes.py: opens, pauses and continues it with the
-                  scene; fight.py: a boss fight from sign-up to result; stage.py: what the overlay shows of
-                  it, the data of the `cards.boss_fight` live cue; history.py: fought boss
+                  scene; fight.py: a boss fight from sign-up to result; show.py: what the
+                  combat overlay shows of it; history.py: fought boss
                   fights for the admin area; setup.py: who fights in the next one; status.py: the current one for the admin area;
                   settings.py: settings and texts
+  combat_overlay/ the `cards.combat` overlay, for every kind of fight: description.py: the state and
+                  events of a fight; show.py: a fight on the overlay while it has the stage. Its scripts
+                  are in assets/overlays/
   admin/          the rest of the admin area's API, one module per tool: players.py, boss_fight.py,
                   balancing.py, simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command

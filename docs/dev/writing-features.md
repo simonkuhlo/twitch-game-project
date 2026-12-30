@@ -98,7 +98,7 @@ The [manager UI](../guide/manager.md#settings) builds its settings form from the
 
 ## 3. Write `defaults.toml`
 
-It has to contain an `[actions.*]` entry for every action a `[cues.*]` or `[live_cues.*]` entry for every cue the code uses, and an `[overlays.*]` entry for every overlay of its own. Otherwise `ctx.action`, `ctx.play_cue`, `ctx.start_live_cue` and `ctx.overlay` raise a `ConfigError`.
+It has to contain an `[actions.*]` entry for every action, a `[cues.*]` entry for every cue the code uses, and an `[overlays.*]` entry for every overlay of its own. Otherwise `ctx.action`, `ctx.play_cue` and `ctx.overlay` raise a `ConfigError`.
 
 ```toml
 [settings]
@@ -118,32 +118,9 @@ The file format is described in [Configuration → Feature files](../guide/confi
 
 Put templates in `assets/cues/` and media next to them. Template syntax and rules are in [Overlay → Templates](../guide/overlay.md#templates). Prefix CSS classes with the feature key. Take colours and fonts from the shared [theme](../guide/overlay.md#theme) (`--tg-*` variables, `.tg-panel`) instead of defining a palette of your own, and keep a larger cue's style in its own include (`cues/<cue>-style.html`, no placeholders) next to its markup.
 
-### Live cues
-
-For something that changes while it is shown and has no fixed end, use a live cue: a `[live_cues.<name>]` entry with a `script` instead of a template. How to write the script is in [Overlay → Live cues](../guide/overlay.md#live-cues). In Python:
-
-```python
-watch = Stopwatch()  # from tg_runtime; only if the cue goes along with time
-cue = await ctx.start_live_cue(
-    "fight", clock=watch.clock(), fighters={"ann": {"name": "Ann", "health": 100}}
-)
-await cue.update({"fighters": {"ann": {"health": 80}}}, events=[{"t": 3.2, "hit": "ann"}])
-watch.pause()
-await cue.update(clock=watch.clock())
-await cue.end({"winner": "Boss"})
-```
-
-- The **state** has to be enough to draw the cue at any time: a page opened later gets only that. Keep its size bounded; don't collect a history in it.
-- `update` takes **changes**, not the whole state. They are a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7396): tables are merged key by key, `None` removes a key, lists are replaced. So give things that change one by one a key each (`fighters.ann`) instead of putting them in a list.
-- **Events** are for effects and are not kept. Give them the time they happened, so the script can show them with `clock.at`.
-- The **clock** runs on by itself on the page. Send it when it is paused or goes on, and with regular updates to stay exact.
-- Live cues that are still open end when the game host stops.
-
-The overlay's countdown (`services/overlay/src/tg_overlay/countdown.py` and `assets/cues/countdown.js`) is a complete small example.
-
 ### An overlay of its own
 
-For something big, or something that is always there, give the feature a page of its own: an `[overlays.<name>]` entry with a `script`. The streamer adds it to OBS as a source of its own. How to write the script, and the kit's building blocks for it, are in [Overlay → Feature overlays](../guide/overlay.md#feature-overlays). In Python:
+A cue is for a short message whose end is known when it starts. For something that changes while it is shown, something big, or something that is always there, give the feature a page of its own: an `[overlays.<name>]` entry with a `script`. The streamer adds it to OBS as a source of its own. How to write the script, and the kit's building blocks for it, are in [Overlay → Feature overlays](../guide/overlay.md#feature-overlays). In Python:
 
 ```python
 overlay = ctx.overlay("fight")  # the same object every time
@@ -162,7 +139,11 @@ async def duel(a: Player, b: Player) -> None:
             await overlay.clear()
 ```
 
-- **State, changes, events and clock** work as for [live cues](#live-cues). `show` replaces everything and may start the clock at 0 again; `clear` shows nothing. The page stays open and its script loaded, so there is nothing to start or end.
+- `show` replaces everything and may start the clock at 0 again; `clear` shows nothing.
+- The **state** has to be enough to draw everything at any time: a page opened later gets only that. Keep its size bounded; don't collect a history in it.
+- `update` takes **changes**, not the whole state. They are a [JSON merge patch](https://www.rfc-editor.org/rfc/rfc7396): tables are merged key by key, `None` removes a key, lists are replaced. So give things that change one by one a key each (`fighters.ann`) instead of putting them in a list.
+- **Events** are for effects and are not kept. Give them the time they happened, so the script can show them with `clock.at`.
+- The **clock** (a `Stopwatch`, only for something that goes along with time) runs on by itself on the page. Send it when it is paused or goes on, and with regular updates to stay exact.
 - The overlay keeps the state itself, also while the overlay service is stopped, and is cleared when the game host stops.
 
 **Book the stage** (`ctx.stage`) before you show something that others must not cover. It waits until the [stage](../guide/overlay.md#stages) of that overlay is free, and keeps it until the block ends. Features don't have to know about each other for that: the streamer decides which overlays share a stage.
@@ -171,6 +152,7 @@ async def duel(a: Player, b: Player) -> None:
 - `max_wait=…` raises `StageBusyError` if the stage isn't free in that many seconds (`0`: right now). Let it out of an action handler, and the redemption is refunded. `ctx.stage_is_busy("fight")` only asks, e.g. to tell the viewer that it takes a moment.
 - The streamer can **cancel** a show. The block sees `asyncio.CancelledError` where it waits, so clean up with `finally`, and don't swallow the error. Behind the block it is a `ShowCancelledError`: catch it there if the task goes on, e.g. in a queue, or if something has to be refunded. In a handler or in `ctx.spawn` it needs no handling: it is only a line in the log.
 - Take what belongs to the show (a fee, a reward) into account: everything after the `async with` is skipped when it was cancelled.
+- A cue can take part in this, too: book the stage of an overlay, play the cue, wait as long as it takes, and take it away with `ctx.stop_cue` if the show is cancelled. The cards feature does that with its duels (`features/cards/src/tg_feature_cards/duels/queue.py`).
 - A task can have only one stage at a time. Booking a second one raises a `RuntimeError`.
 - Don't book the stage for something that is always there, or no other feature gets a turn. Its script can make room in `stage(taken)`.
 
@@ -196,7 +178,7 @@ If a line is right as it is, e.g. a colour that is data and not a look, say why 
 | `ctx.action(name, handler)` | Register the handler for `[actions.<name>]`. The handler receives `ActionTriggered` |
 | `ctx.switch_action(name, on=...)` | Make an action available or not while the game runs, see [below](#switching-actions-on-and-off) |
 | `await ctx.play_cue(name, *, duration_ms=None, **data)` | Show `[cues.<name>]` in the overlay. Data values must be JSON-compatible (lists of tables work with `{{#each}}` in templates). `duration_ms` replaces the configured duration for this one time |
-| `await ctx.start_live_cue(name, *, clock=None, **state)` | Show `[live_cues.<name>]` until it is ended; returns a `LiveCue`. See [Live cues](#live-cues) |
+| `await ctx.stop_cue(name)` | Remove `[cues.<name>]` from the overlay before its time is over |
 | `ctx.overlay(name)` | The `Overlay` of `[overlays.<name>]`: `show`, `update`, `clear`, `state`. See [above](#an-overlay-of-its-own) |
 | `async with ctx.stage(overlay, title, *, max_wait=None)`, `ctx.stage_is_busy(overlay)` | Wait for the stage of `[overlays.<overlay>]` and keep it while the block runs. `title` is what the streamer sees on the dashboard |
 | `await ctx.publish(message)` | Publish any message, e.g. `CompleteRedemption` |
@@ -488,7 +470,7 @@ If a feature needs something the context doesn't offer, extend the generic API i
 
 ## 7. Document and test
 
-- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every live cue and overlay with its state and events. Once it gets long, split it by topic into pages in `features/duel/docs/`, and keep the README as the overview that links to them, like the [cards feature](../../features/cards/README.md). Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing, or if a setting, action, cue or overlay is on none of the pages. When code or an error message points to a page, write `features/duel/docs/settings.md#a-heading`: the test checks that it exists.
+- **`features/duel/README.md`** documents the feature for users: what it does, its actions with their default triggers, every `[settings]` key, every cue with the data its template receives, and every overlay with its state and events. Once it gets long, split it by topic into pages in `features/duel/docs/`, and keep the README as the overview that links to them, like the [cards feature](../../features/cards/README.md). Add the feature to the table in [docs/README.md](../README.md). `test_docs.py` fails if the README is missing, or if a setting, action, cue or overlay is on none of the pages. When code or an error message points to a page, write `features/duel/docs/settings.md#a-heading`: the test checks that it exists.
 - **Tests**: test handlers through a `FeatureContext` with an `InMemoryBus`, without importing the game host. See `features/cards/tests/test_feature.py`. At minimum:
   - the feature is discoverable: `discover_features()["duel"] is feature`
   - the shipped defaults are valid and every cue template and every script exists

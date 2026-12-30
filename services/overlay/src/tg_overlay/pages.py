@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from tg_contracts import CueClock, OverlayReported, OverlayUpdated, StageChanged
+from tg_contracts import OverlayClock, OverlayReported, OverlayUpdated, StageChanged
 from tg_overlay.broadcaster import Broadcaster
 from tg_runtime import OverlayConfig, RunningClock, merge_patch
 
@@ -27,7 +27,7 @@ class OverlayNow(_Wire):
     buffer_ms: int
     run: str
     state: dict[str, JsonValue]
-    clock: CueClock | None
+    clock: OverlayClock | None
     stage_taken: bool
 
 
@@ -35,7 +35,7 @@ class OverlayChange(_Wire):
     type: Literal["update"] = "update"
     changes: dict[str, JsonValue]
     events: tuple[dict[str, JsonValue], ...]
-    clock: CueClock | None
+    clock: OverlayClock | None
 
 
 class StageTaken(_Wire):

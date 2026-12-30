@@ -3,6 +3,7 @@ the building blocks for scripts."""
 
 import asyncio
 import re
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, expect
 from pydantic import BaseModel
 
-from tg_contracts import CueClock
+from tg_contracts import OverlayClock, OverlayPagesChanged
 from tg_overlay import DEMO_OVERLAY, Demo, OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -62,8 +63,14 @@ class Running:
         assets = root / "feature" / "assets"
         assets.mkdir(parents=True)
         (assets / "fight.js").write_text(FIGHT, encoding="utf-8")
+        for cue in ("hi", "ho"):
+            (assets / f"{cue}.html").write_text(cue, encoding="utf-8")
         (root / "feature" / "defaults.toml").write_text(
             """
+            [cues.hi]
+            template = "hi.html"
+            [cues.ho]
+            template = "ho.html"
             [overlays.fight]
             script = "fight.js"
             buffer_ms = 200
@@ -101,7 +108,7 @@ class Running:
         return f"http://127.0.0.1:{self.service.bound_port}/o/{path}"
 
     def show(self, **state: Any) -> None:
-        self.do(self.overlay.show(state, clock=CueClock(time=0)))
+        self.do(self.overlay.show(state, clock=OverlayClock(time=0)))
 
     def close(self) -> None:
         async def stop() -> None:
@@ -270,3 +277,49 @@ def test_the_building_blocks_for_scripts(running: Running, page: Page):
     expect(page.locator("body > div > div").last).to_have_css(
         "transform", "matrix(1, 0, 0, 1, -960, -540)"
     )
+
+
+def test_the_clock_follows_the_server_and_never_goes_back(running: Running, page: Page):
+    page.goto(running.url())
+    shown = page.evaluate(
+        """async () => {
+          const { OverlayClock } = await import("/static/common/overlay-clock.js");
+          let now = 50;
+          const clock = new OverlayClock(0.5, () => now);
+          const shown = [clock.time];
+          const after = (seconds, time, running) => {
+            now += seconds;
+            if (time !== undefined) clock.sync({ time, running });
+            shown.push(Math.round(clock.time * 1000) / 1000);
+          };
+          after(0, 10, true);    // starts at the server's time, then waits for the buffer
+          after(0.5);
+          after(1);
+          after(1, 12.4, true);  // 0.1 late: a little slower now, but never back
+          after(0.1, 12.6, false);
+          after(0.2);
+          after(5);              // caught up with the pause, and stays
+          after(0, 12.6, true);  // goes on after the buffer
+          after(0.5);
+          after(1);
+          after(0, 100, true);   // a jump
+          return shown;
+        }"""
+    )
+    assert shown == [0, 10, 10, 11, 12, 12.1, 12.3, 12.6, 12.6, 12.6, 13.6, 99.5]
+
+
+def test_a_cue_can_be_stopped(running: Running, page: Page):
+    connected = threading.Event()
+
+    async def on_pages(_: OverlayPagesChanged) -> None:
+        connected.set()
+
+    running.bus.subscribe(OverlayPagesChanged, on_pages)
+    page.goto(f"http://127.0.0.1:{running.service.bound_port}/")
+    assert connected.wait(20)
+    running.do(running.ctx.play_cue("hi", duration_ms=60_000))
+    running.do(running.ctx.play_cue("ho", duration_ms=60_000))
+    expect(page.locator(".cue")).to_have_text(["hi", "ho"])
+    running.do(running.ctx.stop_cue("hi"))
+    expect(page.locator(".cue")).to_have_text(["ho"])

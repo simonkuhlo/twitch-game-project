@@ -210,49 +210,22 @@ class PlayCue(Command):
     """How long to show it; ``None``: the cue's configured ``duration_ms``."""
 
 
-class CueClock(BaseModel):
-    """The time a live cue is at. Between two messages, whoever shows it lets it run on."""
+class StopCue(Command):
+    """Ask the overlay to remove a cue before its time is over."""
+
+    cue: str
+    """Fully qualified cue key, like in :class:`PlayCue`."""
+
+
+class OverlayClock(BaseModel):
+    """The time that what an overlay shows is at. Between two messages, the page lets it run on."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     time: float
-    """Seconds. Never goes back within one live cue."""
+    """Seconds. Never goes back until something new is shown."""
     running: bool = True
     """``False``: paused at ``time``."""
-
-
-class LiveCueStarted(Event):
-    """Something that changes while it is shown and has no fixed end is on the overlay now.
-
-    Also the answer to :class:`LiveCuesRequested`, then with the state of that moment."""
-
-    live_cue: str
-    """Identifies this showing of the cue in the messages that follow."""
-    cue: str
-    """Fully qualified key: ``<feature>.<live cue>``."""
-    state: dict[str, JsonValue] = Field(default_factory=dict)
-    """Everything needed to show it. Passed to the cue's script."""
-    clock: CueClock | None = None
-
-
-class LiveCueUpdated(Event):
-    live_cue: str
-    changes: dict[str, JsonValue] = Field(default_factory=dict)
-    """Changes to the state as a JSON merge patch: tables are merged, ``None`` removes a key."""
-    events: tuple[dict[str, JsonValue], ...] = ()
-    """What happened, for effects. Not part of the state: a page opened later never gets them."""
-    clock: CueClock | None = None
-    """``None``: it runs on as before."""
-
-
-class LiveCueEnded(Event):
-    live_cue: str
-    changes: dict[str, JsonValue] = Field(default_factory=dict)
-    """Last changes to the state, e.g. a result to show at the end."""
-
-
-class LiveCuesRequested(Event):
-    """An overlay started; whoever has a live cue answers with :class:`LiveCueStarted`."""
 
 
 class OverlayReported(Event):
@@ -264,7 +237,7 @@ class OverlayReported(Event):
     """Another one whenever something new begins. Its clock starts again then."""
     state: dict[str, JsonValue] = Field(default_factory=dict)
     """Everything needed to draw it. Empty: nothing is shown."""
-    clock: CueClock | None = None
+    clock: OverlayClock | None = None
 
 
 class OverlayUpdated(Event):
@@ -276,7 +249,7 @@ class OverlayUpdated(Event):
     """Changes to the state as a JSON merge patch: tables are merged, ``None`` removes a key."""
     events: tuple[dict[str, JsonValue], ...] = ()
     """What happened, for effects. Not part of the state: a page opened later never gets them."""
-    clock: CueClock | None = None
+    clock: OverlayClock | None = None
     """``None``: it runs on as before."""
 
 

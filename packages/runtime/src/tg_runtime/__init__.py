@@ -10,6 +10,7 @@ from tg_runtime.bus import (
     Subscription,
     request,
 )
+from tg_runtime.clocks import RunningClock, Stopwatch
 from tg_runtime.features import (
     ActionConfig,
     ActionHandler,
@@ -18,14 +19,12 @@ from tg_runtime.features import (
     FeatureContext,
     FeatureDefinition,
     FeatureDemo,
-    LiveCueConfig,
     LoadedFeature,
     OverlayConfig,
     discover_features,
     load_features,
     stages_of,
 )
-from tg_runtime.live_cues import LiveCue, RunningClock, Stopwatch, merge_patch
 from tg_runtime.logs import (
     ConsoleFormatter,
     ContextFilter,
@@ -36,7 +35,7 @@ from tg_runtime.logs import (
     log_fields,
     record_fields,
 )
-from tg_runtime.overlays import Overlay
+from tg_runtime.overlays import Overlay, merge_patch
 from tg_runtime.reconnect import Backoff, ConnectionMonitor
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
@@ -109,8 +108,6 @@ __all__ = [
     "Handler",
     "InMemoryBus",
     "JsonFormatter",
-    "LiveCue",
-    "LiveCueConfig",
     "LoadedFeature",
     "LogValue",
     "NoReplyError",

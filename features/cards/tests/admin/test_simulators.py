@@ -32,11 +32,11 @@ class Previews:
         self.packs.append((viewer, pack, list(cards)))
 
     async def preview_duel(
-        self, *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+        self, *, result: CombatResult, sides: Sequence[Sequence[Combatant]], replay: ReplaySettings
     ) -> None:
         if self.full:
             raise ArenaFull("The arena is full. Try again when the current replay is done.")
-        self.duels.append((result, list(fighters)))
+        self.duels.append((result, [fighter for side in sides for fighter in side]))
         self.replays.append(replay)
 
 

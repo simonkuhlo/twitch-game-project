@@ -164,10 +164,13 @@ def setup(ctx: FeatureContext[CardsSettings]) -> None:
         )
 
     async def preview_duel(
-        *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+        *, result: CombatResult, sides: Sequence[Sequence[Combatant]], replay: ReplaySettings
     ) -> None:
+        fighters = [fighter for side in sides for fighter in side]
         cue, duration_ms = duel_cue(result, fighters, replay)
-        await duels.replays.add_preview(cue=cue, duration_ms=duration_ms)
+        a, b = (", ".join(fighter.name for fighter in side) for side in sides)
+        title = settings.duels.texts.preview_on_stage.format(a=a, b=b)
+        await duels.replays.add_preview(title=title, cue=cue, duration_ms=duration_ms)
 
     router = admin_router(
         settings,

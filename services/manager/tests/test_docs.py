@@ -29,7 +29,6 @@ from tg_runtime import (
     ActionConfig,
     CueConfig,
     FeatureDefinition,
-    LiveCueConfig,
     OverlayConfig,
     discover_features,
 )
@@ -73,7 +72,6 @@ def fields(model: type[BaseModel]) -> list[str]:
         ScenarioConfig,
         ActionConfig,
         CueConfig,
-        LiveCueConfig,
         OverlayConfig,
         ChannelPointTrigger,
         ChatCommandTrigger,
@@ -104,7 +102,6 @@ def test_every_feature_is_documented(key: str):
         fields(feature.settings_model)
         + [f"{key}.{name}" for name in defaults.get("actions", {})]
         + [f"{key}.{name}" for name in defaults.get("cues", {})]
-        + [f"{key}.{name}" for name in defaults.get("live_cues", {})]
         + [f"{key}.{name}" for name in defaults.get("overlays", {})]
     )
     assert undocumented(expected, *feature_pages(readme.parent)) == []

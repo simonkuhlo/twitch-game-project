@@ -17,7 +17,7 @@ const REFRESH_MS = 1000;
 const PHASES = {
   none: ["", "No boss fight"],
   sign_up: ["running", "Sign-up is open"],
-  waiting: ["running", "Waiting for the last duel replays"],
+  waiting: ["running", "Waiting for the stage"],
   fight: ["running", "The fight is running"],
   over: ["", "Over"],
 };

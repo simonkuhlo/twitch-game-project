@@ -20,7 +20,7 @@ class BossFightStatus(BaseModel):
     """Name of the boss, now or in the next fight; ``None``: there is no setup that works, so
     there can't be a boss fight."""
     phase: Literal["none", "sign_up", "waiting", "fight", "over"]
-    """``waiting``: for the last duel replays. ``over``: the result is shown, or it is just being
+    """``waiting``: something else has the stage. ``over``: the result is shown, or it is just being
     cancelled; the next fight is possible once this is ``none``."""
     paused: bool = False
     auto_paused: bool = False

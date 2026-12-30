@@ -17,13 +17,13 @@ from tg_contracts import (
     ActionTriggered,
     ChannelPointTrigger,
     CompleteRedemption,
-    LiveCueEnded,
-    LiveCueStarted,
-    LiveCueUpdated,
     Message,
+    OverlayReported,
+    OverlayUpdated,
     SceneChanged,
     SendChatMessage,
     ServiceStateChanged,
+    StageChanged,
     Viewer,
 )
 from tg_feature_cards import CardsSettings, feature, store
@@ -37,20 +37,28 @@ from tg_feature_cards.bosses.setup import AllyChoice, BossChoice, BossSetup
 from tg_feature_cards.bosses.stream import setup_boss_fights
 from tg_feature_cards.duels.queue import ArenaFull, ReplayQueue
 from tg_feature_cards.replies import Replies
-from tg_runtime import ConfigError, ConfigStore, FeatureContext, InMemoryBus, merge_patch
+from tg_runtime import (
+    ConfigError,
+    ConfigStore,
+    FeatureContext,
+    InMemoryBus,
+    Stages,
+    merge_patch,
+    stages_of,
+)
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
 BOB = Viewer(id="2", login="bob", display_name="Bob")
 CAROL = Viewer(id="3", login="carol", display_name="Carol")
 
 CONFIG = """
-[live_cues.boss_fight]
+[overlays.combat]
 buffer_ms = 0
 [settings]
 starter_cards = { "demo/pocket_pistol" = 1 }
 [settings.boss_fight]
 sign_up_seconds = 30
-overlay = { outro_ms = 0 }
+overlay = { outro_ms = 0, fade_ms = 0 }
 """
 """The boss has no weapon, so the viewers win. Every new player has one. The result isn't shown
 for any time, so the clock can stand still after the fight."""
@@ -95,10 +103,18 @@ class Lair:
         )
         self.clock = Clock()
         self.bus = InMemoryBus()
-        self.ctx = FeatureContext[CardsSettings](loaded, self.bus, data_dir=tmp_path / "data")
+        # Another feature's overlay is on the same stage.
+        self.stages = Stages(self.bus, {**stages_of([loaded]), "other.show": "main"})
+        self.ctx = FeatureContext[CardsSettings](
+            loaded, self.bus, data_dir=tmp_path / "data", stages=self.stages
+        )
         self.db_path = tmp_path / "data" / "cards.sqlite3"
         self.chat: list[str] = []
         self.completed: dict[str, str] = {}
+        self.stage = StageChanged(stage="main")
+
+        async def on_stage(message: StageChanged) -> None:
+            self.stage = message
 
         async def on_chat(message: SendChatMessage) -> None:
             self.chat.append(message.text)
@@ -107,6 +123,7 @@ class Lair:
             assert message.redemption_id not in self.completed, "completed twice"
             self.completed[message.redemption_id] = message.outcome
 
+        self.bus.subscribe(StageChanged, on_stage)
         self.bus.subscribe(SendChatMessage, on_chat)
         self.bus.subscribe(CompleteRedemption, on_complete)
         feature.setup(self.ctx)
@@ -135,6 +152,11 @@ class Lair:
             await self.join(viewer)
         await self.pass_time(30.1)
         await self.until_chat("begins")
+
+    def cancel_show(self) -> None:
+        """As the streamer can on the dashboard."""
+        assert self.stage.running is not None
+        assert self.stages.cancel("main", self.stage.running.show)
 
     async def twitch_stops(self) -> None:
         await self.bus.publish(ServiceStateChanged(service="twitch", state="stopping"))
@@ -437,7 +459,7 @@ async def test_the_fight_starts_after_the_last_duel_replay(make_lair: MakeLair):
     await lair.open()
     await lair.join(ALICE)
     await lair.pass_time(30)
-    await lair.until_chat("starts as soon as the last duel is over")
+    await lair.until_chat("starts as soon as the current show is over")
     await lair.join(BOB)  # signing up is still possible
     await lair.until_chat("Fighters: 2", passing=True)
 
@@ -469,8 +491,8 @@ async def test_no_previews_during_a_boss_fight():
     queue = ReplayQueue(ctx, Replies(ctx), max_waiting=3)
     queue.previews_allowed = False
     with pytest.raises(ArenaFull, match="boss fight"):
-        await queue.add_preview(cue={}, duration_ms=1)
-    assert queue.empty
+        await queue.add_preview(title="", cue={}, duration_ms=1)
+    assert not queue.full
 
 
 # --- Settings ----------------------------------------------------------------------------
@@ -580,8 +602,7 @@ async def test_allies_fight_along(make_lair: MakeLair, fights: Fights):
     lair = await make_lair(CONFIG, with_allies(ally("Rex", "demo/heirloom_rifle")))
     screen = Screen(lair)
     await lair.open()
-    assert list(screen.state["allies"]) == ["ally:1"]
-    assert screen.state["ally_label"] == "Ally"
+    assert [(ally["label"], ally["name"]) for ally in screen.role("ally")] == [("Ally", "Rex")]
     assert screen.state["count"] == "0 / 30 fighters"
     await lair.join(ALICE)
     assert [f.name for f in fights().status().fighters] == ["Alice"]
@@ -589,11 +610,11 @@ async def test_allies_fight_along(make_lair: MakeLair, fights: Fights):
     text = await lair.until_chat("Still standing", passing=True)
     assert text.endswith("Still standing: Alice.")
     await lair.until(lambda: screen.ended)
-    rex = screen.state["allies"]["ally:1"]
+    rex = screen.state["fighters"]["fighter:ally:1"]
     assert rex["name"] == "Rex"
     assert rex["health"] > 0
     assert screen.names() == ["Alice"]
-    assert "ally:1" in {e["by"] for e in screen.events if e["type"] == "attack"}
+    assert "fighter:ally:1" in {e["by"] for e in screen.events if e["type"] == "attack"}
     assert rows(lair, "SELECT player_id FROM boss_fighters") == [("1",)]
     assert rows(lair, "SELECT id FROM players") == [("1",)]
 
@@ -624,7 +645,7 @@ async def test_the_fight_is_lost_without_viewers(make_lair: MakeLair):
     assert text == "💀 Bandit King has defeated all 1 fighters."
     await lair.until(lambda: screen.ended)
     assert screen.state["outcome"] == "lost"
-    assert any(shown["alive"] for shown in screen.state["allies"].values())
+    assert any(shown["alive"] for shown in screen.role("ally"))
 
 
 async def test_too_many_allies_are_refused(make_lair: MakeLair, fights: Fights):
@@ -644,34 +665,44 @@ def test_unknown_placeholders_are_refused():
 
 
 class Screen:
-    """The live cue as the overlay gets it."""
+    """What the combat overlay gets."""
 
     def __init__(self, lair: Lair) -> None:
         self.state: dict[str, Any] = {}
+        """Stays when the fight has left."""
         self.events: list[dict[str, Any]] = []
         self.updates = 0
+        self.shown = False
         self.ended = False
 
-        async def on_start(event: LiveCueStarted) -> None:
-            assert event.cue == "cards.boss_fight"
-            self.state = event.state
-            self.ended = False
+        async def on_reported(event: OverlayReported) -> None:
+            assert event.overlay == "cards.combat"
+            self.ended = self.shown and not event.state
+            self.shown = bool(event.state)
+            self.state = event.state or self.state
 
-        async def on_update(event: LiveCueUpdated) -> None:
+        async def on_update(event: OverlayUpdated) -> None:
             self.state = merge_patch(self.state, event.changes)
             self.events += event.events
             self.updates += 1
 
-        async def on_end(event: LiveCueEnded) -> None:
-            self.state = merge_patch(self.state, event.changes)
-            self.ended = True
+        lair.bus.subscribe(OverlayReported, on_reported)
+        lair.bus.subscribe(OverlayUpdated, on_update)
 
-        lair.bus.subscribe(LiveCueStarted, on_start)
-        lair.bus.subscribe(LiveCueUpdated, on_update)
-        lair.bus.subscribe(LiveCueEnded, on_end)
+    def role(self, role: str) -> list[dict[str, Any]]:
+        fighters: list[dict[str, Any]] = list(self.state["fighters"].values())
+        return [fighter for fighter in fighters if fighter["role"] == role]
+
+    @property
+    def boss(self) -> dict[str, Any]:
+        [boss] = self.role("boss")
+        return boss
 
     def names(self) -> list[str]:
-        return [fighter["name"] for fighter in self.state["fighters"].values()]
+        return [fighter["name"] for fighter in self.role("fighter")]
+
+
+BOSS_KEY = "fighter:boss:demo/bandit_king"
 
 
 async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
@@ -681,7 +712,8 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
     assert screen.state["phase"] == "sign_up"
     assert screen.state["until"] == 30
     assert screen.state["count"] == "0 / 30 fighters"
-    assert "health" not in screen.state["boss"]
+    assert "health" not in screen.boss
+    assert screen.state["view"] == "boss_fight"
 
     await lair.pass_time(5)
     assert screen.updates == 0, "time alone is no news"
@@ -691,7 +723,7 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
 
     await lair.pass_time(25)
     await lair.until(lambda: screen.state["phase"] == "fight")
-    alice = screen.state["fighters"]["viewer:1"]
+    alice = screen.state["fighters"]["fighter:1"]
     assert alice["health"] == alice["max_health"] > 0
     assert screen.state["until"] == pytest.approx(screen.state["time"] + 300)
     await lair.join(BOB)
@@ -704,13 +736,13 @@ async def test_the_overlay_shows_the_whole_fight(make_lair: MakeLair):
     assert (screen.state["phase"], screen.state["outcome"]) == ("over", "lost")
     assert screen.state["headline"] == "Bandit King wins!"
     assert "until" not in screen.state
-    assert not any(fighter["alive"] for fighter in screen.state["fighters"].values())
-    assert screen.state["boss"]["alive"]
+    assert not any(fighter["alive"] for fighter in screen.role("fighter"))
+    assert screen.boss["alive"]
 
     kinds = [event["type"] for event in screen.events]
     assert kinds.count("died") == 2
-    hits = [e for e in screen.events if e["type"] == "attack" and e["by"] == "boss"]
-    assert {hit["fighter"] for hit in hits} == {"viewer:1", "viewer:2"}
+    hits = [e for e in screen.events if e["type"] == "attack" and e["by"] == BOSS_KEY]
+    assert {hit["fighter"] for hit in hits} == {"fighter:1", "fighter:2"}
     times = [event["t"] for event in screen.events]
     assert times == sorted(times)
     assert 30 <= times[0] <= times[-1] <= screen.state["time"]
@@ -740,8 +772,8 @@ async def test_the_overlay_shows_health_that_drops_with_the_max_health(
     await lair.pass_time(5)
     await lair.until(lambda: any(e["type"] == "capped" for e in screen.events))
     [capped] = [e for e in screen.events if e["type"] == "capped"]
-    boss = screen.state["boss"]
-    assert capped["fighter"] == "boss"
+    boss = screen.boss
+    assert capped["fighter"] == BOSS_KEY
     assert boss["health"] <= boss["max_health"] == capped["health"]
 
 
@@ -782,7 +814,7 @@ async def test_a_failed_fight_is_cancelled_in_the_overlay(
     await lair.start(ALICE)
     monkeypatch.setattr("tg_feature_cards.domain.combat.engine.Combat.advance", fail)
     await lair.until_chat("is cancelled", passing=True)
-    assert screen.ended
+    await lair.until(lambda: screen.ended)
     assert screen.state["outcome"] == "cancelled"
 
 
@@ -808,6 +840,68 @@ async def test_who_drops_out_disappears_from_the_overlay(make_lair: MakeLair):
     lair.disarm(ALICE)
     await lair.until_chat("Fighters: 1", passing=True)
     await lair.until(lambda: screen.names() == ["Bob"])
+
+
+async def test_the_fight_waits_for_the_show_of_another_feature(make_lair: MakeLair):
+    lair = await make_lair(CONFIG)
+    screen = Screen(lair)
+    async with lair.stages.book("other.show", "A big show"):
+        await lair.open()
+        await lair.join(ALICE)  # signing up doesn't need the stage
+        await lair.pass_time(30)
+        await lair.until_chat("starts as soon as the current show is over")
+        await lair.join(BOB)
+        await lair.pass_time(10)
+        assert not screen.shown
+        assert [show.title for show in lair.stage.waiting] == ["Boss fight: Bandit King"]
+    await lair.until(lambda: screen.shown)
+    assert screen.names() == ["Alice", "Bob"], "the state alone shows what happened before"
+    await lair.until_chat("Fighters: 2", passing=True)
+    await lair.until(lambda: screen.state["phase"] == "fight")
+
+
+async def test_a_sign_up_that_nobody_sees_can_be_cancelled(make_lair: MakeLair, fights: Fights):
+    lair = await make_lair(CONFIG)
+    screen = Screen(lair)
+    async with lair.stages.book("other.show", "A big show"):
+        await lair.open()
+        await lair.join(ALICE)
+        fights().cancel()
+        await lair.until_chat("is cancelled", passing=True)
+        await lair.until(lambda: lair.can("open_boss_fight"))
+        await lair.until(lambda: not lair.stage.waiting)
+    assert lair.completed == {"alice": "canceled"}
+    assert not screen.state
+
+
+@pytest.mark.parametrize("running", [False, True])
+async def test_cancelling_the_show_cancels_the_fight(make_lair: MakeLair, running: bool):
+    lair = await make_lair(CONFIG)
+    screen = Screen(lair)
+    if running:
+        await lair.start(ALICE)
+    else:
+        await lair.open()
+        await lair.join(ALICE)
+    await lair.until(lambda: screen.shown)
+    lair.cancel_show()
+    await lair.until(lambda: screen.ended)
+    await lair.until_chat("is cancelled", passing=True)
+    await lair.until(lambda: lair.can("open_boss_fight") and lair.can("duel"))
+    assert lair.completed == {"alice": "canceled"}
+    assert rows(lair, "SELECT * FROM boss_fights") == []
+    await lair.until(lambda: lair.stage.running is None)
+
+
+async def test_cancelling_the_show_of_the_result_changes_nothing(make_lair: MakeLair):
+    lair = await make_lair(CONFIG.replace("outro_ms = 0", "outro_ms = 60000"))
+    screen = Screen(lair)
+    await lair.start(ALICE)
+    await lair.until_chat("Still standing", passing=True)
+    await lair.until(lambda: lair.completed == {"alice": "fulfilled"})
+    lair.cancel_show()
+    await lair.until(lambda: screen.ended and lair.can("open_boss_fight"))
+    assert not any("is cancelled" in text for text in lair.chat)
 
 
 def test_overlay_texts_are_checked():

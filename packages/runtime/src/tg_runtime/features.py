@@ -12,7 +12,6 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
     [settings]            # feature-specific, validated by the feature's settings model
     [actions.<name>]      # which triggers start the action (generic, see ActionConfig)
     [cues.<name>]         # overlay template and timing (generic, see CueConfig)
-    [live_cues.<name>]    # overlay script (generic, see LiveCueConfig)
     [overlays.<name>]     # an overlay page of the feature's own (generic, see OverlayConfig)
 """
 
@@ -31,7 +30,6 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, create_model
 
 from tg_contracts import (
     ActionTriggered,
-    CueClock,
     FeatureSettingsReported,
     FeatureSettingsRequested,
     FeatureSettingsSaved,
@@ -40,10 +38,10 @@ from tg_contracts import (
     PlayCue,
     SaveFeatureSettings,
     SaveFeatureTriggers,
+    StopCue,
     TriggerSpec,
 )
 from tg_runtime.bus import EventBus, Handler, Subscription, request
-from tg_runtime.live_cues import LiveCue
 from tg_runtime.overlays import Overlay
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
 from tg_runtime.stages import DEFAULT_STAGE, ShowCancelledError, StageBusyError, Stages
@@ -82,13 +80,6 @@ class CueConfig(_Strict):
     duration_ms: int = Field(default=4000, ge=0)
 
 
-class LiveCueConfig(_Strict):
-    script: str = Field(pattern=r"\.m?js$")
-    """Path of the JavaScript module that draws it, relative to the feature's ``assets/``."""
-    buffer_ms: int = Field(default=500, ge=0)
-    """How far the overlay stays behind, so everything arrives before it has to be shown."""
-
-
 class OverlayConfig(_Strict):
     script: str = Field(pattern=r"\.m?js$")
     """Path of the JavaScript module that draws it, relative to the feature's ``assets/``."""
@@ -105,7 +96,6 @@ class FeatureConfig(_Strict):
     settings: dict[str, Any] = {}
     actions: dict[str, ActionConfig] = {}
     cues: dict[str, CueConfig] = {}
-    live_cues: dict[str, LiveCueConfig] = {}
     overlays: dict[str, OverlayConfig] = {}
 
 
@@ -267,7 +257,6 @@ class FeatureContext[S: BaseModel]:
         self._switched_off: set[str] = set()
         self._subscriptions: list[Subscription] = []
         self._tasks: set[asyncio.Task[None]] = set()
-        self._live_cues: set[LiveCue] = set()
         self._overlays: dict[str, Overlay] = {}
         self._stages = stages or Stages(bus, stages_of([feature]))
         self._on_start: list[Callable[[], Awaitable[None]]] = []
@@ -548,22 +537,10 @@ class FeatureContext[S: BaseModel]:
             PlayCue(cue=self._feature.qualify(name), data=data, duration_ms=duration_ms)
         )
 
-    async def start_live_cue(
-        self, name: str, /, *, clock: CueClock | None = None, **state: JsonValue
-    ) -> LiveCue:
-        """Show one of this feature's live cues in the overlay, until its ``end`` is called or
-        the host stops. ``state`` is everything needed to draw it now; change it with
-        :meth:`LiveCue.update <tg_runtime.live_cues.LiveCue.update>`.
-
-        ``clock``: for a cue that goes along with time (see
-        :class:`~tg_runtime.live_cues.Stopwatch`).
-        """
-        if name not in self._feature.config.live_cues:
-            raise ConfigError(f"Feature {self.key!r} has no live cue {name!r} configured")
-        cue = LiveCue(self._bus, self._feature.qualify(name), on_end=self._live_cues.discard)
-        self._live_cues.add(cue)
-        await cue.start(state, clock=clock)
-        return cue
+    async def stop_cue(self, name: str, /) -> None:
+        """Remove one of this feature's cues from the overlay before its time is over. Harmless
+        if it isn't shown."""
+        await self._bus.publish(StopCue(cue=self._feature.qualify(name)))
 
     def overlay(self, name: str) -> Overlay:
         """The feature's overlay page ``[overlays.<name>]``, to show something on it and change
@@ -644,8 +621,6 @@ class FeatureContext[S: BaseModel]:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        for cue in list(self._live_cues):
-            await cue.end()
         for overlay in self._overlays.values():
             await overlay.close()
         for subscription in self._subscriptions:

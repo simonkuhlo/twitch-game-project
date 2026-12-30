@@ -30,7 +30,11 @@ class PackPreviewer(Protocol):
 
 class DuelPreviewer(Protocol):
     async def __call__(
-        self, *, result: CombatResult, fighters: Sequence[Combatant], replay: ReplaySettings
+        self,
+        *,
+        result: CombatResult,
+        sides: Sequence[Sequence[Combatant]],
+        replay: ReplaySettings,
     ) -> None: ...
 
 
@@ -129,12 +133,11 @@ def add_simulator_routes(
                     side.append(build_fighter(settings, f.character, f.loadout, f.name))
                 except ValueError as error:
                     raise HTTPException(422, [f"{f.name}: {error}"]) from None
-        fighters = [fighter for side in sides for fighter in side]
         seed = body.seed if body.seed is not None else rng.randrange(1_000_000)
         result = await asyncio.to_thread(simulate, sides, settings.combat, random.Random(seed))
         try:
             await preview_duel(
-                result=result, fighters=fighters, replay=body.replay or settings.duels.replay
+                result=result, sides=sides, replay=body.replay or settings.duels.replay
             )
         except ArenaFull as error:
             raise HTTPException(409, str(error)) from None

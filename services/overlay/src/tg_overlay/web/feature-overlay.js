@@ -8,7 +8,7 @@
 //     };
 //   }
 
-import { CueClock } from "/static/common/cue-clock.js";
+import { OverlayClock } from "/static/common/overlay-clock.js";
 import { connect } from "./connection.js";
 import { mergePatch } from "./merge-patch.js";
 
@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The clock the script gets. Everything new that is shown has a clock of its own behind it.
 class ScriptClock {
-  #clock = new CueClock(0);
+  #clock = new OverlayClock(0);
   #watchers = new Set();
 
   get time() {
@@ -90,14 +90,14 @@ class FeatureOverlay {
     // Every failed attempt to connect again ends up here too: only the first loss counts.
     this.#timer ??= setTimeout(() => {
       this.#run = null;
-      this.#begin(new CueClock(0), 0);
+      this.#begin(new OverlayClock(0), 0);
       if (this.#address) this.#tell(() => ({}));
     }, CLEAR_AFTER_DISCONNECTED_MS);
   }
 
   #show(message) {
     if (message.run !== this.#run) {
-      const clock = new CueClock(message.buffer_ms / 1000);
+      const clock = new OverlayClock(message.buffer_ms / 1000);
       this.#begin(clock, this.#received?.synced ? this.#buffer + LAST_FRAMES_MS : 0); // what is shown is behind
       this.#run = message.run;
       this.#buffer = message.buffer_ms;

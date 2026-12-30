@@ -28,6 +28,10 @@ class DuelTexts(StrictModel):
     paused: str = "{viewer}, there are no duels during a boss fight."
     starting: str = "⚔️ {a} vs {b}: the duel begins!"
     """Posted when the replay starts in the overlay."""
+    on_stage: str = "Duel: {a} vs {b}"
+    """What the manager calls it on the stage. Viewers don't see it."""
+    preview_on_stage: str = "Duel preview: {a} vs {b}"
+    """The same for a preview from the admin area."""
     won: str = "🏆 {winner} defeats {loser}!{burned}"
     draw: str = "{a} and {b} fight to a draw.{burned}"
     burned: str = " {player} used up {cards}."
@@ -51,6 +55,8 @@ class DuelTexts(StrictModel):
             self.busy.format(viewer="v")
             self.paused.format(viewer="v")
             self.starting.format(a="a", b="b")
+            self.on_stage.format(a="a", b="b")
+            self.preview_on_stage.format(a="a", b="b")
             self.won.format(winner="w", loser="l", burned="")
             self.draw.format(a="a", b="b", burned="")
             self.burned.format(player="p", cards="c")
