@@ -91,8 +91,8 @@ def test_replay_settings_are_tried_on_the_overlay_and_saved(live: RunningSystem,
     overlay.on("pageerror", lambda error: problems.append(str(error)))
     overlay.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
     with overlay.expect_websocket() as socket:
-        overlay.goto(live.overlay_url)
-    assert socket.value.url.endswith("/ws")
+        overlay.goto(f"{live.overlay_url}/o/cards/combat")
+    assert socket.value.url.endswith("/ws/cards/combat")
 
     def field(path: str) -> Locator:
         return page.locator(f".field[data-path='{path}']")

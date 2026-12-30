@@ -4,6 +4,7 @@
 //
 //   export function start({ element, fight, assets, clock }) {
 //     return {
+//       expect(event, fight) {},  // something will happen in a moment, at clock time event.t
 //       show(fight) {},           // the whole state of the fight, whenever anything has changed
 //       happen(event, fight) {},  // something happened right now; `fight` is how it left things
 //       leave() {},               // disappear, within fight.fade_ms
@@ -17,18 +18,27 @@ class Show {
   #fight; // what is shown: changed by events, replaced by every new state
   #over = false;
 
-  constructor(view, element, fight, assets, clock) {
+  static async begin(module, element, fight, assets, clock) {
+    const first = structuredClone(fight);
+    const view = (await module.start({ element, fight: first, assets, clock })) ?? {};
+    return new Show(view, element, first, clock);
+  }
+
+  constructor(view, element, fight, clock) {
     this.id = fight.fight;
     this.#clock = clock;
     this.#element = element;
-    this.#fight = structuredClone(fight);
-    this.#view = view.start({ element, fight: this.#fight, assets, clock }) ?? {};
+    this.#fight = fight;
+    this.#view = view;
   }
 
   // Events change what is shown at the moment they happened; the state that came with them
   // follows right after, so nothing is wrong for long, whatever an event left out.
   follow(fight, events) {
-    for (const event of events) this.#at(event.t, () => this.#happen(event));
+    for (const event of events) {
+      this.#view.expect?.(event, this.#fight);
+      this.#at(event.t, () => this.#happen(event));
+    }
     this.#at(fight.time, () => {
       this.#fight = structuredClone(fight);
       this.#view.show?.(this.#fight);
@@ -73,7 +83,7 @@ export async function start({ element, state: first, assets, clock }) {
     Object.assign(place.style, { position: "absolute", inset: 0 });
     element.append(place);
     try {
-      show = new Show(view, place, state, assets, clock);
+      show = await Show.begin(view, place, state, assets, clock);
     } catch (error) {
       place.remove(); // the next change is another chance
       throw error;

@@ -25,7 +25,7 @@ from collections.abc import Callable
 from tg_contracts import ServiceStateChanged
 from tg_feature_cards.domain import Catalog
 from tg_feature_cards.domain.combat import CombatRules
-from tg_feature_cards.duels.fight import Fights, ReplayCue
+from tg_feature_cards.duels.fight import Fights, ReplayMaker
 from tg_feature_cards.duels.matchmaking import Matchmaking
 from tg_feature_cards.duels.queue import ReplayQueue
 from tg_feature_cards.duels.settings import DuelSettings
@@ -75,14 +75,14 @@ def setup_duels(
     catalog: Catalog,
     combat: CombatRules,
     duels: DuelSettings,
-    cue_of: ReplayCue,
+    replay_of: ReplayMaker,
     storage: FeatureStorage,
     *,
     auto_equip: bool = True,
     clock: Callable[[], float] = time.monotonic,
     rng: random.Random | None = None,
 ) -> Duels:
-    """Register the duel actions. ``cue_of`` makes the replay of a fight; ``clock`` and
+    """Register the duel actions. ``replay_of`` makes the replay of a fight; ``clock`` and
     ``rng`` can be replaced in tests.
 
     Returns what boss fights need to pause duels, with the replay queue, so previews can play
@@ -98,7 +98,7 @@ def setup_duels(
         catalog,
         combat,
         duels.texts,
-        cue_of,
+        replay_of,
         replays,
         auto_equip=auto_equip,
         rng=rng or random.Random(),

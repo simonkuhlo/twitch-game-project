@@ -25,13 +25,6 @@ class CueMessage(BaseModel):
     data: dict[str, JsonValue]
 
 
-class CueStop(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    type: Literal["stop"] = "stop"
-    cue: str
-
-
 class CueResolver:
     def __init__(
         self,

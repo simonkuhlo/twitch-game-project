@@ -85,7 +85,7 @@ Two features may want to show something big at the same time: a duel while a bos
 - All overlays are on the stage `main` unless you change it, so nothing ever overlaps.
 - If two overlays have different places on your stream, give one a stage of its own: `stage = "corner"` in its `[overlays.<name>]`. Both can then show something at the same time.
 - The manager's [dashboard](manager.md#stages-and-overlays) shows what is on each stage and what waits, and can cancel what is running.
-- Cues in the general overlay have no stage of their own and are shown right away. A feature may still book one for a cue, as the [duels](../../features/cards/docs/duels-and-boss-fights.md#duels) do.
+- Cues in the general overlay have no stage of their own and are shown right away.
 - If something starts while no page of its overlay is open, there is a warning in the log. It goes on all the same.
 
 ### Scripts of feature overlays
@@ -217,8 +217,6 @@ Example, a custom pack-opening cue:
 1. Copy `features/cards/src/tg_feature_cards/assets/cues/pack_opened.html`
 2. to `assets/cards/cues/pack_opened.html`
 3. and edit the copy.
-
-For duels you don't have to write one: the [combat lab](../../features/cards/docs/cues.md#combat-lab) makes it.
 
 The next cue uses your version. No restart is needed, and the change survives updates of the feature. Delete your copy to go back to the original.
 

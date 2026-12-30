@@ -19,8 +19,9 @@ The card game. Viewers open **packs** with channel points, collect **cards** (ch
 | [Combat](docs/combat.md) | The rules of a fight: targets, action cards, stats, rules, passives, the timeline; the `tgame-duel` dev command |
 | [Admin area](docs/admin-area.md) | Editing players, the boss fight, balancing, simulators, the card catalog editor, and their API |
 | [Settings](docs/settings.md) | Every setting, and an example configuration |
-| [Cues](docs/cues.md) | What the general overlay shows and the data its templates get; the combat lab, which designs the duel replay |
+| [Cues](docs/cues.md) | What the general overlay shows and the data its templates get |
 | [Combat overlay](docs/combat-overlay.md) | The overlay for fights: views, how to make your own, and the data they get |
+| [Combat lab](docs/combat-lab.md) | The page to try out and choose what fights look like |
 | [Code and data](docs/development.md) | Code layout, database, demo data |
 
 ## Before anyone can play

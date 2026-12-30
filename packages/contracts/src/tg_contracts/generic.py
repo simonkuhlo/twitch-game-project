@@ -210,13 +210,6 @@ class PlayCue(Command):
     """How long to show it; ``None``: the cue's configured ``duration_ms``."""
 
 
-class StopCue(Command):
-    """Ask the overlay to remove a cue before its time is over."""
-
-    cue: str
-    """Fully qualified cue key, like in :class:`PlayCue`."""
-
-
 class OverlayClock(BaseModel):
     """The time that what an overlay shows is at. Between two messages, the page lets it run on."""
 

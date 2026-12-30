@@ -7,6 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from tg_feature_cards import CardsGame
+from tg_feature_cards.combat_overlay.description import AttackHappened, CardUsed, CardView, Progress
+from tg_feature_cards.combat_overlay.replay import replay_of
 from tg_feature_cards.domain import AbilityCard, Character, WeaponCard
 from tg_feature_cards.domain.balance import build_fighter
 from tg_feature_cards.domain.combat import (
@@ -25,7 +27,7 @@ from tg_feature_cards.domain.combat import (
     UsedUp,
     simulate,
 )
-from tg_feature_cards.duels.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.settings import ReplaySettings
 from tg_feature_cards.simulate import format_event
 
 HEAL: dict[str, Any] = {"type": "heal", "amount": 20}
@@ -277,25 +279,27 @@ def test_a_timeline_says_what_was_used(demo_game: CardsGame):
 # --- What the overlay gets ------------------------------------------------------------------
 
 
-def test_the_replay_shows_uses_cooldowns_and_the_last_use():
+def test_the_replay_shows_uses_cooldowns_and_the_last_use(demo_game: CardsGame):
+    # Cards of the demo collection's character and rarities, with abilities of their own.
     hero = fighter("Hero", ability("bomb", HARM, initial_cooldown=1.5, max_uses=2), weapon())
     foe = fighter("Foe")
     result = fight(hero, foe, limit=5)
     assert used(result) == [(1, "gun"), (2, "bomb"), (3, "bomb"), (4, "gun"), (5, "gun")]
-    data: Any = replay_data(
-        result,
-        [hero, foe],
-        replay=ReplaySettings(intro_ms=0),
-        image_of=lambda card: card.id,
-        color_of=lambda card: "#123456",
-    )[0]
-    shown = data["fighters"][0]
-    assert [a["action"] for a in shown["actions"]] == ["attack", "use", "use", "attack", "attack"]
-    bomb, gun = shown["action_cards"]
-    assert bomb["uses"] == [{"at_ms": 2000}, {"at_ms": 3000}]
-    assert bomb["used_up"] == [{"at_ms": 3000}]
-    assert [(c["at_ms"], c["dur_ms"]) for c in bomb["cycling"]] == [(0, 1500), (2000, 500)]
-    assert gun["used_up"] == []
-    flashed = [(f["at_ms"], f["label"], f["lane"]) for f in shown["flashes"]]
-    assert flashed[:2] == [(1000, "Gun", 0), (2000, "Bomb", 0)]
-    assert len(data["attacks"]) == 3, "a bomb is no attack"
+    known = {"bomb": "bomb.svg", "gun": "gun.svg", hero.character.id: "hero.svg"}
+    game = demo_game.model_copy()
+    images = {**known, foe.character.id: "foe.svg"}
+    object.__setattr__(game, "image_of", lambda card: images[card.id])  # pyright: ignore
+    shown = replay_of(result, [[hero], [foe]], game, ReplaySettings(intro_ms=0))
+
+    events = [event for step in shown.steps for event in step.events]
+    uses = [(e.t, e.name, e.card) for e in events if isinstance(e, CardUsed)]
+    assert uses == [(2, "Bomb", "action:0"), (3, "Bomb", "action:0")]
+    assert len([e for e in events if isinstance(e, AttackHappened)]) == 3, "a bomb is no attack"
+
+    def bomb(time: float) -> CardView:
+        view = [step.view for step in shown.steps if step.view.time <= time][-1]
+        return (view.fighters["fighter:Hero"].cards or {})["action:0"]
+
+    assert bomb(0).cycling == Progress(since=0, until=1.5)
+    assert bomb(1.5).cycling is None
+    assert [bomb(t).used_up for t in (2, 3)] == [False, True]

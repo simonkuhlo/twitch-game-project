@@ -15,8 +15,7 @@ from tg_feature_cards.domain import Card, Loadout, Pack
 from tg_feature_cards.domain.balance import build_fighter, random_loadout
 from tg_feature_cards.domain.combat import Combatant, CombatResult, simulate
 from tg_feature_cards.duels.queue import ArenaFull
-from tg_feature_cards.duels.replay import DATA_VERSION, ReplaySettings
-from tg_feature_cards.duels.settings import DuelSettings
+from tg_feature_cards.duels.settings import DuelSettings, ReplaySettings
 from tg_feature_cards.saving import SettingsAccess, save_changed, settings_to_change
 from tg_feature_cards.settings import CardsGame
 from tg_runtime import CurrentAdmin, NoReplyError, log_fields
@@ -71,8 +70,6 @@ class ReplayOptions(BaseModel):
 
     replay: ReplaySettings
     json_schema: dict[str, JsonValue]
-    data_version: int
-    """What the replay's template has to be made for (``DATA_VERSION``)."""
 
 
 class DuelPreviewResult(BaseModel):
@@ -173,7 +170,6 @@ def add_simulator_routes(
         return ReplayOptions(
             replay=replay,
             json_schema=ReplaySettings.model_json_schema(),
-            data_version=DATA_VERSION,
         )
 
     @router.put("/simulate/replay")

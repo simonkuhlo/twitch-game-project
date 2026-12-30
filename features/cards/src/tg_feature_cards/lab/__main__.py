@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from tg_feature_cards import feature
 from tg_feature_cards.collections.library import assemble_feature
 from tg_feature_cards.lab.fights import FIGHTS, load_fights
-from tg_feature_cards.lab.look import STANDARD, Look, template_of
+from tg_feature_cards.lab.saving import SettingsFile
 from tg_feature_cards.lab.server import HOST, create_lab
 from tg_runtime import ConfigError, ConfigStore, EmbeddedServer
 
@@ -30,7 +30,7 @@ async def serve(app: FastAPI, port: int, *, browse: bool) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="tgame-combat-lab",
-        description="Design what the duel replay looks like, with the enabled collections.",
+        description="Design what fights look like on the overlay, with the enabled collections.",
     )
     parser.add_argument("--config", type=Path, default=Path("config"), help="config folder")
     parser.add_argument("--data", type=Path, default=Path("data"), help="data folder")
@@ -40,19 +40,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--fights", type=Path, default=FIGHTS, help="the fights to show")
     parser.add_argument("--port", type=int, default=8095)
     parser.add_argument("--no-browser", action="store_true", help="don't open the page")
-    parser.add_argument(
-        "--standard",
-        action="store_true",
-        help="for development: write the game's standard look after a change in lab/look/",
-    )
     args = parser.parse_args(argv)
-    if args.standard:
-        STANDARD.write_text(template_of(Look()), encoding="utf-8", newline="\n")
-        print(f"Wrote {STANDARD}")
-        return 0
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     try:
-        loaded = feature.load(ConfigStore(args.config), data_dir=args.data)
+        store = ConfigStore(args.config)
+        loaded = feature.load(store, data_dir=args.data)
         game = assemble_feature(loaded).game
     except ConfigError as error:
         print(error, file=sys.stderr)
@@ -63,6 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     app = create_lab(
         game,
         load_fights(game, args.fights),
+        SettingsFile(store, feature, data_dir=args.data),
         assets_dir=loaded.assets_dir,
         override_dir=args.assets,
         served_folders=dict(loaded.served_folders),

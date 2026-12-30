@@ -97,10 +97,28 @@
 | `outro_ms` | `4000` | Shown after the fight (the winner) |
 | `usual_rate` | `"card"` | The action rate is green or red if it is faster or slower than usual. Usual is what the character `"card"` says, or the `"lasting"` rate: with passives, but without temporary effects |
 | `busy_below_ms` | `500` | Progress that starts over again and again faster than this stays full and shimmers instead of flickering. In real time, so after the replay speed. `0`: never |
-| `card_ms` | `800` | How long a flashing card is shown |
+| `fade_ms` | `400` | How long the replay takes to disappear. The next show begins after that |
+| `step_ms` | `50` | What happens within this time is sent to the overlay together. Keep it below `buffer_ms` of [`[overlays.combat]`](combat-overlay.md) |
+| `view` | `"duel"` | The [view](combat-overlay.md#views) that draws duels |
+| `look` | see below | What the view `duel` looks like |
 | `texts` | see below | Texts in the overlay |
 
-What it looks like isn't a setting: see [Combat lab](cues.md#combat-lab).
+`[settings.duels.replay.look]`, easiest to choose in the [combat lab](combat-lab.md), which shows the result and saves it here:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `layout` | `"compact"` | `"compact"`: a wide box at the bottom. `"full"`: the whole screen, fighters far apart. `"corner"`: a small box in a corner |
+| `corner` | `"bottom-right"` | For the layout `corner`: `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"` |
+| `scale` | `1.0` | Size of everything (0.5–1.5). With `full`, the fighters stay where they are and only change size |
+| `gap` | `1.0` | Distance between the sides (0.5–2). It stops where fighters would touch or leave the screen |
+| `activation` | `"mixed"` | How used cards are shown. `"cards"`: they flash on their fighter. `"loadout"`: all cards are always visible and light up. `"mixed"`: action cards are always visible, others flash |
+| `card_ms` | `800` | How long a flashing card is shown |
+| `action_rate` | `"around"` | The time until the next action: `"around"` the portrait, as a `"badge"`, or `"off"` |
+| `weapon_progress` | `"ring"` | Cycling and reloading: `"ring"`, `"bar"` or `"off"` |
+| `shots` | `"tracer"` | `"tracer"`, `"trail"` (smoke) or `"muzzle"` (flash and impact) |
+| `melee` | `"slash"` | `"slash"`, `"lunge"` (and slash) or `"swing"` (the weapon) |
+| `intro` | `"entrance"` | How the fight starts, during `intro_ms`: `"fade"`, `"entrance"` or `"versus"` (face-off) |
+| `result` | `"spotlight"` | How it ends: `"banner"`, `"spotlight"` (the winner steps forward) or `"stamp"` |
 
 `[settings.duels.replay.texts]`: `hit` (`"-{damage}"`, the number over a fighter who takes damage), `heal` (`"+{amount}"`, over one who is healed), `win` (`"{winner} wins!"`), `win_together` (`"{winners} win!"`, if the winning side has several fighters), `draw` (`"Draw!"`).
 

@@ -8,8 +8,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from pydantic import JsonValue
-
+from tg_feature_cards.combat_overlay import replay as replays
 from tg_feature_cards.combat_overlay.show import OVERLAY
 from tg_feature_cards.replies import Replies
 from tg_feature_cards.settings import CardsSettings
@@ -17,21 +16,18 @@ from tg_runtime import FeatureContext, ShowCancelledError
 
 logger = logging.getLogger(__name__)
 
-CUE = "duel"
-
 
 @dataclass(frozen=True, kw_only=True)
 class Replay:
     """A fought duel waiting for its turn in the overlay.
 
     ``starting`` / ``result`` are chat messages around the replay; leave them out for a
-    silent preview (admin simulator) that only plays the overlay cue.
+    silent preview (admin simulator).
     """
 
     title: str
     """What the manager calls it on the stage."""
-    cue: dict[str, JsonValue]
-    duration_ms: int
+    fight: replays.FightReplay
     starting: str | None = None
     result: str | None = None
 
@@ -62,13 +58,13 @@ class ReplayQueue:
         self._replays += 1
         self._ctx.spawn(self._take_turn(replay), name="duel_replay")
 
-    async def add_preview(self, *, title: str, cue: dict[str, JsonValue], duration_ms: int) -> None:
+    async def add_preview(self, *, title: str, fight: replays.FightReplay) -> None:
         """Queue a silent replay: overlay only, no chat. Raises :class:`ArenaFull`."""
         if not self.previews_allowed:
             raise ArenaFull("A boss fight is going on. Try again when it is over.")
         if self.full:
             raise ArenaFull("The arena is full. Try again when the current replay is done.")
-        self.add(Replay(title=title, cue=cue, duration_ms=duration_ms))
+        self.add(Replay(title=title, fight=fight))
 
     async def _take_turn(self, replay: Replay) -> None:
         try:
@@ -84,9 +80,8 @@ class ReplayQueue:
     async def _play(self, replay: Replay) -> None:
         if replay.starting is not None:
             await self._chat.say(replay.starting)
-        await self._ctx.play_cue(CUE, duration_ms=replay.duration_ms, **replay.cue)
-        try:
-            await asyncio.sleep(replay.duration_ms / 1000)
-        except asyncio.CancelledError:
-            await self._ctx.stop_cue(CUE)
-            raise
+        await replays.play(self._ctx, replay.fight)
+        # The page is a little behind, and lets it fade.
+        buffer_ms = self._ctx.feature.config.overlays[OVERLAY].buffer_ms
+        fade_ms = self._ctx.settings.duels.replay.fade_ms
+        await asyncio.sleep((buffer_ms + fade_ms) / 1000)

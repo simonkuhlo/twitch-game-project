@@ -2,7 +2,7 @@
 .duel {
   --size: 110px;
   --face: 0.81;
-  --zoom: calc(var(--screen) * var(--scale));
+  --zoom: var(--scale);
   --part: 1;
   --apart: max(150px * var(--gap), 124px); /* closer, the health bars would touch */
   --fit: min(max(0.75, 2 - var(--rows)), 2.2 / var(--rows)); /* fits the screen at any scale */
@@ -11,9 +11,7 @@
   --lift: calc(var(--row) / 2 - 70px * var(--fit));
   --width: calc(2 * var(--apart) + 270px);
   --height: calc(var(--rows) * var(--row) + 24px);
-  --margin: calc(24px * var(--screen));
-  position: fixed;
-  z-index: -1;
+  --margin: 24px;
 }
 .duel[data-activation="cards"] { --content: 196px; }
 .duel[data-activation="loadout"] { --content: 284px; }

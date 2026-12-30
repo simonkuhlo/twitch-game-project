@@ -1,11 +1,71 @@
 """The settings of duels: matchmaking limits, lists, the replay's look and the chat texts."""
 
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from tg_feature_cards.combat_overlay.description import ViewName
+from tg_feature_cards.combat_overlay.look import DuelLook
 from tg_feature_cards.domain import StrictModel, known_placeholders
-from tg_feature_cards.duels.replay import ReplaySettings
+
+
+class ReplayTexts(StrictModel):
+    """Texts shown in the replay. ``{placeholders}`` are filled in."""
+
+    hit: str = "-{damage}"
+    """The number over a fighter who takes damage."""
+    heal: str = "+{amount}"
+    """The number over a fighter who is healed."""
+    win: str = "{winner} wins!"
+    win_together: str = "{winners} win!"
+    """If the winning side has several fighters."""
+    draw: str = "Draw!"
+
+    @model_validator(mode="after")
+    def _placeholders_are_known(self) -> Self:
+        with known_placeholders():
+            self.hit.format(damage=1)
+            self.heal.format(amount=1)
+            self.win.format(winner="w")
+            self.win_together.format(winners="w, w")
+            self.draw.format()
+        return self
+
+
+class ReplaySettings(StrictModel):
+    """How the overlay replays a duel. The combat lab (:mod:`tg_feature_cards.lab`) tries it out."""
+
+    speed: float = Field(default=1, gt=0)
+    """Combat seconds per real second: 1 = real time, 2 = twice as fast."""
+    max_seconds: float | None = Field(default=None, gt=0)
+    """If set, longer fights are sped up so the fight part takes at most this long."""
+    intro_ms: int = Field(default=1500, ge=0)
+    """Shown before the fight starts."""
+    outro_ms: int = Field(default=4000, ge=0)
+    """Shown after the fight (the winner)."""
+    fade_ms: int = Field(default=400, ge=0)
+    """How long it takes to disappear after that. The next show begins when it is gone."""
+    step_ms: int = Field(default=50, ge=10)
+    """What happens within this time is sent to the overlay together."""
+    usual_rate: Literal["card", "lasting"] = "card"
+    """An action rate counts as fast or slow (green or red) if it is faster or slower than
+    usual. Usual is what the character ``card`` says, or the ``lasting`` rate: with cards,
+    but without temporary effects."""
+    busy_below_ms: int = Field(default=500, ge=0)
+    """Progress that starts over again and again faster than this stays full and shimmers
+    instead of flickering. In real time, so after the replay speed. 0: never."""
+    view: ViewName = "duel"
+    """The script that draws it: ``assets/overlays/views/<view>.js``, or one of yours in
+    ``assets/cards/overlays/views/``."""
+    look: DuelLook = DuelLook()
+    texts: ReplayTexts = ReplayTexts()
+
+    def ms_per_second(self, combat_seconds: float) -> float:
+        """Real milliseconds per second of combat for a fight of this length."""
+        scale = 1000 / self.speed
+        if self.max_seconds is not None and combat_seconds * scale > self.max_seconds * 1000:
+            scale = self.max_seconds * 1000 / combat_seconds
+        return scale
 
 
 class DuelTexts(StrictModel):

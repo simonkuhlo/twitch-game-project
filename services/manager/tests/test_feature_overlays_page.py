@@ -3,7 +3,6 @@ the building blocks for scripts."""
 
 import asyncio
 import re
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,7 @@ import pytest
 from playwright.sync_api import Page, expect
 from pydantic import BaseModel
 
-from tg_contracts import OverlayClock, OverlayPagesChanged
+from tg_contracts import OverlayClock
 from tg_overlay import DEMO_OVERLAY, Demo, OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
@@ -307,19 +306,3 @@ def test_the_clock_follows_the_server_and_never_goes_back(running: Running, page
         }"""
     )
     assert shown == [0, 10, 10, 11, 12, 12.1, 12.3, 12.6, 12.6, 12.6, 13.6, 99.5]
-
-
-def test_a_cue_can_be_stopped(running: Running, page: Page):
-    connected = threading.Event()
-
-    async def on_pages(_: OverlayPagesChanged) -> None:
-        connected.set()
-
-    running.bus.subscribe(OverlayPagesChanged, on_pages)
-    page.goto(f"http://127.0.0.1:{running.service.bound_port}/")
-    assert connected.wait(20)
-    running.do(running.ctx.play_cue("hi", duration_ms=60_000))
-    running.do(running.ctx.play_cue("ho", duration_ms=60_000))
-    expect(page.locator(".cue")).to_have_text(["hi", "ho"])
-    running.do(running.ctx.stop_cue("hi"))
-    expect(page.locator(".cue")).to_have_text(["ho"])

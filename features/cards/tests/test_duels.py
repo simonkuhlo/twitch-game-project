@@ -1,11 +1,12 @@
-"""Duels: matchmaking rules, storage, the replay data and the chat flow end to end."""
+"""Duels: matchmaking rules, storage, the replays and the chat flow end to end."""
 
 import asyncio
 import random
 import sqlite3
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -14,20 +15,22 @@ from tg_contracts import (
     ChannelPointTrigger,
     CompleteRedemption,
     Message,
-    PlayCue,
+    OverlayReported,
     SendChatMessage,
     ServiceStateChanged,
     StageChanged,
-    StopCue,
     Viewer,
 )
 from tg_feature_cards import CardsGame, CardsSettings, feature, store
 from tg_feature_cards.chat import CHAT_MESSAGE_LIMIT, fit_chat_message
-from tg_feature_cards.domain import Character, Passive, RuleCard, WeaponCard
+from tg_feature_cards.combat_overlay.description import CardView, FighterView, Progress
+from tg_feature_cards.combat_overlay.look import DuelLook
+from tg_feature_cards.combat_overlay.replay import FightReplay, replay_of
+from tg_feature_cards.domain import Card, Character, Passive, RuleCard, WeaponCard
 from tg_feature_cards.domain.combat import Combatant, CombatResult, CombatRules, simulate
 from tg_feature_cards.domain.duels import Challenges, Duelist
 from tg_feature_cards.duels.chat import target_login
-from tg_feature_cards.duels.replay import ReplaySettings, replay_data
+from tg_feature_cards.duels.settings import ReplaySettings
 from tg_runtime import ConfigStore, FeatureContext, InMemoryBus, Stages, stages_of
 
 ALICE = Viewer(id="1", login="alice", display_name="Alice")
@@ -237,59 +240,107 @@ GUN = WeaponCard.model_validate(
 )
 
 
-def data_of(
-    result: CombatResult, *fighters: Combatant, replay: ReplaySettings | None = None
-) -> tuple[Any, int]:
-    return replay_data(
-        result,
-        fighters,
-        replay=replay or ReplaySettings(),
-        image_of=lambda card: f"{card.id}.svg",
-        color_of=lambda card: "#123456",
-    )
+def replay(
+    result: CombatResult,
+    sides: Sequence[Sequence[Combatant]],
+    game: CardsGame,
+    **settings: Any,
+) -> FightReplay:
+    cards = {c.id: c for s in sides for f in s for c in (f.character, *f.action_cards, *f.passives)}
+    images = {card_id: f"{card_id}.svg" for card_id in cards}
+
+    class Game:  # only what a replay needs, for cards that aren't in a collection
+        rarities = game.rarities
+
+        @staticmethod
+        def image_of(card: Card) -> str:
+            return images[card.id]
+
+    return replay_of(result, sides, cast(CardsGame, Game), ReplaySettings.model_validate(settings))
 
 
-def times(states: list[dict[str, Any]], *keys: str) -> list[tuple[Any, ...]]:
-    return [tuple(state[key] for key in ("at_ms", *keys)) for state in states]
+def fighter_at(replay: FightReplay, time: float, name: str) -> FighterView:
+    view = [step.view for step in replay.steps if step.view.time <= time][-1]
+    return next(f for f in view.fighters.values() if f.name == name)
 
 
-def test_replay_times_follow_combat_time_and_speed():
+def card_at(replay: FightReplay, time: float, name: str, key: str) -> CardView:
+    return (fighter_at(replay, time, name).cards or {})[key]
+
+
+def events_of(replay: FightReplay, *kinds: str) -> list[dict[str, Any]]:
+    events = [event.model_dump(exclude_none=True) for s in replay.steps for event in s.events]
+    return [event for event in events if not kinds or event["type"] in kinds]
+
+
+def told(replay: FightReplay, kind: str, *keys: str) -> list[tuple[Any, ...]]:
+    return [tuple(e.get(key) for key in ("t", *keys)) for e in events_of(replay, kind)]
+
+
+ALICE_KEY, BOB_KEY = "fighter:Alice", "fighter:Bob"
+
+
+def test_a_replay_follows_combat_time_and_speed(demo_game: CardsGame):
     a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(), random.Random(1))
     assert result.duration == 3  # hits at 1, 2, 3
 
-    replay = ReplaySettings(speed=2, intro_ms=500, outro_ms=1000)
-    data, duration = data_of(result, a, b, replay=replay)
+    shown = replay(result, [[a], [b]], demo_game, speed=2, intro_ms=500, outro_ms=1000)
 
-    assert duration == 500 + 1500 + 1000
-    assert data["end_ms"] == 2000
-    assert data["result"] == "Alice wins!"
-    alice, bob = data["fighters"]
-    assert (alice["won"], alice["died"]) == (True, False)
-    assert (bob["won"], bob["died"], bob["died_ms"]) == (False, True, 2000)
-    assert alice["image"] == "hero.svg"
-    assert [(w["name"], w["image"], w["color"]) for w in alice["action_cards"]] == [
-        ("Gun", "gun.svg", "#123456")
+    assert shown.end == 0.5 + 1.5 + 1
+    first, last = shown.steps[0].view, shown.steps[-1].view
+    assert (first.phase, first.since, first.until) == ("start", 0, 0.5)
+    assert (last.phase, last.time, last.since, last.winner) == ("over", 2, 2, 0)
+    assert last.headline == "Alice wins!"
+    assert first.headline is None, "it doesn't tell how it ends"
+    assert first.look == DuelLook().model_dump()
+    phases = [step.view.phase for step in shown.steps]
+    assert phases == ["start", *["fight"] * (len(phases) - 2), "over"]
+    gun = card_at(shown, 0, "Alice", "action:0")
+    assert (gun.name, gun.image, gun.place, gun.weapon_type) == (
+        "Gun",
+        "gun.svg",
+        "action",
+        "rifle",
+    )
+    assert [fighter_at(shown, t, "Bob").health for t in (0, 0.9, 1, 1.5, 2)] == [
+        100,
+        100,
+        60,
+        20,
+        0,
     ]
-    assert bob["health"] == [
-        {"at_ms": 1000, "pct": 60.0, "value": 60},
-        {"at_ms": 1500, "pct": 20.0, "value": 20},
-        {"at_ms": 2000, "pct": 0.0, "value": 0},
+    assert [fighter_at(shown, t, "Bob").alive for t in (1.9, 2)] == [True, False]
+    assert told(shown, "attack", "by", "fighter", "outcome", "card", "text", "health") == [
+        (1, ALICE_KEY, BOB_KEY, "hit", "action:0", "-40", 60),
+        (1.5, ALICE_KEY, BOB_KEY, "hit", "action:0", "-40", 20),
+        (2, ALICE_KEY, BOB_KEY, "hit", "action:0", "-40", 0),
     ]
-    assert times(bob["numbers"], "text", "crit") == [
-        (1000, "-40", False),
-        (1500, "-40", False),
-        (2000, "-40", False),
-    ]
-    assert times(data["attacks"], "outcome", "weapon_type", "side") == [
-        (1000, "hit", "rifle", 0),
-        (1500, "hit", "rifle", 0),
-        (2000, "hit", "rifle", 0),
-    ]
+    assert told(shown, "died", "fighter") == [(2, BOB_KEY)]
 
 
-def test_replay_shows_healing_and_damage_without_an_attack():
+def test_without_an_intro_the_fight_begins_at_once(demo_game: CardsGame):
+    a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
+    b = Combatant(name="Bob", character=character())
+    result = simulate([[a], [b]], CombatRules(), random.Random(1))
+    assert replay(result, [[a], [b]], demo_game, intro_ms=0).steps[0].view.phase == "fight"
+
+
+def test_what_happens_together_is_one_step(demo_game: CardsGame):
+    a = Combatant(name="Alice", character=character(action_rate=0.1), action_cards=(slow_gun(),))
+    b = Combatant(name="Bob", character=character(action_rate=10))
+    result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
+    fine = replay(result, [[a], [b]], demo_game, step_ms=10)
+    coarse = replay(result, [[a], [b]], demo_game, step_ms=1000)
+    assert len(coarse.steps) < 8 < len(fine.steps)
+    assert events_of(coarse) == events_of(fine), "nothing gets lost"
+    assert coarse.steps[-1].view == fine.steps[-1].view
+    for step, after in pairwise(coarse.steps):
+        assert all(step.view.time < event.t <= after.view.time for event in after.events)
+
+
+def test_a_replay_shows_healing_and_damage_without_an_attack(demo_game: CardsGame):
     card = RuleCard.model_validate(
         {
             "id": "brawler",
@@ -310,15 +361,15 @@ def test_replay_shows_healing_and_damage_without_an_attack():
     a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
     b = Combatant(name="Bob", character=character(), passives=(card,))
     result = simulate([[a], [b]], CombatRules(time_limit=1.5), random.Random(1))
-    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
-    alice, bob = data["fighters"]
-    assert times(bob["numbers"], "text", "heal") == [(1000, "-40", False), (1000, "+15", True)]
-    assert times(bob["health"], "value") == [(1000, 60), (1000, 75)]
-    assert times(alice["numbers"], "text", "heal") == [(1000, "-7", False)]
-    assert times(alice["health"], "value") == [(1000, 93)]
+    shown = replay(result, [[a], [b]], demo_game, intro_ms=0)
+    assert told(shown, "attack", "text", "health") == [(1, "-40", 60)]
+    assert told(shown, "heal", "fighter", "text", "health") == [(1, BOB_KEY, "+15", 75)]
+    assert told(shown, "damage", "fighter", "text", "health") == [(1, ALICE_KEY, "-7", 93)]
+    assert fighter_at(shown, 1, "Bob").health == 75
+    assert fighter_at(shown, 1, "Alice").health == 93
 
 
-def test_replay_shows_health_that_drops_with_the_max_health():
+def test_a_replay_shows_health_that_drops_with_the_max_health(demo_game: CardsGame):
     curse = {"type": "modify", "stat": "max_health", "add": -30, "target": "enemies"}
     rules = [{"on": "before_attack", "effects": [curse], "max_fires": 1}]
     card = RuleCard.model_validate(
@@ -327,11 +378,9 @@ def test_replay_shows_health_that_drops_with_the_max_health():
     a = Combatant(name="Alice", character=character(), action_cards=(GUN,), passives=(card,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=1.2), random.Random(1))
-    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
-    bob = data["fighters"][1]
-    assert times(bob["health"], "value") == [(1000, 70), (1000, 30)]
-    assert times(bob["numbers"], "text") == [(1000, "-40")], "only the hit has a number"
-    assert bob["effects"] == []
+    shown = replay(result, [[a], [b]], demo_game, intro_ms=0)
+    assert told(shown, "capped", "health", "text") == [(1, 70, None)]
+    assert fighter_at(shown, 1, "Bob").health == 30
 
 
 def test_max_seconds_speeds_up_long_fights_only():
@@ -341,103 +390,79 @@ def test_max_seconds_speeds_up_long_fights_only():
     assert ReplaySettings(speed=4, max_seconds=20).ms_per_second(40) == 250
 
 
-def test_replay_flashes_used_passives_and_shows_draws(demo_game: CardsGame):
+def test_a_replay_shows_used_consumables_and_draws(demo_game: CardsGame):
     smoke = demo_game.card_by_id["smoke_bomb"]
     assert isinstance(smoke, RuleCard)
     a = Combatant(name="Alice", character=character(), passives=(smoke, smoke))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
-
-    data, _ = data_of(result, a, b)
-    alice, bob = data["fighters"]
-    assert data["result"] == "Draw!"
-    # Two at the same moment are shown next to each other.
-    assert times(alice["flashes"], "label", "lane") == [
-        (1500, "Smoke Bomb", 1),
-        (1500, "Smoke Bomb", 2),
-    ]
-    assert [times(card["burned"]) for card in alice["passives"]] == [[(1500,)], [(1500,)]]
-    assert bob["flashes"] == []
+    shown = replay(result, [[a], [b]], demo_game)
+    last = shown.steps[-1].view
+    assert (last.headline, last.outcome, last.winner) == ("Draw!", "draw", None)
+    assert [(t, name) for t, name in told(shown, "rule", "name")] == [(1.5, "Smoke Bomb")] * 2
+    for copy in ("passive:0", "passive:1"):
+        assert not card_at(shown, 0, "Alice", copy).burned
+        assert card_at(shown, 1.5, "Alice", copy).burned
 
 
-def test_a_winning_team_is_named_together():
+def test_a_winning_team_is_named_together(demo_game: CardsGame):
     team = [Combatant(name=n, character=character(), action_cards=(GUN,)) for n in ("Ann", "Ben")]
     boss = Combatant(name="Boss", character=character())
     result = simulate([team, [boss]], CombatRules(), random.Random(1))
-    assert data_of(result, *team, boss)[0]["result"] == "Ann, Ben win!"
+    shown = replay(result, [team, [boss]], demo_game)
+    assert shown.steps[-1].view.headline == "Ann, Ben win!"
+    assert [f.side for f in shown.steps[0].view.fighters.values()] == [0, 0, 1]
 
 
-def test_replay_names_the_passive_not_the_card():
-    gun = GUN.model_copy(
-        update={
-            "passive": Passive.model_validate(
-                {
-                    "name": "Warmed Up",
-                    "rules": [
-                        {"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}
-                    ],
-                }
-            )
-        }
-    )
+def test_a_replay_names_the_passive_not_the_card(demo_game: CardsGame):
+    rules = [{"on": "hit", "effects": [{"type": "modify", "stat": "damage", "add": 1}]}]
+    passive = Passive.model_validate({"name": "Warmed Up", "rules": rules})
+    gun = GUN.model_copy(update={"passive": passive})
     a = Combatant(name="Alice", character=character(), action_cards=(gun,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=1), random.Random(1))
-    data, _ = data_of(result, a, b)
-    assert sorted(times(data["fighters"][0]["flashes"], "lane", "label")) == [
-        (2500, 0, "Gun"),
-        (2500, 1, "Warmed Up"),
+    shown = replay(result, [[a], [b]], demo_game)
+    assert told(shown, "rule", "fighter", "name", "card") == [
+        (2.5, ALICE_KEY, "Warmed Up", "action:0")
     ]
 
 
-def test_replay_shows_a_blocked_hit_without_a_health_change():
+def test_a_replay_shows_a_blocked_hit_without_a_health_change(demo_game: CardsGame):
+    rules = [{"on": "incoming_hit", "effects": [{"type": "block"}]}]
     armor = RuleCard.model_validate(
-        {
-            "id": "armor",
-            "name": "Armor",
-            "kind": "consumable",
-            "rarity": "common",
-            "rules": [{"on": "incoming_hit", "effects": [{"type": "block"}]}],
-        }
+        {"id": "armor", "name": "Armor", "kind": "consumable", "rarity": "common", "rules": rules}
     )
     a = Combatant(name="Alice", character=character(), action_cards=(GUN,))
     b = Combatant(name="Bob", character=character(), passives=(armor,))
     result = simulate([[a], [b]], CombatRules(time_limit=2), random.Random(1))
-    data, _ = data_of(result, a, b)
-    bob = data["fighters"][1]
-    assert [attack["outcome"] for attack in data["attacks"]] == ["blocked", "hit"]
-    assert times(bob["effects"], "effect") == [(2500, "blocked")]
-    assert times(bob["numbers"], "text") == [(3500, "-40")]
-    assert [state["value"] for state in bob["health"]] == [60]
+    shown = replay(result, [[a], [b]], demo_game)
+    assert told(shown, "attack", "outcome", "text") == [(2.5, "blocked", None), (3.5, "hit", "-40")]
+    assert [fighter_at(shown, t, "Bob").health for t in (2.5, 3.5)] == [100, 60]
 
 
 def slow_gun(**change: float) -> WeaponCard:
     return GUN.model_copy(update={"damage": 1, **change})
 
 
-def test_replay_shows_the_progress_of_actions_and_weapons():
+def test_a_replay_shows_the_progress_of_actions_and_weapons(demo_game: CardsGame):
     gun = slow_gun(cycle_time=1.5, max_loaded_ammo=2, reload_time=4)
     a = Combatant(name="Alice", character=character(), action_cards=(gun,))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(time_limit=5), random.Random(1))
-    data, _ = data_of(result, a, b, replay=ReplaySettings(intro_ms=0))
-    alice, bob = data["fighters"]
-    [weapon] = alice["action_cards"]
+    shown = replay(result, [[a], [b]], demo_game, intro_ms=0)
 
-    assert times(alice["waits"], "dur_ms", "fill", "pace", "busy")[:2] == [
-        (0, 1000, 1, "usual", False),
-        (1000, 1000, 1, "usual", False),
-    ]
-    assert times(alice["actions"], "action")[:4] == [
-        (1000, "attack"),
-        (2000, "idle"),  # still cycling
-        (3000, "attack"),
-        (4000, "idle"),  # reloading
-    ]
-    assert times(weapon["cycling"], "dur_ms", "fill") == [(1000, 1500, 1)]
-    # The fight ends during these two, so they stop on the way.
-    assert times(weapon["reloading"], "dur_ms", "fill") == [(3000, 2000, 0.5)]
-    assert times(bob["waits"], "dur_ms", "fill") == [(0, 5000, 0.5)]
+    assert fighter_at(shown, 0, "Alice").acts == Progress(since=0, until=1)
+    assert fighter_at(shown, 1, "Alice").acts == Progress(since=1, until=2)
+    assert [t for (t,) in told(shown, "attack")] == [1, 3]
+    assert told(shown, "idle", "fighter")[:2] == [(2, ALICE_KEY), (4, ALICE_KEY)]
+    assert card_at(shown, 0.9, "Alice", "action:0").cycling is None
+    assert card_at(shown, 2, "Alice", "action:0").cycling == Progress(since=1, until=2.5)
+    assert card_at(shown, 2.5, "Alice", "action:0").cycling is None
+    # The fight ends during these two: they stop on the way.
+    assert card_at(shown, 4, "Alice", "action:0").reloading == Progress(since=3, until=7)
+    assert fighter_at(shown, 4, "Bob").acts == Progress(since=0, until=10)
+    assert card_at(shown, 5, "Alice", "action:0").reloading is None
+    assert fighter_at(shown, 5, "Bob").acts is None
 
 
 @pytest.mark.parametrize(
@@ -451,72 +476,48 @@ def test_replay_shows_the_progress_of_actions_and_weapons():
     ],
 )
 def test_progress_too_fast_to_follow_becomes_one_busy_stretch(
-    speed: float, busy_below_ms: int, busy: bool
+    demo_game: CardsGame, speed: float, busy_below_ms: int, busy: bool
 ):
     a = Combatant(name="Alice", character=character(action_rate=0.4), action_cards=(slow_gun(),))
     b = Combatant(name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(time_limit=4), random.Random(1))
-    replay = ReplaySettings(intro_ms=0, speed=speed, busy_below_ms=busy_below_ms)
-    alice = data_of(result, a, b, replay=replay)[0]["fighters"][0]
-
-    assert [wait["busy"] for wait in alice["waits"]] == ([True] if busy else [False] * 10)
+    shown = replay(
+        result, [[a], [b]], demo_game, intro_ms=0, speed=speed, busy_below_ms=busy_below_ms
+    )
+    waits = [fighter_at(shown, step.view.time, "Alice").acts for step in shown.steps[:-1]]
+    assert {wait.busy for wait in waits if wait} == {busy}
     if busy:
-        assert alice["waits"][0]["dur_ms"] == round(4000 / speed)
-        assert all(blink["at_ms"] >= 4000 / speed for blink in alice["actions"]), "stays calm"
+        assert len({wait.since for wait in waits if wait}) == 1
 
 
-def test_what_faster_than_usual_compares_with_is_a_setting():
+def test_what_faster_than_usual_compares_with_is_a_setting(demo_game: CardsGame):
+    effects = [{"type": "modify", "stat": "action_rate", "multiply": 0.5}]
+    rules = [{"on": "combat_start", "effects": effects}]
     quick = RuleCard.model_validate(
-        {
-            "id": "quick",
-            "name": "Quick",
-            "kind": "passive",
-            "rarity": "common",
-            "rules": [
-                {
-                    "on": "combat_start",
-                    "effects": [{"type": "modify", "stat": "action_rate", "multiply": 0.5}],
-                }
-            ],
-        }
+        {"id": "quick", "name": "Quick", "kind": "passive", "rarity": "common", "rules": rules}
     )
     a = Combatant(name="Alice", character=character(action_rate=2), passives=(quick,))
     b = Combatant(name="Bob", character=character())
     result = simulate([[a], [b]], CombatRules(time_limit=3), random.Random(1))
 
-    def pace(replay: ReplaySettings) -> str:
-        data, _ = data_of(result, a, b, replay=replay)
-        return data["fighters"][0]["waits"][0]["pace"]
+    def pace(usual_rate: str) -> str | None:
+        shown = replay(result, [[a], [b]], demo_game, usual_rate=usual_rate, intro_ms=0)
+        acts = fighter_at(shown, 0.5, "Alice").acts
+        return acts and acts.pace
 
-    assert pace(ReplaySettings(usual_rate="card")) == "faster"
-    assert pace(ReplaySettings(usual_rate="lasting")) == "usual"
-
-
-def test_replay_places_several_fighters_per_side():
-    team = [Combatant(name=n, character=character(), action_cards=(slow_gun(),)) for n in "ABC"]
-    boss = Combatant(name="Boss", character=character())
-    result = simulate([team, [boss]], CombatRules(time_limit=2), random.Random(1))
-    data, _ = data_of(result, *team, boss)
-    assert data["rows"] == 3
-    assert data["result"] == "Draw!"
-    assert [(f["name"], f["side"], f["offset"]) for f in data["fighters"]] == [
-        ("A", 0, -1),
-        ("B", 0, 0),
-        ("C", 0, 1),
-        ("Boss", 1, 0),
-    ]
-    assert {(a["offset"], a["target_offset"]) for a in data["attacks"]} == {(-1, 0), (0, 0), (1, 0)}
+    assert pace("card") == "faster"
+    assert pace("lasting") == "usual"
 
 
-def test_replay_tells_fighters_with_the_same_name_apart():
+def test_a_replay_tells_fighters_with_the_same_name_apart(demo_game: CardsGame):
     a = Combatant(id="1", name="Bob", character=character(), action_cards=(GUN,))
     b = Combatant(id="2", name="Bob", character=character(action_rate=10))
     result = simulate([[a], [b]], CombatRules(), random.Random(1))
-    data, _ = data_of(result, a, b)
-    winner, loser = data["fighters"]
-    assert (winner["name"], winner["won"], winner["health"]) == ("Bob", True, [])
-    assert (loser["name"], loser["died"], len(loser["health"])) == ("Bob", True, 3)
-    assert data["result"] == "Bob wins!"
+    last = replay(result, [[a], [b]], demo_game).steps[-1].view
+    winner, loser = last.fighters["fighter:1"], last.fighters["fighter:2"]
+    assert (winner.name, winner.alive, winner.health) == ("Bob", True, 100)
+    assert (loser.name, loser.alive, loser.health) == ("Bob", False, 0)
+    assert last.headline == "Bob wins!"
 
 
 # --- Chat flow, with a real database -----------------------------------------------------
@@ -528,6 +529,9 @@ cooldown = 30
 speed = 1000
 intro_ms = 0
 outro_ms = 0
+fade_ms = 0
+[overlays.combat]
+buffer_ms = 0
 """
 
 
@@ -550,7 +554,7 @@ class Arena:
         async def remember(message: Message) -> None:
             self.seen.append(message)
 
-        for kind in (PlayCue, StopCue, SendChatMessage, CompleteRedemption, StageChanged):
+        for kind in (OverlayReported, SendChatMessage, CompleteRedemption, StageChanged):
             self.bus.subscribe(kind, remember)
         feature.setup(self.ctx)
 
@@ -594,8 +598,9 @@ class Arena:
     def chat(self) -> list[str]:
         return [m.text for m in self.seen if isinstance(m, SendChatMessage)]
 
-    def cues(self) -> list[PlayCue]:
-        return [m for m in self.seen if isinstance(m, PlayCue)]
+    def shown(self) -> list[dict[str, Any]]:
+        """How the overlay was when a replay began, and ``{}`` whenever it was cleared."""
+        return [m.state for m in self.seen if isinstance(m, OverlayReported)]
 
     async def until_chat(self, part: str) -> None:
         for _ in range(200):
@@ -626,10 +631,10 @@ async def test_challenge_accept_fight_replay_and_result(arena: Arena):
     challenge, starting, result = arena.chat()
     assert challenge.startswith("⚔️ Alice challenges Bob to a duel!")
     assert starting == "⚔️ Alice vs Bob: the duel begins!"
-    [cue] = arena.cues()
-    assert cue.cue == "cards.duel"
-    assert cue.duration_ms is not None
-    assert [f["name"] for f in cue.data["fighters"]] == ["Alice", "Bob"]  # type: ignore[union-attr,index]
+    began, cleared = arena.shown()
+    assert began["view"] == "duel"
+    assert [f["name"] for f in began["fighters"].values()] == ["Alice", "Bob"]
+    assert cleared == {}, "before the result is posted"
     [(a, b, winner)] = arena.rows("SELECT player_a, player_b, winner FROM duels")
     assert (a, b) == ("1", "2")
     winner_name = {"1": "Alice", "2": "Bob"}[winner]
@@ -875,7 +880,7 @@ async def test_replays_queue_up_and_a_full_arena_refuses(
         await arena.trigger("duel", BOB)
         await arena.trigger("accept_duel", CAROL)  # one too many
 
-        assert len(arena.cues()) == 1  # the second replay waits for the first
+        assert len(arena.shown()) == 1  # the second replay waits for the first
         assert arena.chat()[-1] == "Carol, the arena is full. Try again in a moment."
         assert len(arena.rows("SELECT * FROM duels")) == 2
     finally:
@@ -894,9 +899,9 @@ async def test_a_replay_waits_for_the_show_of_another_feature(arena: Arena):
                 shown = [m for m in arena.seen if isinstance(m, StageChanged)]
                 waiting = [show.title for m in shown[-1:] for show in m.waiting]
         assert waiting == ["Duel: Alice vs Bob"]
-        assert arena.cues() == []
+        assert arena.shown() == []
     await arena.until_chat("defeats")
-    assert len(arena.cues()) == 1
+    assert len(arena.shown()) == 2, "shown and cleared"
 
 
 async def test_the_result_of_a_cancelled_replay_is_posted_right_away(
@@ -916,7 +921,8 @@ async def test_the_result_of_a_cancelled_replay_is_posted_right_away(
         assert arena.stages.cancel("main", running.show)
         await arena.until_chat("defeats")
         await arena.until_chat("Alice vs Carol: the duel begins")
-        assert [m.cue for m in arena.seen if isinstance(m, StopCue)] == ["cards.duel"]
-        assert len(arena.cues()) == 2
+        first, cleared, second = arena.shown()
+        assert cleared == {}
+        assert first["fight"] != second["fight"]
     finally:
         await arena.ctx.close()
