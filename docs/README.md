@@ -32,6 +32,7 @@ Each feature documents itself in its own folder; the README links to its other p
 | [Writing a feature](dev/writing-features.md) | Step by step: a new feature package, actions, cues, settings, admin area, guided setup, demo data, tests |
 | [Working with the sandbox](dev/sandbox.md) | A second, harmless instance: start it, log in, take screenshots of the main pages |
 | [How development is organised](dev/workflow.md) | Goals, tasks, instructions, ideas and bugs (issue forms, bug triage), estimates, the GitHub Project (fields, views, creating a goal, filing an issue), continuous integration (GitHub Actions), Dependabot, releases and versions, the protected `main` branch, decisions, when housekeeping runs |
+| [Project blueprint](dev/project-blueprint.md) | Setting up another project the same way: the structure, management and routines of this one with their reasons, setup steps, files to copy, pitfalls |
 | [Decisions](decisions.md) | Every architecture, game and process decision with its reason, numbered |
 | [Housekeeping](housekeeping/README.md) | The housekeeping session: what it collects, the checklists, the report |
 
