@@ -4,6 +4,7 @@ None of these name a specific feature. Features are identified only by keys,
 e.g. the action key ``cards.open_pack`` or the cue key ``cards.pack_opened``.
 """
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -254,10 +255,74 @@ class LiveCuesRequested(Event):
     """An overlay started; whoever has a live cue answers with :class:`LiveCueStarted`."""
 
 
+class OverlayReported(Event):
+    """A feature overlay shows something new, or :class:`OverlaysRequested` was answered."""
+
+    overlay: str
+    """Fully qualified key: ``<feature>.<overlay>``."""
+    run: str
+    """Another one whenever something new begins. Its clock starts again then."""
+    state: dict[str, JsonValue] = Field(default_factory=dict)
+    """Everything needed to draw it. Empty: nothing is shown."""
+    clock: CueClock | None = None
+
+
+class OverlayUpdated(Event):
+    """What a feature overlay shows has changed."""
+
+    overlay: str
+    run: str
+    changes: dict[str, JsonValue] = Field(default_factory=dict)
+    """Changes to the state as a JSON merge patch: tables are merged, ``None`` removes a key."""
+    events: tuple[dict[str, JsonValue], ...] = ()
+    """What happened, for effects. Not part of the state: a page opened later never gets them."""
+    clock: CueClock | None = None
+    """``None``: it runs on as before."""
+
+
+class OverlaysRequested(Event):
+    """The overlay service started; every feature overlay in use answers with
+    :class:`OverlayReported`, and the game host with a :class:`StageChanged` per stage."""
+
+
 class OverlayPagesChanged(Event):
-    """The number of open overlay pages (OBS Browser Sources, browser tabs) changed."""
+    """The number of open pages (OBS Browser Sources, browser tabs) of an overlay changed."""
 
     count: int
+    overlay: str | None = None
+    """A feature overlay, ``<feature>.<overlay>``. ``None``: the general overlay."""
+
+
+class StageShow(BaseModel):
+    """Something that has booked a stage, or waits for it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    show: str
+    """Identifies this booking."""
+    overlay: str
+    """Where it is shown: ``<feature>.<overlay>``."""
+    title: str
+    """What it is, for the streamer."""
+    since: datetime
+    """When it started, or when it began to wait."""
+
+
+class StageChanged(Event):
+    """Who has a stage, and who waits for it. Only one show at a time is on a stage."""
+
+    stage: str
+    running: StageShow | None = None
+    waiting: tuple[StageShow, ...] = ()
+    """In the order they get their turn."""
+
+
+class CancelShow(Command):
+    """End the show that is on a stage now, e.g. because it hangs."""
+
+    stage: str
+    show: str
+    """Does nothing if another show is on the stage by now."""
 
 
 class PlayerLoggedIn(Event):

@@ -10,25 +10,13 @@
 //   }
 
 import { CueClock } from "/static/common/cue-clock.js";
+import { mergePatch } from "./merge-patch.js";
 
 // Without a connection nobody could end them, e.g. after the game was closed.
 const REMOVE_AFTER_DISCONNECTED_MS = 5000;
 const LONGEST_END_MS = 15000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const isTable = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-// A JSON merge patch (RFC 7396), like merge_patch in tg_runtime/live_cues.py.
-function mergePatch(state, changes) {
-  const merged = { ...state };
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === null) delete merged[key];
-    else if (isTable(value)) merged[key] = mergePatch(isTable(merged[key]) ? merged[key] : {}, value);
-    else merged[key] = value;
-  }
-  return merged;
-}
 
 class LiveCue {
   #message;

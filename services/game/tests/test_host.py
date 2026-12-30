@@ -9,15 +9,18 @@ from pydantic import BaseModel
 
 from tg_contracts import (
     ActionTriggered,
+    CancelShow,
     ChatCommandTrigger,
     Command,
     CompleteRedemption,
     CurrentScenarioRequested,
     CurrentSceneRequested,
     Message,
+    OverlaysRequested,
     PlayCue,
     ScenarioChanged,
     SceneChanged,
+    StageChanged,
     Viewer,
 )
 from tg_game import GameHost, ScenarioConfig, ScenariosSettings, ScenarioTable
@@ -439,3 +442,80 @@ async def test_features_prepare_before_anything_is_offered(tmp_path: Path):
         assert "demo.wave" in recorder.of(ScenarioChanged)[0].actions
     finally:
         await supervisor.stop_all()
+
+
+SHOWS = """
+[actions.show]
+[overlays.table]
+script = "table.js"
+"""
+
+
+@asynccontextmanager
+async def showing(tmp_path: Path) -> AsyncGenerator[tuple[InMemoryBus, Recorder]]:
+    """A host whose only action shows something for a long time, or gives up if it can't."""
+    (tmp_path / "defaults.toml").write_text(SHOWS, encoding="utf-8")
+
+    def setup(ctx: FeatureContext[NoSettings]) -> None:
+        async def show(event: ActionTriggered) -> None:
+            async with ctx.stage("table", event.redemption_id or "", max_wait=0):
+                await asyncio.sleep(60)
+
+        ctx.action("show", show)
+
+    feature = FeatureDefinition(
+        key="demo", root=tmp_path, settings_model=NoSettings, setup=setup
+    ).load(ConfigStore(tmp_path / "config", environ={}))
+    bus = InMemoryBus()
+    recorder = Recorder(bus)
+
+    async def twitch(command: CompleteRedemption) -> None: ...
+
+    bus.subscribe(CompleteRedemption, twitch)
+    supervisor = Supervisor(bus)
+    table = ScenarioTable(EVERYTHING, feature.enabled_actions)
+    supervisor.add(GameHost(bus, [feature], table, data_dir=tmp_path / "data"))
+    await supervisor.start_all()
+    try:
+        async with asyncio.timeout(20):
+            await recorder.host_ready.wait()
+            yield bus, recorder
+    finally:
+        await supervisor.stop_all()
+
+
+async def test_a_show_that_is_refused_or_cancelled_refunds_the_redemption(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    async with showing(tmp_path) as (bus, recorder):
+        [free] = recorder.of(StageChanged)
+        assert (free.stage, free.running) == ("main", None), "announced at the start"
+        first = asyncio.create_task(bus.publish(trigger("demo.show", "first")))
+        await settle()
+        await bus.publish(trigger("demo.show", "second"))
+        assert [c.redemption_id for c in recorder.of(CompleteRedemption)] == ["second"]
+
+        running = recorder.of(StageChanged)[-1].running
+        assert running is not None
+        assert (running.title, running.overlay) == ("first", "demo.table")
+        await bus.publish(CancelShow(stage="main", show=running.show))
+        await first
+        refunds = recorder.of(CompleteRedemption)
+        assert [(c.redemption_id, c.outcome) for c in refunds][1:] == [("first", "canceled")]
+        await settle()
+        assert recorder.of(StageChanged)[-1].running is None
+    assert "Traceback" not in caplog.text
+
+
+async def test_the_stages_are_reported_on_request_and_freed_at_the_end(tmp_path: Path):
+    async with showing(tmp_path) as (bus, recorder):
+        show = asyncio.create_task(bus.publish(trigger("demo.show", "first")))
+        await settle()
+        recorder.messages.clear()
+        await bus.publish(OverlaysRequested())
+        await settle()
+        [now] = recorder.of(StageChanged)
+        assert now.running is not None
+    await asyncio.wait_for(show, 5)
+    await settle()
+    assert recorder.of(StageChanged)[-1].running is None

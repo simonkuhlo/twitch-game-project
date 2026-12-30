@@ -12,9 +12,13 @@
  * @typedef {{ name: string, url: string }} WebUiInfo
  * @typedef {{ name: string, channel_points: boolean | null }} AccountInfo
  * @typedef {{ feature: string, title: string, ready: boolean }} FeatureSetupInfo
+ * @typedef {{ key: string | null, title: string, url: string, pages: number,
+ *   stage: string | null }} OverlayInfo
+ * @typedef {{ show: string, title: string, overlay: string, since: string }} ShowInfo
+ * @typedef {{ stage: string, running: ShowInfo | null, waiting: ShowInfo[] }} StageInfo
  * @typedef {{ type: "state", system: SystemInfo, services: ServiceInfo[],
  *   scenario: ScenarioInfo | null, prompts: PromptInfo[], web_uis: WebUiInfo[],
- *   account: AccountInfo | null, overlay_pages: number, internet_login: string | null,
+ *   account: AccountInfo | null, overlays: OverlayInfo[], stages: StageInfo[], internet_login: string | null,
  *   feature_setups: FeatureSetupInfo[], setup_finished: boolean }} StateSnapshot
  */
 

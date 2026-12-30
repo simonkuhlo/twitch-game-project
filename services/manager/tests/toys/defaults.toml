@@ -15,3 +15,7 @@ triggers = [{ kind = "chat_command", command = "wave" }]
 
 [cues.box_opened]
 template = "cues/box_opened.html"
+
+[overlays.shelf]
+script = "overlays/shelf.js"
+title = "Toy shelf"

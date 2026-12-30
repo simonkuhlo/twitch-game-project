@@ -8,6 +8,12 @@ html, body {
   background: transparent;
 }
 
+/* The page of a feature overlay: its script fills it. */
+#overlay {
+  position: absolute;
+  inset: 0;
+}
+
 body.debug {
   background: repeating-conic-gradient(#3a3a3a 0% 25%, #2a2a2a 0% 50%) 0 0 / 32px 32px;
 }

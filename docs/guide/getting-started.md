@@ -101,6 +101,8 @@ The [guided setup](manager.md#guided-setup) does this with one click. By hand:
 
 The page reconnects on its own if the system is restarted, so you don't need to refresh the source in OBS.
 
+If a feature has [overlays of its own](overlay.md#feature-overlays), add them the same way, each as a source of its own. The manager's dashboard lists their addresses.
+
 The port and address come from `config/overlay.toml`; see [Configuration](configuration.md#overlaytoml).
 
 ## Connect OBS

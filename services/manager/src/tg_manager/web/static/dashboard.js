@@ -7,6 +7,8 @@ import { openAdmin } from "./admin-link.js";
 
 /** @typedef {import("./types.js").ServiceInfo} ServiceInfo */
 /** @typedef {import("./types.js").ConnectionInfo} ConnectionInfo */
+/** @typedef {import("./types.js").StageInfo} StageInfo */
+/** @typedef {import("./types.js").OverlayInfo} OverlayInfo */
 
 const LEVELS = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
 
@@ -29,6 +31,8 @@ export function Dashboard() {
           <h2>Scenario</h2>
           <${Scenario} />
         </section>
+        <${Stages} />
+        <${Overlays} />
         <section>
           <h2>Open page</h2>
           <${WebUis} />
@@ -115,6 +119,46 @@ function Scenario() {
           : html`<span class="muted">no actions available</span>`}
       </div>
     </div>`;
+}
+
+/** Who has the stages; nothing while the game isn't running. */
+function Stages() {
+  const { state } = useStore();
+  const { act } = useShell();
+  if (!state?.stages.length) return null;
+  return html`
+    <section id="stages">
+      <h2>Stages</h2>
+      ${state.stages.map((/** @type {StageInfo} */ { stage, running, waiting }) => html`
+        <div class="stage" key=${stage} data-stage=${stage}>
+          <strong>${stage}</strong>
+          ${running
+            ? html`<div class="show">
+                <span>${running.title} <span class="muted">since ${clock(running.since)}</span></span>
+                <${ActionButton} key=${running.show} class="small" title="Ends it now. What waits comes next."
+                  action=${() => act("POST", `/api/stages/${encodeURIComponent(stage)}/cancel`, { show: running.show })}>Cancel<//>
+              </div>`
+            : html`<div class="muted">free</div>`}
+          ${waiting.length > 0 && html`<ol class="waiting">
+            ${waiting.map((show) => html`<li key=${show.show}>${show.title}</li>`)}
+          </ol>`}
+        </div>`)}
+    </section>`;
+}
+
+/** Which overlays are open. Only once features have some of their own: before, the setup says it. */
+function Overlays() {
+  const { state } = useStore();
+  if (!state || state.overlays.length < 2) return null;
+  return html`
+    <section id="overlays">
+      <h2>Overlays</h2>
+      ${state.overlays.map((/** @type {OverlayInfo} */ overlay) => html`
+        <div class="overlay" key=${overlay.key ?? ""}>
+          <a href=${overlay.url} target="_blank" rel="noopener">${overlay.title}</a>
+          <span class=${overlay.pages ? "" : "warn"}>${overlay.pages ? `open${overlay.pages > 1 ? ` (${overlay.pages})` : ""}` : "not open"}</span>
+        </div>`)}
+    </section>`;
 }
 
 function WebUis() {

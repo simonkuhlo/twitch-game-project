@@ -30,6 +30,8 @@ overlay = { outro_ms = 1500 }
 
 DYNAMITE = '{ type = "damage", amount = 15, target = "enemies" }'
 HARMLESS = '{ type = "damage", amount = 1, target = "enemies" }'
+BOSS_HEALTH = "max_health = 150"
+LESS_HEALTH = "max_health = 100"
 
 
 class Arena:
@@ -38,10 +40,13 @@ class Arena:
     def __init__(self, root: Path, show_overlay: ShowOverlay) -> None:
         shutil.copytree(FILES, root / "data" / "cards")
         # The boss's dynamite hardly hurts: by chance, it could win a fight the viewers should win.
+        # And it has less health: by chance, the fight could take longer than the test waits.
         collection = root / "data" / "cards" / "collections" / "demo" / "collection.toml"
         text = collection.read_text(encoding="utf-8")
-        assert text.count(DYNAMITE) == 1
-        collection.write_text(text.replace(DYNAMITE, HARMLESS), encoding="utf-8")
+        for old, new in ((DYNAMITE, HARMLESS), (BOSS_HEALTH, LESS_HEALTH)):
+            assert text.count(old) == 1
+            text = text.replace(old, new)
+        collection.write_text(text, encoding="utf-8")
         (root / "config" / "features").mkdir(parents=True)
         (root / "config" / "features" / "cards.toml").write_text(CONFIG, encoding="utf-8")
         loaded = feature.load(ConfigStore(root / "config", environ={}), data_dir=root / "data")

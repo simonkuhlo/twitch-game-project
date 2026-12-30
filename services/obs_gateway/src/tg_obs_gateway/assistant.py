@@ -78,8 +78,12 @@ async def list_scenes(settings: ObsSettings) -> ObsScenes:
         return ObsScenes(scenes=scenes[::-1], current=current if current else None)
 
 
-async def add_overlay(settings: ObsSettings, *, scene: str, url: str) -> OverlayOutcome:
-    """Show the overlay page ``url`` in ``scene`` as a Browser Source of OBS's canvas size."""
+async def add_overlay(
+    settings: ObsSettings, *, scene: str, url: str, title: str | None = None
+) -> OverlayOutcome:
+    """Show the overlay page ``url`` in ``scene`` as a Browser Source of OBS's canvas size.
+    ``title`` tells the sources of several overlays apart."""
+    name = settings.overlay_source if title is None else f"{settings.overlay_source} - {title}"
     async with _session(settings) as obs:
         listed = await obs.request("GetInputList")
         names = [_Input.model_validate(item).inputName for item in listed.get("inputs", [])]
@@ -105,7 +109,7 @@ async def add_overlay(settings: ObsSettings, *, scene: str, url: str) -> Overlay
             "CreateInput",
             {
                 "sceneName": scene,
-                "inputName": _unused(settings.overlay_source, names),
+                "inputName": _unused(name, names),
                 "inputKind": BROWSER_SOURCE,
                 "inputSettings": {"url": url, **size},
                 "sceneItemEnabled": True,

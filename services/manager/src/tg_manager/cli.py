@@ -28,12 +28,13 @@ from tg_manager.sandbox import prepare_sandbox
 from tg_manager.system import System, build_system
 from tg_manager.version import tgame_version
 from tg_manager.web import WebServer
-from tg_overlay import Countdown
+from tg_overlay import Countdown, Demo
 from tg_runtime import ConfigError, ConfigStore, local_url, run_forever
 
 logger = logging.getLogger("tgame")
 
 COUNTDOWN_SECONDS = 30
+DEMO_SECONDS = 10
 MAX_COUNTDOWN_SECONDS = 86_400
 
 DEV_HELP = """\
@@ -45,6 +46,9 @@ Commands:
   scene <name...>                pretend OBS switched to scene <name>
   countdown [seconds]            show a countdown in the overlay (the test for live cues)
   countdown pause|continue|end   pause it, let it go on, or remove it
+  demo [seconds]                 show a countdown on the demo overlay, /o/overlay/demo (the
+                                 test for feature overlays); several take turns
+  demo pause|continue|end        pause the one that is shown, let it go on, or end it
   status                         show the active scenario and its actions
   actions                        list all enabled actions
   help                           show this help
@@ -280,6 +284,8 @@ async def _dev_console(manager: Manager) -> str:
                 _print_status(system)
             case ["countdown", *rest]:
                 await _countdown(system.overlay.countdown, rest)
+            case ["demo", *rest]:
+                await _demo(system.demo, rest)
             case ["scene", *name] if name:
                 await system.bus.publish(SceneChanged(scene=" ".join(name)))
                 _print_status(system)
@@ -301,6 +307,22 @@ async def _countdown(countdown: Countdown, words: list[str]) -> None:
             await countdown.start(int(number))
         case _:
             print(f"Use 'countdown [1-{MAX_COUNTDOWN_SECONDS}]' or 'countdown pause|continue|end'.")
+
+
+async def _demo(demo: Demo, words: list[str]) -> None:
+    match words:
+        case []:
+            demo.start(DEMO_SECONDS)
+        case ["pause"]:
+            await demo.pause()
+        case ["continue"]:
+            await demo.resume()
+        case ["end"]:
+            demo.end()
+        case [number] if number.isdecimal() and 0 < int(number) <= MAX_COUNTDOWN_SECONDS:
+            demo.start(int(number))
+        case _:
+            print(f"Use 'demo [1-{MAX_COUNTDOWN_SECONDS}]' or 'demo pause|continue|end'.")
 
 
 def _print_status(system: System) -> None:

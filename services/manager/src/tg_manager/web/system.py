@@ -1,11 +1,12 @@
-"""Starting and stopping: ``/api/state``, ``/api/system/*``, ``/api/services/*``; and
-``/api/admin-link``, which opens the player page's admin area without a login."""
+"""Starting and stopping: ``/api/state``, ``/api/system/*``, ``/api/services/*``;
+``/api/stages/*/cancel``, which ends what is on a stage; and ``/api/admin-link``, which opens the
+player page's admin area without a login."""
 
 from typing import Literal
 
 from fastapi import APIRouter, Response
 
-from tg_manager.api import AdminLink, AdminLinkRequest, StateSnapshot
+from tg_manager.api import AdminLink, AdminLinkRequest, CancelRequest, StateSnapshot
 from tg_manager.manager import AdminAreaUnavailableError, Manager, NoSystemError
 from tg_manager.web.errors import ApiProblem
 from tg_runtime import NO_STORE, UnknownServiceError
@@ -38,6 +39,14 @@ def system_router(manager: Manager) -> APIRouter:
                 await manager.stop_service(name)
         except UnknownServiceError:
             raise ApiProblem(404, f"No service named {name!r}") from None
+        except NoSystemError as error:
+            raise ApiProblem(409, str(error)) from None
+        return manager.snapshot()
+
+    @router.post("/stages/{stage}/cancel")
+    async def cancel(stage: str, request: CancelRequest) -> StateSnapshot:  # pyright: ignore[reportUnusedFunction]
+        try:
+            await manager.cancel_show(stage, request.show)
         except NoSystemError as error:
             raise ApiProblem(409, str(error)) from None
         return manager.snapshot()

@@ -13,12 +13,14 @@ Every feature has one config file, ``config/features/<key>.toml``, layered on to
     [actions.<name>]      # which triggers start the action (generic, see ActionConfig)
     [cues.<name>]         # overlay template and timing (generic, see CueConfig)
     [live_cues.<name>]    # overlay script (generic, see LiveCueConfig)
+    [overlays.<name>]     # an overlay page of the feature's own (generic, see OverlayConfig)
 """
 
 import asyncio
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence, Set
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -42,7 +44,9 @@ from tg_contracts import (
 )
 from tg_runtime.bus import EventBus, Handler, Subscription, request
 from tg_runtime.live_cues import LiveCue
+from tg_runtime.overlays import Overlay
 from tg_runtime.settings import ConfigError, ConfigStore, read_toml, validate
+from tg_runtime.stages import DEFAULT_STAGE, ShowCancelledError, StageBusyError, Stages
 from tg_runtime.storage import FeatureStorage
 from tg_runtime.web import (
     SETUP_TITLE_PREFIX,
@@ -85,11 +89,24 @@ class LiveCueConfig(_Strict):
     """How far the overlay stays behind, so everything arrives before it has to be shown."""
 
 
+class OverlayConfig(_Strict):
+    script: str = Field(pattern=r"\.m?js$")
+    """Path of the JavaScript module that draws it, relative to the feature's ``assets/``."""
+    title: str | None = Field(default=None, min_length=1)
+    """What the manager and OBS call it. Omitted: ``<feature>: <overlay>``."""
+    stage: str = Field(default=DEFAULT_STAGE, pattern=r"^[a-z0-9_-]+$")
+    """Overlays on the same stage take turns with everything big they show. Give an overlay a
+    stage of its own if it may show something at the same time as the others."""
+    buffer_ms: int = Field(default=500, ge=0)
+    """How far the page stays behind, so everything arrives before it has to be shown."""
+
+
 class FeatureConfig(_Strict):
     settings: dict[str, Any] = {}
     actions: dict[str, ActionConfig] = {}
     cues: dict[str, CueConfig] = {}
     live_cues: dict[str, LiveCueConfig] = {}
+    overlays: dict[str, OverlayConfig] = {}
 
 
 # --- Definition and loaded state -----------------------------------------
@@ -210,6 +227,11 @@ class LoadedFeature[S: BaseModel]:
         return f"{self.key}.{name}"
 
     @property
+    def overlays(self) -> dict[str, OverlayConfig]:
+        """The feature's overlays by fully qualified key."""
+        return {self.qualify(name): overlay for name, overlay in self.config.overlays.items()}
+
+    @property
     def enabled_actions(self) -> dict[str, ActionConfig]:
         """Enabled actions by fully qualified key, in config order."""
         return {
@@ -233,7 +255,9 @@ class FeatureContext[S: BaseModel]:
         data_dir: Path | None = None,
         page_url: Callable[[], str | None] | None = None,
         on_switched: Callable[[], None] | None = None,
+        stages: Stages | None = None,
     ) -> None:
+        """``stages``: shared by all features of a game. Omitted, the feature has its own."""
         self._feature = feature
         self._bus = bus
         self._data_dir = data_dir
@@ -244,6 +268,8 @@ class FeatureContext[S: BaseModel]:
         self._subscriptions: list[Subscription] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._live_cues: set[LiveCue] = set()
+        self._overlays: dict[str, Overlay] = {}
+        self._stages = stages or Stages(bus, stages_of([feature]))
         self._on_start: list[Callable[[], Awaitable[None]]] = []
         self._storage: FeatureStorage | None = None
         self._web: WebContribution | None = None
@@ -539,6 +565,38 @@ class FeatureContext[S: BaseModel]:
         await cue.start(state, clock=clock)
         return cue
 
+    def overlay(self, name: str) -> Overlay:
+        """The feature's overlay page ``[overlays.<name>]``, to show something on it and change
+        it. Always the same object; it is cleared when the host stops. May be used in ``setup``.
+        """
+        self._require_overlay(name)
+        if name not in self._overlays:
+            self._overlays[name] = Overlay(self._bus, self._feature.qualify(name))
+        return self._overlays[name]
+
+    def stage(
+        self, overlay: str, title: str, *, max_wait: float | None = None
+    ) -> AbstractAsyncContextManager[None]:
+        """Book the stage of the feature's ``overlay`` for something big: ``async with`` waits
+        for the turn and keeps the stage until the block ends. ``title`` tells the streamer what
+        it is.
+
+        Raises :class:`~tg_runtime.stages.StageBusyError` if it takes longer than ``max_wait``
+        seconds, and :class:`~tg_runtime.stages.ShowCancelledError` if the streamer ended the
+        show. An action handler may let both through: the redemption is refunded then.
+        """
+        self._require_overlay(overlay)
+        return self._stages.book(self._feature.qualify(overlay), title, max_wait=max_wait)
+
+    def stage_is_busy(self, overlay: str) -> bool:
+        """Whether :meth:`stage` would have to wait now."""
+        self._require_overlay(overlay)
+        return self._stages.is_busy(self._feature.qualify(overlay))
+
+    def _require_overlay(self, name: str) -> None:
+        if name not in self._feature.config.overlays:
+            raise ConfigError(f"Feature {self.key!r} has no overlay {name!r} configured")
+
     async def publish(self, message: Message) -> None:
         await self._bus.publish(message)
 
@@ -572,7 +630,12 @@ class FeatureContext[S: BaseModel]:
 
     def _task_done(self, task: asyncio.Task[None]) -> None:
         self._tasks.discard(task)
-        if not task.cancelled() and (error := task.exception()) is not None:
+        if task.cancelled():
+            return
+        error = task.exception()
+        if isinstance(error, (ShowCancelledError, StageBusyError)):
+            logger.info("Background task %s ended: %s", task.get_name(), error)
+        elif error is not None:
             logger.error("Background task %s failed", task.get_name(), exc_info=error)
 
     async def close(self) -> None:
@@ -583,12 +646,19 @@ class FeatureContext[S: BaseModel]:
         await asyncio.gather(*tasks, return_exceptions=True)
         for cue in list(self._live_cues):
             await cue.end()
+        for overlay in self._overlays.values():
+            await overlay.close()
         for subscription in self._subscriptions:
             subscription.cancel()
         self._subscriptions.clear()
         if self._storage is not None:
             await self._storage.close()
             self._storage = None
+
+
+def stages_of(features: Iterable[LoadedFeature[Any]]) -> dict[str, str]:
+    """The stage of every overlay, for :class:`~tg_runtime.stages.Stages`."""
+    return {key: overlay.stage for f in features for key, overlay in f.overlays.items()}
 
 
 # --- Discovery -----------------------------------------------------------

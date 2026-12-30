@@ -101,6 +101,12 @@ main > aside { display: flex; flex-direction: column; gap: 20px; overflow: auto;
 #services td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 #services td:last-child { text-align: right; }
 #services .error { color: var(--bad); font-size: 12px; }
+.stage + .stage { margin-top: 10px; }
+.show, .overlay { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.overlay { padding: 3px 0; }
+.overlay .warn { color: var(--warn); }
+.overlay a { color: var(--accent); }
+.waiting { margin: 4px 0 0; padding-left: 20px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .chip { font-family: var(--mono); font-size: 12px; background: var(--raised); padding: 1px 7px; border-radius: 4px; }
 

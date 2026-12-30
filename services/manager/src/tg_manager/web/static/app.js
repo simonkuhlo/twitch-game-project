@@ -76,9 +76,9 @@ function App() {
     setFlashed(text);
     setTimeout(() => setFlashed((current) => (current === text ? null : current)), FLASH_MS);
   }, []);
-  const act = useCallback(async (method, url) => {
+  const act = useCallback(async (method, url, body) => {
     try {
-      store.showState(await api(method, url));
+      store.showState(await api(method, url, body));
     } catch (error) {
       flash(`${url}: ${error.message}`);
     }

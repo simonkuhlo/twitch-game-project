@@ -23,15 +23,17 @@ from tg_game import (
 )
 from tg_manager.config_editor import ConfigSection
 from tg_obs_gateway import ObsGateway, ObsSettings
-from tg_overlay import OverlayService, OverlaySettings
+from tg_overlay import DEMO_OVERLAY, Demo, OverlayService, OverlaySettings
 from tg_runtime import (
     ConfigStore,
     FeatureDefinition,
     InMemoryBus,
     LoadedFeature,
+    Stages,
     Supervisor,
     discover_features,
     load_features,
+    stages_of,
 )
 from tg_runtime.features import ENTRY_POINT_GROUP
 from tg_runtime.settings import read_toml
@@ -104,6 +106,7 @@ class System:
     game: GameHost
     scenarios: ScenarioTable
     overlay: OverlayService
+    demo: Demo
 
     @property
     def actions(self) -> list[str]:
@@ -141,9 +144,18 @@ def build_system(
             twitch.client_id, auth_url=twitch.auth_url, api_url=twitch.api_url
         )
         player_web = PlayerWeb(web, app_on_twitch, data_dir=app.storage.data_dir)
-    game = GameHost(bus, features, scenarios, data_dir=app.storage.data_dir, web=player_web)
+    overlay_settings = store.load("overlay", OverlaySettings)
+    stages = Stages(bus, {**stages_of(features), DEMO_OVERLAY: overlay_settings.demo_overlay.stage})
+    game = GameHost(
+        bus,
+        features,
+        scenarios,
+        data_dir=app.storage.data_dir,
+        web=player_web,
+        stages=stages,
+    )
     supervisor.add(game)
-    overlay = OverlayService(bus, features, store.load("overlay", OverlaySettings))
+    overlay = OverlayService(bus, features, overlay_settings)
     supervisor.add(overlay)
     if obs.enabled:
         supervisor.add(ObsGateway(bus, obs))
@@ -156,4 +168,5 @@ def build_system(
         game=game,
         scenarios=scenarios,
         overlay=overlay,
+        demo=Demo(bus, stages, DEMO_OVERLAY),
     )

@@ -1,6 +1,12 @@
 # Overlay
 
-The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger. A [live cue](#live-cues) stays and changes until the feature ends it.
+The overlay is a web page, `http://127.0.0.1:8090/` by default, that you add to OBS as a Browser Source ([how](getting-started.md#add-the-overlay-to-obs)). It is transparent and shows **cues**: short pieces of presentation, such as "Alice opened the Starter Pack" with the cards she got, that features trigger. A [live cue](#live-cues) stays and changes until the feature ends it. Features with something bigger to show have [overlays of their own](#feature-overlays), each a page and a Browser Source of its own.
+
+| | For | Drawn by |
+|--|-----|----------|
+| [Cue](#how-a-cue-is-shown) | A short message that is over by itself: a pack was opened, somebody won | An HTML template |
+| [Live cue](#live-cues) | Something that changes and has no fixed end, in the stack with the other cues | A script, started for each one |
+| [Feature overlay](#feature-overlays) | Something big with a place of its own on the stream, such as a fight, or something that is always there | A script that stays loaded |
 
 ## How a cue is shown
 
@@ -16,6 +22,7 @@ Several cues at the same time stack vertically, centered at the bottom of the sc
 | URL | Effect |
 |-----|--------|
 | `http://127.0.0.1:8090/` | Normal mode: transparent background, for OBS |
+| `http://127.0.0.1:8090/o/<feature>/<overlay>` | A [feature overlay](#feature-overlays); `?debug` works there too |
 | `http://127.0.0.1:8090/?debug` | Checkerboard background, and a red "Disconnected" badge while the connection is down. For testing in a normal browser |
 
 The page reconnects automatically every second after losing the connection, e.g. when the system restarts.
@@ -113,6 +120,71 @@ A cue that goes along with time gets it from the server, which can pause it. The
 ### Trying it: the countdown
 
 The overlay has a small live cue of its own that needs no feature. In the console of [`tgame dev`](cli.md#tgame-dev), type `countdown 60`, then `countdown pause`, `countdown continue` and `countdown end`; reload the overlay page in between. Its script, `services/overlay/src/tg_overlay/assets/cues/countdown.js`, is a good start for your own; `assets/overlay/cues/countdown.js` replaces it.
+
+## Feature overlays
+
+A feature can have overlays of its own. Each is a page, `http://127.0.0.1:8090/o/<feature>/<overlay>`, that you add to OBS as a Browser Source like the general overlay, so you decide where it is, how big it is and in which scenes. The [guided setup](manager.md#guided-setup) adds each with one click, and the manager's dashboard lists them all and shows which are open.
+
+They are set in the feature's configuration as [`[overlays.<name>]`](configuration.md#overlaysoverlay). What a feature doesn't show in an overlay of its own, it shows as cues in the general one.
+
+### Stages
+
+Two features may want to show something big at the same time: a duel while a boss fight runs. That is what **stages** are for. Every feature overlay belongs to a stage, and on a stage there is one show at a time; the next one waits until it is over, in the order they came.
+
+- All overlays are on the stage `main` unless you change it, so nothing ever overlaps.
+- If two overlays have different places on your stream, give one a stage of its own: `stage = "corner"` in its `[overlays.<name>]`. Both can then show something at the same time.
+- The manager's [dashboard](manager.md#stages-and-overlays) shows what is on each stage and what waits, and can cancel what is running.
+- Cues and live cues in the general overlay have no stage. They are shown right away.
+- If something starts while no page of its overlay is open, there is a warning in the log. It goes on all the same.
+
+### Scripts of feature overlays
+
+A feature overlay is drawn by a JavaScript module that exports `start`. Other than a live cue's, it is started once, when the page opens, and stays:
+
+```js
+export function start({ element, state, assets, clock }) {
+  const update = (state, events = []) => {
+    element.textContent = state.health === undefined ? "" : `Health: ${state.health}`;
+  };
+  update(state);
+  return { update, stage(taken) { element.style.opacity = taken ? 0.3 : 1; } };
+}
+```
+
+| Name | What |
+|------|------|
+| `element` | The page: an empty element as big as the Browser Source |
+| `state` | What the feature shows now. `{}`: nothing |
+| `assets` | URL of the feature's asset folder |
+| `clock` | The [time](#the-clock) of what is shown. It begins anew with everything new the feature shows, and what was planned with `clock.at` before is forgotten |
+| `update(state, events)` | Called after every change with the whole new state, and with what just happened. For `{}`, remove everything, e.g. by fading it out |
+| `stage(taken)` | Called when another overlay on the same stage begins to show something (`true`) and when the stage is free again (`false`), so that something that is always there can make room |
+
+`update` and `stage` are optional. What is said about scripts of [live cues](#live-cues) is true here too: the shared kit, text from viewers, where scripts may come from, and that everything is removed when the connection is lost for more than 5 seconds. A changed script needs a reload of the page. If a script fails to start, the page tries again with the next change.
+
+### Building blocks for scripts
+
+`/static/common/overlay.js` has what most of these scripts need. Each part works without the others:
+
+```js
+import { Effects, fadeOut, fitScreen, preload } from "/static/common/overlay.js";
+```
+
+| Name | What |
+|------|------|
+| `fitScreen(element, { width, height })` | A box of a fixed size (1920 × 1080 if omitted) that is scaled to fill the page and centered in it. Draw into the box it returns, in its pixels, whatever the size of the source in OBS |
+| `await preload(urls)` | Loads images before they are needed, so none pops up late. A missing one is only reported in the browser's console |
+| `await fadeOut(element, ms)` | Fades an element out and removes it |
+| `new Effects(layer, { clock, lateAfter })` | Short-lived elements on `layer`, a positioned element on top of the others. With `clock`, an effect whose time `at` was more than `lateAfter` seconds ago (1 if omitted) is skipped, so nobody sees a burst of old hits after OBS had hidden the page |
+| `effects.place(element)` | Where an element is on the layer: `x` and `y` of its middle, `width`, `height` |
+| `effects.play(name, frames, { at, text, duration, easing })` | An element with the CSS class `name`, animated with `frames` (as in [`Element.animate`](https://developer.mozilla.org/docs/Web/API/Element/animate)) and then removed. Returns the element, or `null` if it was too late |
+| `effects.fly(name, from, to, options)` | From one place to another, turned into the direction of flight, e.g. a shot |
+| `effects.float(name, place, { rise, … })` | Rises and fades, e.g. a number over somebody who was hit |
+| `effects.clear()` | Removes all effects |
+
+### Trying it: the demo
+
+The overlay has a feature overlay of its own that needs no feature. Open `http://127.0.0.1:8090/o/overlay/demo?debug`, and type `demo 60` and `demo 20` in the console of [`tgame dev`](cli.md#tgame-dev): the second countdown waits for the first. `demo pause`, `demo continue` and `demo end` control the one that is shown; the dashboard shows both on the stage and can cancel the running one. Its script, `services/overlay/src/tg_overlay/assets/overlays/demo.js`, is a good start for your own; `assets/overlay/overlays/demo.js` replaces it.
 
 ## Theme
 

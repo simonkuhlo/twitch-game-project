@@ -20,8 +20,10 @@ from tg_runtime.features import (
     FeatureDemo,
     LiveCueConfig,
     LoadedFeature,
+    OverlayConfig,
     discover_features,
     load_features,
+    stages_of,
 )
 from tg_runtime.live_cues import LiveCue, RunningClock, Stopwatch, merge_patch
 from tg_runtime.logs import (
@@ -34,9 +36,11 @@ from tg_runtime.logs import (
     log_fields,
     record_fields,
 )
+from tg_runtime.overlays import Overlay
 from tg_runtime.reconnect import Backoff, ConnectionMonitor
 from tg_runtime.service import Service, Supervisor, UnknownServiceError, run_forever
 from tg_runtime.settings import ConfigError, ConfigStore
+from tg_runtime.stages import ShowCancelledError, StageBusyError, Stages
 from tg_runtime.storage import FeatureStorage
 from tg_runtime.web import (
     OPERATOR,
@@ -110,12 +114,17 @@ __all__ = [
     "LoadedFeature",
     "LogValue",
     "NoReplyError",
+    "Overlay",
+    "OverlayConfig",
     "PageFiles",
     "PlayerFinder",
     "PlayerRow",
     "RunningClock",
     "Service",
     "SetupContribution",
+    "ShowCancelledError",
+    "StageBusyError",
+    "Stages",
     "Stopwatch",
     "Subscription",
     "Supervisor",
@@ -140,5 +149,6 @@ __all__ = [
     "require_admin",
     "require_viewer",
     "run_forever",
+    "stages_of",
     "viewer_of",
 ]
