@@ -358,6 +358,18 @@ def feet(page: Page) -> list[tuple[int, int]]:
     return [(round(x), round(y)) for x, y in places]
 
 
+def settled(page: Page) -> tuple[int, int]:
+    """Where the last one is, once they stand still on the screen."""
+    before = feet(page)[-1]
+    for _ in range(50):
+        page.wait_for_timeout(300)
+        now = feet(page)[-1]
+        if now == before and now[0] > 0:
+            return now
+        before = now
+    raise AssertionError(f"still moving at {before}")
+
+
 def test_a_whole_fight_between_sprites(tmp_path: Path, show_overlay: ShowOverlay, page: Page):
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -451,23 +463,19 @@ def test_sprites_act_with_what_they_hold(arena: Arena, page: Page):
     expect(new.locator(".hat")).to_have_attribute("src", re.compile("pack.svg"))
     expect(page.locator('[data-fighter="fighter:1"] .head.card')).to_have_count(1)
     expect(page.locator('[data-fighter="fighter:1"] .held')).to_be_hidden()  # nothing to hold
-    page.wait_for_timeout(3500)  # they walk in from outside
-    home = feet(page)[-1]
+    home = settled(page)  # they walk in from outside
     strike = {"t": 5, "type": "attack", "by": "fighter:2", "fighter": BOSS, "outcome": "hit"}
     strike |= {"weapon_type": "melee", "held": "images/sprites/blade.svg"}
     strike |= {"amount": 100, "health": 800}
-    clock = OverlayClock(time=4.6)
-    arena.do(overlay.update({"time": 5}, events=[strike], clock=clock))
+    # The clock stops at the hit: there is no moment to miss, however slow the computer is.
+    hit = OverlayClock(time=5, running=False)
+    arena.do(overlay.update({"time": 5}, events=[strike], clock=hit))
     expect(new.locator(".held")).to_have_attribute("src", re.compile("blade.svg"))
     expect(page.locator(".sprites .number.damage")).to_have_text("-100")
-    page.wait_for_function(
-        """([id, x]) => new DOMMatrix(getComputedStyle(
-          document.querySelector(`[data-fighter="${id}"]`)).transform).e > x + 200""",
-        arg=["fighter:2", home[0]],
-        polling=10,
-    )
+    assert settled(page)[0] > home[0] + 200, "they are at the boss"
+    arena.do(overlay.update({"time": 5.1}, clock=OverlayClock(time=5)))
     page.wait_for_timeout(1000)
-    assert feet(page)[-1] == home, "and back"
+    assert settled(page) == home, "and back"
 
 
 def test_one_fight_leaves_and_the_next_one_comes(arena: Arena, page: Page):
