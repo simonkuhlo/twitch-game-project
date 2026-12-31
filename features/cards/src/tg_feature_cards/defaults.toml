@@ -30,7 +30,7 @@ usual_rate = "card"     # green/red compares with the character card, or "lastin
 busy_below_ms = 500     # progress refilling faster than this stays full; 0 = never
 fade_ms = 400           # then it disappears
 step_ms = 50            # what happens within this time is sent to the overlay together
-view = "duel"           # what draws it: a script in assets/overlays/views/
+view = "duel"           # what draws it: a script in assets/overlays/views/, e.g. "sprites"
 
 # What it looks like. The combat lab shows it and saves it here (features/cards/docs/combat-lab.md).
 [settings.duels.replay.look]
@@ -64,7 +64,7 @@ break_seconds = 300      # after a fight; not used by "on_entry"
 
 [settings.boss_fight.overlay]
 detailed_fighters = 10   # with picture and health; the others are shown compactly
-view = "boss_fight"      # what it looks like: a script in assets/overlays/views/
+view = "boss_fight"      # what it looks like: a script in assets/overlays/views/, e.g. "sprites"
 outro_ms = 6000          # how long the result is shown
 fade_ms = 500            # then it disappears
 
@@ -72,6 +72,25 @@ fade_ms = 500            # then it disappears
 cards_per_page = 6
 page_ms = 6000
 card_variant = "compact"  # or "detailed"
+
+# Pictures for the view "sprites", for characters and weapons without their own.
+[settings.sprites]
+hand = "images/sprites/hand.svg"
+weapon = "images/sprites/rifle.svg"   # for weapon types that aren't listed here:
+
+[settings.sprites.weapon_types]
+revolver = "images/sprites/pistol.svg"
+pistol = "images/sprites/pistol.svg"
+arrow = "images/sprites/bow.svg"
+melee = "images/sprites/blade.svg"
+
+# What the view "sprites" looks like. Sizes are pixels of a 1920 x 1080 screen.
+[settings.sprites.look]
+fighter_size = 110   # at most; many fighters are smaller
+boss_size = 300
+ground_height = 300  # how much of the screen, from the bottom, they walk on
+wander = 1.0         # how far they stroll; 0 = they stand still
+aim_ms = 350         # how long they take aim
 
 # How big imported collections and uploaded images may be.
 [settings.collection_limits]

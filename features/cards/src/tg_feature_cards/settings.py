@@ -12,6 +12,7 @@ from tg_feature_cards.bosses.settings import BossFightSettings
 from tg_feature_cards.chat import ChatTexts
 from tg_feature_cards.collections.rewards import NewReward
 from tg_feature_cards.collections.sharing import CollectionLimits
+from tg_feature_cards.combat_overlay.sprites import SpriteSettings
 from tg_feature_cards.domain import Card, CardKind, Catalog, Rarity, StrictModel
 from tg_feature_cards.domain.combat import CombatRules
 from tg_feature_cards.duels.settings import DuelSettings
@@ -109,6 +110,7 @@ class CardsRules(StrictModel):
     boss_fight: BossFightSettings = BossFightSettings()
     reveal: RevealSettings = RevealSettings()
     images: DefaultImages = DefaultImages()
+    sprites: SpriteSettings = SpriteSettings()
     texts: ChatTexts = ChatTexts()
     player_page_url: str | None = None
     """Link the ``show_inventory`` command posts in chat (the player page's cards view).

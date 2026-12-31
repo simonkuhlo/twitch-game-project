@@ -18,6 +18,8 @@ It opens `http://127.0.0.1:8095/` (only this computer can reach it) and uses the
 | **Components** | How used cards are shown (they flash, the whole loadout is visible, or action cards are visible and passives flash), the action rate (around the portrait, a badge, off), cycling and reloading (ring, bar, off) |
 | **Effects** | The look of shots (tracer, smoke trail, flash and impact) and melee attacks (slash, lunge and slash, swung weapon), how a fight starts (fade in, entrance, face-off) and how it ends (banner, the winner steps forward, stamp). Choosing a start or an end plays it |
 
+The look of `sprites` isn't chosen here but in [`[settings.sprites.look]`](settings.md); the lab shows what is saved when it starts.
+
 The last three belong to the [`duel` view](combat-overlay.md#duel) and are grey for others. The framed settings in each tab (fight speed, times for the start and the end, …) apply to duels in every view.
 
 Below the picture: **Playback** is slow motion for everything; at 1x it plays like on the overlay. Drag the slider to any moment, or use the arrow keys. While it is paused, everything stands still, also a shot in the air.

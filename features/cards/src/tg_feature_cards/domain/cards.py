@@ -21,7 +21,7 @@ unobtainable cards never reach a player. That only counts for players: bosses, t
 the admin tools use every card.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Literal, Self, TypeIs
 
 from pydantic import Field, model_validator
@@ -94,6 +94,9 @@ class ActionCard(EquipableCard):
     """Only ready while its owner's health is below this percentage of their max health."""
     max_uses: int | None = Field(default=None, ge=1)
     """Can be used this often per fight, counted per equipped copy. Omitted: no limit."""
+    held_image: str | None = None
+    """Path like ``image``: what a fighter shown as a sprite holds in their hands when they use
+    it, pointing to the right. Default per kind."""
     passive: Passive | None = None
     """Works while the card is equipped, ready or not, and only for this card unless its rules
     say otherwise (``any_weapon``)."""
@@ -180,6 +183,19 @@ class SlotGroup(StrictModel):
         return is_equipable(card) and (not self.kinds or card.kind in self.kinds)
 
 
+class Sprite(StrictModel):
+    """The parts a fighter is drawn with where fighters are sprites, each the path of an image
+    like ``image``. They are still pictures: the overlay moves them."""
+
+    head: str | None = None
+    """Head and body in one, about as wide as high, looking to the right. Omitted: the card's
+    image in a circle."""
+    hand: str | None = None
+    """One hand; it is shown twice. Omitted: a standard one."""
+    hat: str | None = None
+    """Worn on the head. Omitted: none."""
+
+
 class Character(_CardBase):
     """A character card: an archetype with base stats and slot groups a player can play. Or a
     boss: the same, but only for boss fights."""
@@ -192,6 +208,8 @@ class Character(_CardBase):
     """Whom the character attacks, unless effects change it."""
     passive: Passive | None = None
     """What the character does in combat by itself, whatever is equipped."""
+    sprite: Sprite = Sprite()
+    """What it looks like as a sprite."""
 
     @model_validator(mode="after")
     def _passive_can_work(self) -> Self:
@@ -202,6 +220,31 @@ class Character(_CardBase):
 
 type Card = Annotated[WeaponCard | AbilityCard | RuleCard | Character, Field(discriminator="kind")]
 """Any card. The ``kind`` field tells Pydantic which model to use."""
+
+
+def map_images[C: Card](card: C, change: Callable[[str | None], str | None]) -> C:
+    """The card with ``change`` applied to every image it can have, ``None`` for those it
+    hasn't."""
+    update: dict[str, object] = {"image": change(card.image)}
+    if isinstance(card, ActionCard):
+        update["held_image"] = change(card.held_image)
+    if isinstance(card, Character):
+        parts = {part: change(getattr(card.sprite, part)) for part in Sprite.model_fields}
+        update["sprite"] = card.sprite.model_copy(update=parts)
+    return card.model_copy(update=update)
+
+
+def images_of(card: Card) -> list[str]:
+    """The paths of all images the card names."""
+    found: list[str] = []
+
+    def note(path: str | None) -> str | None:
+        if path is not None:
+            found.append(path)
+        return path
+
+    map_images(card, note)
+    return found
 
 
 def availability_of(card: Card, rarities: Mapping[str, Rarity]) -> Availability:

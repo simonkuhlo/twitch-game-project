@@ -22,11 +22,14 @@ from pydantic import BaseModel, Field
 
 from tg_feature_cards.collections.upgrade import upgrade
 from tg_feature_cards.domain import ID_PATTERN, Collection, StrictModel
+from tg_feature_cards.domain.cards import images_of
 from tg_runtime import ConfigError
 from tg_runtime.settings import validate
 
-FORMAT = 2
+FORMAT = 3
 """Raise it when older versions of the game can't read the file any more."""
+FORMAT_WITHOUT_SPRITES = 2
+"""What a collection without any sprite is exported as, so that older versions can read it."""
 EXPORT_FILE = "export.toml"
 COLLECTION_FILE = "collection.toml"
 
@@ -112,8 +115,15 @@ def image_problem(path: str, content: bytes) -> str | None:
 
 def used_images(collection: Collection) -> list[str]:
     """Paths of the images cards and packs name, each once."""
-    named = [item.image for item in (*collection.cards, *collection.packs)]
-    return list(dict.fromkeys(image for image in named if image is not None))
+    named = [image for card in collection.cards for image in images_of(card)]
+    named += [card_pack.image for card_pack in collection.packs if card_pack.image is not None]
+    return list(dict.fromkeys(named))
+
+
+def _format_of(collection: Collection) -> int:
+    sprites = {"sprite", "held_image"}
+    needed = any(sprites & card.model_fields_set for card in collection.cards)
+    return FORMAT if needed else FORMAT_WITHOUT_SPRITES
 
 
 def collection_toml(collection: Collection) -> str:
@@ -142,9 +152,10 @@ def export_warnings(collection: Collection, images: Mapping[str, bytes | None]) 
 
 def pack(collection_id: str, collection: Collection, images: Mapping[str, bytes | None]) -> bytes:
     """The file to pass on. Images an import would refuse are left out."""
+    info = {"format": _format_of(collection), "id": collection_id}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(EXPORT_FILE, tomlkit.dumps({"format": FORMAT, "id": collection_id}))
+        archive.writestr(EXPORT_FILE, tomlkit.dumps(info))
         archive.writestr(COLLECTION_FILE, collection_toml(collection))
         for path, content in images.items():
             if content is not None and image_problem(path, content) is None:

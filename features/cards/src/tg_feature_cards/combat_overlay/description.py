@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
-from tg_feature_cards.domain import Card, StrictModel
+from tg_feature_cards.domain import Card, StrictModel, WeaponCard
 from tg_feature_cards.domain.combat import (
     ActionUsed,
     Attack,
@@ -60,10 +60,22 @@ class CardView(StrictModel):
     """It is a consumable that is gone for good."""
 
 
+class SpriteView(StrictModel):
+    """The pictures of a fighter for views that move them, all below the assets folder."""
+
+    head: str | None = None
+    """Head and body in one. ``None``: the fighter's image, in a circle."""
+    hand: str
+    hat: str | None = None
+    held: str | None = None
+    """What they have in their hands when the fight begins."""
+
+
 class FighterView(StrictModel):
     name: str
     image: str
     """Below the assets folder."""
+    sprite: SpriteView | None = None
     side: int
     """Who has the same number fights together."""
     role: Role = "fighter"
@@ -122,6 +134,9 @@ class AttackHappened(_Happened):
     outcome: Literal["miss", "blocked", "hit", "crit"]
     card: str | None = None
     """The weapon: a key of the attacker's :attr:`FighterView.cards`, if they are shown."""
+    weapon_type: str | None = None
+    held: str | None = None
+    """Its picture, like :attr:`SpriteView.held`."""
     amount: float
     text: str | None = None
     """The amount as the settings want it written, like in :class:`HealthChanged`."""
@@ -135,6 +150,7 @@ class CardUsed(_Happened):
     type: Literal["action"] = "action"
     name: str
     card: str | None = None
+    held: str | None = None
 
 
 class CardWorked(_Happened):
@@ -181,10 +197,12 @@ def describe_fighters(
     health: Mapping[str, tuple[float, float]],
     *,
     image_of: Mapping[str, str],
+    sprites: Mapping[str, SpriteView] | None = None,
     roles: Mapping[str, tuple[Role, str | None]] | None = None,
 ) -> dict[str, FighterView]:
     """``health``: fighter id → now and at most, empty before the fight. ``image_of``: id of
-    their character → image. ``roles``: fighter id → role and label, for those who have one."""
+    their character → image. ``sprites``: by fighter id.
+    ``roles``: fighter id → role and label, for those who have one."""
     shown: dict[str, FighterView] = {}
     for side, fighters in enumerate(sides):
         for fighter in fighters:
@@ -193,6 +211,7 @@ def describe_fighters(
             shown[key_of(fighter.id)] = FighterView(
                 name=fighter.name,
                 image=image_of[fighter.character.id],
+                sprite=(sprites or {}).get(fighter.id),
                 side=side,
                 role=role,
                 label=label,
@@ -203,20 +222,31 @@ def describe_fighters(
     return shown
 
 
-def describe_event(event: TimelineEvent, at: float, cards: Mapping[str, Card]) -> FightEvent | None:
-    """``at``: when it happened, on the clock of the overlay. ``None``: nothing to show."""
+def describe_event(
+    event: TimelineEvent, at: float, cards: Mapping[str, Card], held: Mapping[str, str]
+) -> FightEvent | None:
+    """``at``: when it happened, on the clock of the overlay. ``held``: card id → what it looks
+    like in somebody's hands. ``None``: nothing to show."""
     match event:
         case Attack():
+            weapon = cards.get(event.weapon)
             return AttackHappened(
                 t=at,
                 fighter=key_of(event.target),
                 by=key_of(event.fighter),
                 outcome=event.outcome,
+                weapon_type=weapon.weapon_type if isinstance(weapon, WeaponCard) else None,
+                held=held.get(event.weapon),
                 amount=round(event.damage, 1),
                 health=round(event.target_health, 1),
             )
         case ActionUsed():
-            return CardUsed(t=at, fighter=key_of(event.fighter), name=cards[event.card].name)
+            return CardUsed(
+                t=at,
+                fighter=key_of(event.fighter),
+                name=cards[event.card].name,
+                held=held.get(event.card),
+            )
         case DamageDealt():
             return HealthChanged(
                 type="damage",

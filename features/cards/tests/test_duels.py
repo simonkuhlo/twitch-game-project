@@ -251,6 +251,7 @@ def replay(
 
     class Game:  # only what a replay needs, for cards that aren't in a collection
         rarities = game.rarities
+        sprites = game.sprites
 
         @staticmethod
         def image_of(card: Card) -> str:

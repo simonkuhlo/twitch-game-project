@@ -316,16 +316,42 @@ def test_packs_rarities_and_credits(live: RunningSystem, page: Page):
     assert (pack["id"], pack["amounts"], pack["kinds"]) == ("guns", {"1": 3, "2": 1}, ["weapon"])
 
 
+PIXEL = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+
+
+def test_sprites_are_set_and_removed_again(live: RunningSystem, page: Page):
+    open_catalog(live, page, "/demo/cards/gunslinger")
+    page.get_by_label("Upload: Sprite: hat").set_input_files(
+        {"name": "Hat.png", "mimeType": "image/png", "buffer": PIXEL}
+    )
+    hat = page.get_by_label("Sprite: hat", exact=True)
+    expect(hat).to_have_value("images/hat.png")
+    page.get_by_label("Sprite: hand", exact=True).select_option("images/hat.png")
+    save(page, "Gunslinger was saved.")
+    sprite = {"hand": "images/hat.png", "hat": "images/hat.png"}
+    assert saved_card(live, "gunslinger")["sprite"] == sprite
+    hat.select_option("No hat")
+    save(page, "Gunslinger was saved.")
+    expect(page.get_by_text("Unsaved changes", exact=True)).to_have_count(0)
+    assert "hat" not in saved_card(live, "gunslinger")["sprite"]
+
+    open_catalog(live, page, "/demo/cards/pocket_pistol")
+    held = page.get_by_label("In the hands", exact=True)
+    expect(held.locator("option").first).to_have_text("Default of its type")
+    held.select_option("images/hat.png")
+    save(page, "Pocket Pistol was saved.")
+    assert saved_card(live, "pocket_pistol")["held_image"] == "images/hat.png"
+
+
 def test_a_collection_is_exported_imported_and_removed(live: RunningSystem, page: Page):
     open_catalog(live, page, "/demo/cards/pocket_pistol")
     status = page.get_by_role("status")
 
     # An uploaded image shows on the card.
-    pixel = b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-    )
     page.get_by_label("Upload: Image").set_input_files(
-        {"name": "Pistol.png", "mimeType": "image/png", "buffer": pixel}
+        {"name": "Pistol.png", "mimeType": "image/png", "buffer": PIXEL}
     )
     preview = page.locator(".fields img.preview")
     expect(preview).to_have_attribute("src", re.compile(r"/demo/images/pistol\.png$"))

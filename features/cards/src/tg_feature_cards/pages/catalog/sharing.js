@@ -157,8 +157,8 @@ function Changed({ title, cards }) {
 // --- images ------------------------------------------------------------------------------
 
 // Choose one of the collection's images or upload another. `images` and `setImages`: the
-// paths there are; `label` names what the image is for.
-export function ImageField({ value, onChange, loaded, images, setImages, label }) {
+// paths there are; `label` names what the image is for, `none` what there is without one.
+export function ImageField({ value, onChange, loaded, images, setImages, label, none = "Default image" }) {
   const [error, setError] = useState("");
   const upload = async (e) => {
     const [file] = e.target.files;
@@ -177,7 +177,7 @@ export function ImageField({ value, onChange, loaded, images, setImages, label }
   return html`
     <span class="row collections">
       <select class="grow" aria-label=${label} value=${value || ""} onChange=${(e) => onChange(e.target.value || null)}>
-        <option value="">Default image</option>
+        <option value="">${none}</option>
         ${missing && html`<option value=${value}>${value}</option>`}
         ${images.map((path) => html`<option key=${path} value=${path}>${path}</option>`)}
       </select>
