@@ -93,7 +93,7 @@ A card, `[[cards]]`. All cards:
 | `weight` | number > 0 | `1` | Relative chance among the cards of the same rarity in a pack |
 | `availability` | `"normal"`, `"trophy"` or `"unobtainable"`, or omit | what its rarity says | What players can do with this card, see [Restricted cards](#restricted-cards) |
 | `description` | text | `""` | Shown on the card in the overlay, e.g. what a passive does |
-| `image` | path, or omit | per kind, see `images` | Image, relative to the collection's folder, e.g. `"images/colt.png"`; it can't be outside of it. A character's image is also used in the duel replay |
+| `image` | path, or omit | per kind, see `images` | Image, relative to the collection's folder, e.g. `"images/colt.png"`; it can't be outside of it. A character's image is also shown in fights |
 
 Equipable cards (all but characters and bosses) also have:
 
@@ -110,6 +110,7 @@ Action cards (`kind = "weapon"` or `"action"`) also have, see [Action cards](com
 | `health_below` | percent (above 0, up to 100), or omit | not set | Only ready while the character's health is below this percentage of their max health |
 | `max_uses` | number ≥ 1, or omit | not set | At most this many uses per fight, counted for each equipped copy |
 | `passive` | table, or omit | not set | What the card does by itself, see below |
+| `held_image` | path, or omit | weapons: by type, see [`sprites`](settings.md); others: the card's `image` | What a fighter holds when they use the card, see [Sprites](#sprites) |
 
 Action cards that are no weapon (`kind = "action"`) also have `effects` (list of [effects](combat.md#rules), at least 1): what happens when the card is used.
 
@@ -134,7 +135,7 @@ Character cards (`kind = "character"`) and boss cards (`kind = "boss"`) have no 
 | `stats` | table | `max_health` (> 0), `accuracy` (0–100), `crit_chance` (0–100), `action_rate` (seconds between actions, > 0), `threat` (≥ 0, optional, default `1`: how likely enemies attack this character, see [Targets](combat.md#targets)) |
 | `slots` | list of slot groups, at least 1 | In order: auto-equip fills the first group with room |
 
-and optionally a `passive` and `targeting`, whom the character prefers to attack (see [Targets](combat.md#targets)):
+and optionally a `passive`, a `sprite` (see [Sprites](#sprites)) and `targeting`, whom the character prefers to attack (see [Targets](combat.md#targets)):
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
@@ -205,11 +206,35 @@ Restricted cards have a label on their image, from `texts.restrictions`.
 
 A boss is a card like any other here: with a rarity players can get, a pack without a whitelist can give it away. Nobody can play it, so it would be a trophy. The [Card catalog page](admin-area.md#card-catalog-editor) creates bosses as unobtainable.
 
+## Sprites
+
+The view [`sprites`](combat-overlay.md#sprites) of the combat overlay shows fighters as moving figures. They are put together from still pictures, which the game moves: nobody has to draw an animation. All of them are optional, and paths like `image`.
+
+A character's or boss's `sprite`:
+
+| Key | Without it | Picture |
+|-----|------------|---------|
+| `head` | The card's image, in a circle | Head and body in one, about as wide as high, looking to the right |
+| `hand` | `sprites.hand` in the [settings](settings.md) | One hand, about as wide as high; it is shown twice |
+| `hat` | No hat | Sits on the head; about twice as wide as high |
+
+A weapon or other action card has a `held_image`: what is in the hands when it is used. It points to the right, and the hand is at its left end. Who stands on the right side is shown mirrored.
+
+```toml
+[[cards]]
+id = "sheriff"
+kind = "character"
+sprite = { head = "images/sheriff_head.png", hat = "images/star_hat.png" }
+# ...
+```
+
+PNG or WebP with a transparent background fits best, 256 to 512 pixels wide.
+
 ## Sharing collections
 
 On the [Card catalog page](admin-area.md#card-catalog-editor), **Export** downloads a collection as one zip file, and **Import a collection** installs such a file.
 
-**The file** contains `collection.toml`, the images its cards and packs use, and `export.toml` (`format`, the version of the file format, and `id`, the collection's id). Rewards, commands, settings, player data, comments and other files in the folder are not in it. Before the download, the page points out missing credits, missing images, and images an import would refuse (those are left out).
+**The file** contains `collection.toml`, the images its cards and packs use, and `export.toml` (`format`, the version of the file format, which is higher if there are [sprites](#sprites), because older versions of the game can't read those, and `id`, the collection's id). Rewards, commands, settings, player data, comments and other files in the folder are not in it. Before the download, the page points out missing credits, missing images, and images an import would refuse (those are left out).
 
 **Importing** first shows what is in the file: credits, cards, packs, images and problems. Nothing is installed before you confirm. It is then installed completely or not at all, enabled if you want, and used after a restart. Its packs have no rewards yet: set them on [each pack's page](admin-area.md#card-catalog-editor).
 

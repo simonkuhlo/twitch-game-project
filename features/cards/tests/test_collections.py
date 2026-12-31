@@ -4,6 +4,7 @@ import io
 import re
 import sqlite3
 import stat
+import tomllib
 import zipfile
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -37,7 +38,9 @@ from tg_feature_cards.collections.sharing import (
     CollectionLimits,
     RefusedError,
     collection_toml,
+    pack,
     unpack,
+    used_images,
 )
 from tg_feature_cards.collections.upgrade import upgrade
 from tg_feature_cards.domain import Collection
@@ -238,6 +241,43 @@ def test_images_and_whitelists_follow_the_collection():
     assert merged["cards"][1].image == "collections/a/images/luck.png"
     assert merged["cards"][0].image is None
     assert merged["packs"][0].cards == ("a/luck",)
+
+
+SPRITE = {"head": "images/head.png", "hat": "images/hat.png"}
+SWORD: dict[str, Any] = {
+    "id": "sword",
+    "name": "Sword",
+    "kind": "action",
+    "rarity": "common",
+    "cycle_time": 1,
+    "effects": [{"type": "heal", "amount": 1}],
+    "held_image": "images/sword.png",
+}
+
+
+def test_sprites_are_images_of_the_collection():
+    made = collection(cards=[HERO | {"sprite": SPRITE}, SWORD, LUCK])
+    assert used_images(made) == ["images/head.png", "images/hat.png", "images/sword.png"]
+    hero, sword, _ = merge({"a": made})["cards"]
+    assert hero.sprite.model_dump() == {
+        "head": "collections/a/images/head.png",
+        "hand": None,
+        "hat": "collections/a/images/hat.png",
+    }
+    assert sword.held_image == "collections/a/images/sword.png"
+    for card in (HERO | {"sprite": {"hat": "../hat.png"}}, SWORD | {"held_image": "C:/x.png"}):
+        with pytest.raises(ValidationError, match="inside the collection"):
+            collection(cards=[HERO | {"id": "other"}, card])
+
+
+def test_only_an_export_with_sprites_needs_the_new_version():
+    def format_of(**parts: Any) -> int:
+        with zipfile.ZipFile(io.BytesIO(pack("a", collection(**parts), {}))) as archive:
+            return tomllib.loads(archive.read("export.toml").decode())["format"]
+
+    assert format_of() == 2
+    assert format_of(cards=[HERO | {"sprite": SPRITE}, LUCK]) == 3
+    assert format_of(cards=[HERO, LUCK, SWORD]) == 3
 
 
 def test_rarities_merge_into_one_order_and_the_first_definition_wins():
@@ -842,10 +882,12 @@ async def test_an_export_can_be_imported_and_played(
     client: httpx2.AsyncClient, library: CollectionLibrary, manager: FakeManager, tmp_path: Path
 ):
     luck = LUCK | {"image": "images/luck.png"}
-    library.save("a", collection(cards=[HERO, luck], author="Ann", license="CC0"))
+    hero = HERO | {"sprite": {"hat": "images/hat.png"}}
+    library.save("a", collection(cards=[hero, luck], author="Ann", license="CC0"))
     images = library.folder("a") / "images"
     images.mkdir()
     (images / "luck.png").write_bytes(PNG)
+    (images / "hat.png").write_bytes(PNG)
     (images / "unused.png").write_bytes(PNG)
     (library.folder("a") / "notes.txt").write_text("private", encoding="utf-8")
 
@@ -853,7 +895,8 @@ async def test_an_export_can_be_imported_and_played(
     exported = await client.get(f"{URL}/a/export")
     assert 'filename="a.zip"' in exported.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
-        assert sorted(archive.namelist()) == ["collection.toml", "export.toml", "images/luck.png"]
+        files = ["collection.toml", "export.toml", "images/hat.png", "images/luck.png"]
+        assert sorted(archive.namelist()) == files
         texts = archive.read("collection.toml") + archive.read("export.toml")
     assert b"command" not in texts, "no rewards or commands"
 
@@ -990,7 +1033,7 @@ HUGE = PACK | {"amounts": {"1000000000": 1}}
         (b"not a zip", "not a readable zip"),
         (export_of()[:-30], "not a readable zip"),
         (zipped({"readme.png": PNG}), "not an exported collection"),
-        (export_of({"export.toml": 'format = 3\nid = "x"\n'}), "newer version"),
+        (export_of({"export.toml": 'format = 4\nid = "x"\n'}), "newer version"),
         (export_of({"export.toml": 'format = 1\nid = "../x"\n'}), "export.toml"),
         (export_of({"collection.toml": "name ="}), "not valid TOML"),
         (export_of({"collection.toml": b"\xff\xfe"}), "not valid TOML"),

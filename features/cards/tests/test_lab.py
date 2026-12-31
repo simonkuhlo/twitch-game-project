@@ -161,7 +161,7 @@ def chosen(kind: str, view: str, **replay: Any) -> dict[str, Any]:
 async def test_what_is_chosen_is_saved_in_the_settings(client: httpx2.AsyncClient, config: Path):
     state = (await client.get("/api/lab")).json()
     assert state["replay"] == ReplaySettings().model_dump(mode="json")
-    assert state["views"] == ["boss_fight", "duel"]
+    assert state["views"] == ["boss_fight", "duel", "sprites"]
     assert state["used_views"] == {"duel": "duel", "boss_fight": "boss_fight"}
 
     body = chosen("duel", "duel", speed=2, look={"layout": "full", "melee": "swing"})
@@ -231,6 +231,9 @@ async def test_the_page_gets_what_the_overlay_would_get(client: httpx2.AsyncClie
     weapon = first["fighters"][attack["by"]]["cards"][attack["card"]]
     assert (await client.get(f"/assets/{weapon['image']}")).status_code == 200
 
+    sprites = (await client.post("/api/replay", json=shown | {"view": "sprites"})).json()
+    assert "ground_height" in sprites["steps"][0]["state"]["look"], "the settings of that view"
+
     boss_fight = await client.post("/api/replay", json=shown | {"fight": 1, "view": "boss_fight"})
     state = boss_fight.json()["steps"][0]["state"]
     assert [f["role"] for f in state["fighters"].values()][-1] == "boss"
@@ -294,6 +297,8 @@ def test_a_look_is_chosen_and_saved(lab_url: str, page: Page, config: Path):
 
     page.locator("#options").get_by_text("boss_fight", exact=True).click()
     expect(stage.locator(".boss-fight img")).to_have_count(2)  # both in detail
+    page.locator("#options").get_by_text("sprites", exact=True).click()
+    expect(stage.locator(".sprites .fighter")).to_have_count(2)
     page.get_by_text("As the game does").click()
 
     page.get_by_text("Boss fight", exact=True).click()

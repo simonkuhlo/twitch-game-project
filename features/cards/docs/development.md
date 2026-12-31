@@ -39,7 +39,7 @@ src/tg_feature_cards/
   combat_overlay/ the `cards.combat` overlay, for every kind of fight: description.py: the state and
                   events of a fight; show.py: a fight on the overlay while it has the stage; replay.py: a
                   finished fight, sent as if it were happening; look.py: what the `duel` view
-                  looks like. Its scripts and styles are in assets/overlays/
+                  looks like; sprites.py: the pictures and look for the `sprites` view. Its scripts and styles are in assets/overlays/
   admin/          the rest of the admin area's API, one module per tool: players.py, boss_fight.py,
                   balancing.py, simulators.py (catalog.py: what they choose from)
   simulate.py     the `tgame-duel` dev command

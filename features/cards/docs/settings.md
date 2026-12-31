@@ -17,6 +17,7 @@
 | `boss_fight` | table | see below | Sign-up, limits and texts of [boss fights](duels-and-boss-fights.md#boss-fights) |
 | `reveal` | table | see below | How the overlay shows an opened pack |
 | `images` | table | see below | Default images for cards, characters and packs without their own |
+| `sprites` | table | see below | Pictures and look of the [view `sprites`](combat-overlay.md#sprites) |
 | `texts` | table | see below | Chat replies and the names of card kinds |
 | `page_title` | text | `"Trading card game"` | Name of this feature's page on the [player page](player-page.md#player-page) |
 | `admin_title` | text | `"Cards"` | Names this feature in the [admin area](admin-area.md#admin-area) where several features have tabs for a player |
@@ -224,6 +225,18 @@ The defaults are in [`bosses/settings.py`](../src/tg_feature_cards/bosses/settin
 | `card_variant` | `"compact"` | [Card face](player-page.md#card-face) the cue draws: `"compact"` (image, name, one line) or `"detailed"` (header, image, info bar, details) |
 
 `[settings.images]`, paths relative to the assets folder: `weapon` (`"images/weapon.svg"`), `action` (`"images/action.svg"`), `passive` (`"images/passive.svg"`), `consumable` (`"images/consumable.svg"`), `character` (`"images/character.svg"`, for character cards and the duel replay), `boss` (`"images/boss.svg"`) and `pack` (`"images/pack.svg"`).
+
+`[settings.sprites]`, for characters and weapons without [sprites of their own](collections.md#sprites), paths relative to the assets folder: `hand` (`"images/sprites/hand.svg"`), `weapon` (`"images/sprites/rifle.svg"`) and `weapon_types`, a table weapon type → picture for those that look different (`revolver`, `pistol`, `arrow` and `melee`). Setting `weapon_types` replaces single entries of the table.
+
+`[settings.sprites.look]`, sizes in pixels of a 1920 × 1080 screen:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `fighter_size` | `110` | How big a fighter is at most (20–400). The more there are, the smaller they get |
+| `boss_size` | `300` | How big the boss is (20–600) |
+| `ground_height` | `300` | How much of the screen, from the bottom, they walk on (50–1000) |
+| `wander` | `1.0` | How far they stroll from their place (0–2). `0`: they stand still |
+| `aim_ms` | `350` | How long they take aim (0–2000). `buffer_ms` of [`[overlays.combat]`](combat-overlay.md) limits it: nobody knows of a shot earlier |
 
 `[settings.texts]`. `{placeholders}` are filled in; an unknown placeholder fails at startup.
 

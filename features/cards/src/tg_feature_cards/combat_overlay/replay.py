@@ -29,6 +29,7 @@ from tg_feature_cards.combat_overlay.description import (
     key_of,
 )
 from tg_feature_cards.combat_overlay.show import FightShow
+from tg_feature_cards.combat_overlay.sprites import SPRITES_VIEW, held_images, sprite_of
 from tg_feature_cards.domain import Card, WeaponCard, effect_name
 from tg_feature_cards.domain.combat import (
     ActionUsed,
@@ -233,12 +234,15 @@ class _Replay:
     ) -> None:
         self._result = result
         self._settings = replay
+        look = game.sprites.look if replay.view == SPRITES_VIEW else replay.look
+        self._look = look.model_dump(mode="json")
         self._cards = {
             card.id: card
             for side in sides
             for fighter in side
             for card in (fighter.character, *fighter.action_cards, *fighter.passives)
         }
+        self._held = held_images(self._cards.values(), game)
         self._clock = _Clock(replay.intro_ms / 1000, replay.ms_per_second(result.duration) / 1000)
         self._end = self._clock.at(result.duration)
         started = result.timeline[0]
@@ -248,6 +252,7 @@ class _Replay:
             sides,
             {fighter: (health, health) for fighter, health in most.items()},
             image_of={f.character.id: game.image_of(f.character) for side in sides for f in side},
+            sprites={f.id: sprite_of(f, game) for side in sides for f in side},
             roles=roles,
         )
         self._fighters = {
@@ -280,7 +285,7 @@ class _Replay:
         """What it changes, and what there is to tell of it."""
         t = self._clock.at(event.t)
         texts = self._settings.texts
-        told = describe_event(event, t, self._cards)
+        told = describe_event(event, t, self._cards, self._held)
         match event:
             case Waiting():
                 usual = (
@@ -378,7 +383,7 @@ class _Replay:
             until=start if starting else None,
             fighters={key_of(id_): fighter.at(time) for id_, fighter in self._fighters.items()},
             fade_ms=settings.fade_ms,
-            look=settings.look.model_dump(mode="json"),
+            look=self._look,
         )
 
     def _headline(self) -> str:

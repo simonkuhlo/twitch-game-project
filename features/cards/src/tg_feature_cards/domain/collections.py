@@ -12,7 +12,7 @@ from typing import Annotated, Any, Self
 from pydantic import AfterValidator, Field, model_validator
 
 from tg_feature_cards.domain.base import StrictModel, collection_of
-from tg_feature_cards.domain.cards import Card, Rarity, availability_of
+from tg_feature_cards.domain.cards import Card, Rarity, availability_of, images_of, map_images
 from tg_feature_cards.domain.catalog import content_problems
 from tg_feature_cards.domain.packs import Pack
 
@@ -56,10 +56,14 @@ def _is_local[T: (Card, Pack)](item: T) -> T:
     """Ids and images in a collection stay inside it."""
     if collection_of(item.id):
         raise ValueError(f"id {item.id!r} must not contain '/': the collection is added to it")
-    if item.image is not None:
-        path = PurePosixPath(item.image)
-        if path.is_absolute() or ".." in path.parts or "\\" in item.image or ":" in item.image:
-            raise ValueError(f"image {item.image!r} must be a path inside the collection's folder")
+    if isinstance(item, Pack):
+        images = [] if item.image is None else [item.image]
+    else:
+        images = images_of(item)
+    for image in images:
+        path = PurePosixPath(image)
+        if path.is_absolute() or ".." in path.parts or "\\" in image or ":" in image:
+            raise ValueError(f"image {image!r} must be a path inside the collection's folder")
     return item
 
 
@@ -79,10 +83,9 @@ def merge(collections: Mapping[str, Collection]) -> dict[str, Any]:
             return None if path is None else f"{COLLECTIONS_FOLDER}/{collection_id}/{path}"
 
         cards += [
-            card.model_copy(
+            map_images(card, image).model_copy(
                 update={
                     "id": f"{collection_id}/{card.id}",
-                    "image": image(card.image),
                     "availability": availability_of(card, collection.rarities),
                 }
             )

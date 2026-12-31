@@ -18,7 +18,7 @@ What a fight looks like is up to a **view**, a script in `overlays/views/`. Each
 | Duel | [`view` in `[settings.duels.replay]`](settings.md) | `duel` |
 | Boss fight | [`view` in `[settings.boss_fight.overlay]`](settings.md) | `boss_fight` |
 
-Every view gets the same kind of data, so any of them can be chosen for any fight. The two that ship are made for their own kind, though: `duel` grows out of the screen with many fighters, and `boss_fight` is cramped without a boss. The [combat lab](combat-lab.md) shows every view with sample fights and saves your choice.
+Every view gets the same kind of data, so any of them can be chosen for any fight. `sprites` suits both. The other two are made for their own kind: `duel` grows out of the screen with many fighters, and `boss_fight` is cramped without a boss. The [combat lab](combat-lab.md) shows every view with sample fights and saves your choice.
 
 ### `duel`
 
@@ -31,6 +31,14 @@ The look is made of choices, set in [`[settings.duels.replay.look]`](settings.md
 The boss is on the left. Next to it are the first `detailed_fighters` who joined, with picture and health; everybody else is below them with name and health bar. Allies are above the viewers, always with picture, an outline and their label. If a detailed fighter dies, a living one gets the place after a moment. A shot flies from the attacker to the target (grey if it misses or is blocked, red if critical), and damage and healing appear as numbers over the boss and the detailed fighters. Damage within a short time is added up to one number. The name of an action card that is no weapon appears for a moment at the fighter who uses it: above the boss, below the others. Who is dead turns grey. In the corner, the time left: until the fight starts, then until the time limit.
 
 It is at the bottom of a 1920 × 1080 screen that is scaled to the size of the source. It stays readable with 100 fighters, but takes up more of the screen the more there are.
+
+### `sprites`
+
+Everybody is a figure on the ground at the bottom of the screen, seen from the side: viewers and allies on the left, the boss big on the right; in a duel, one side on each half. They stroll around their place. Who shoots takes aim first; who has a melee weapon (type `melee`) runs to the target, strikes and runs back; every other action card is held up, with its name above. Who is hit flinches, who dies falls over, and the winners cheer. Late joiners walk in. Name and health are below everyone, and the texts and the time are in a box above the ground.
+
+Choose it with `view = "sprites"` in `[settings.boss_fight.overlay]`, `[settings.duels.replay]` or both, or with the [combat lab](combat-lab.md). Sizes and how far they stroll are in [`[settings.sprites.look]`](settings.md).
+
+Characters and cards can have [pictures of their own](collections.md#sprites). Without, a character is its card image in a circle, with standard hands and weapons. There is one animation each for shooting, striking and using a card: `ANIMATIONS` in [`sprites.js`](../src/tg_feature_cards/assets/overlays/views/sprites.js).
 
 ### Your own view
 
@@ -84,13 +92,14 @@ Every kind of fight is described in the same way ([`combat_overlay/description.p
 | `fighters` | Key → fighter. Those with the same role are in the order they joined. A key stays the same during the fight; it is no name to show |
 | `detailed_fighters` | Boss fight: how many to show in detail. Missing: all of them |
 | `fade_ms` | How long the view may take to disappear |
-| `look` | Duel: `[settings.duels.replay.look]` |
+| `look` | Settings of the view: `[settings.sprites.look]` for `sprites`, else `[settings.duels.replay.look]` in a duel |
 
 A fighter:
 
 | Key | Value |
 |-----|-------|
 | `name`, `image` | `image` is the character's, below `assets` |
+| `sprite` | Pictures for views that move the fighters, below `assets`: `head` (missing: use `image`), `hand`, `hat`, and `held`, what is in the hands at first |
 | `side` | Who has the same number fights together. Boss fight: `0` are the viewers and allies, `1` is the boss. Duel: `0` is the challenger |
 | `role` | `fighter`, `ally` or `boss` |
 | `label` | Shown before the name, e.g. of allies |
@@ -118,10 +127,10 @@ Each has `t` (when), `type`, and `fighter`: the key of who it happened to.
 
 | `type` | Also has |
 |--------|----------|
-| `attack` | `by` (the attacker's key), `outcome` (`miss`, `blocked`, `hit` or `crit`), `amount` of damage, `health` after it. Duels: `card` (the key of the weapon) and `text`, the number to show |
+| `attack` | `by` (the attacker's key), `outcome` (`miss`, `blocked`, `hit` or `crit`), `amount` of damage, `health` after it, `weapon_type`, `held` (picture of the weapon in somebody's hands). Duels: `card` (the key of the weapon) and `text`, the number to show |
 | `damage` | `amount`, `health`, in duels `text`: damage by a card's effect |
 | `heal` | `amount`, `health`, in duels `text` |
-| `action` | `name`: the fighter used this action card, which is no weapon. Duels: also `card`. What it does follows as events of its own |
+| `action` | `name`: the fighter used this action card, which is no weapon. `held`: its picture in somebody's hands. Duels: also `card`. What it does follows as events of its own |
 | `rule` | `name`, `card`: a card of theirs worked by itself. `name` can also be that of a weapon's passive. Only in duels |
 | `idle` | It was their turn, but no card was ready. Only in duels |
 | `saved` | `health`: a card set it |

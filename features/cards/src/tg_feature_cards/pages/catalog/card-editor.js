@@ -88,6 +88,13 @@ function Editor({ initial, version, base, loaded, setImages, reload, onSaved }) 
     </section>`;
 }
 
+// The parts of a sprite: key, label, what there is without one, explanation.
+const SPRITE_FIELDS = [
+  ["head", "Sprite: head", "Its image, in a circle", "Head and body in one, looking to the right. Used where fighters are shown as sprites"],
+  ["hand", "Sprite: hand", "Default hand", "One hand, shown twice"],
+  ["hat", "Sprite: hat", "No hat", "Sits on the head"],
+];
+
 function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved }) {
   const { collection, kind_names: kinds } = loaded;
   const { rarities = {}, weapon_types = [], fire_modes = [] } = collection;
@@ -129,6 +136,14 @@ function CardForm({ card, update, rename, setId, loaded, setImages, owned, saved
         <label>Image</label>
         <${ImageField} loaded=${loaded} images=${loaded.images} setImages=${setImages} label="Image" value=${card.image}
           onChange=${(image) => update({ image })} />
+        ${(weapon || ability) && html`
+          <label title="What fighters hold when they use it, where they are shown as sprites. It points to the right.">In the hands</label>
+          <${ImageField} loaded=${loaded} images=${loaded.images} setImages=${setImages} label="In the hands" value=${card.held_image}
+            none=${weapon ? "Default of its type" : "Its image"} onChange=${(held_image) => update({ held_image })} />`}
+        ${character && SPRITE_FIELDS.map(([key, label, none, hint]) => html`
+          <label title=${hint}>${label}</label>
+          <${ImageField} loaded=${loaded} images=${loaded.images} setImages=${setImages} label=${label} value=${card.sprite?.[key]}
+            none=${none} onChange=${(path) => update({ sprite: { ...card.sprite, [key]: path } })} />`)}
         ${weapon && html`
           <label>Weapon type</label>
           <${Pick} label="Weapon type" value=${card.weapon_type} options=${weapon_types.map((t) => [t, t])} onChange=${(weapon_type) => update({ weapon_type })} />

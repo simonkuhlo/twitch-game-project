@@ -13,6 +13,7 @@ from tg_feature_cards.combat_overlay.description import (
     describe_fighters,
 )
 from tg_feature_cards.combat_overlay.show import FightShow
+from tg_feature_cards.combat_overlay.sprites import SPRITES_VIEW, held_images, sprite_of
 from tg_feature_cards.domain.combat import Combat, Combatant
 from tg_feature_cards.settings import CardsGame, CardsSettings
 from tg_runtime import FeatureContext, Stopwatch
@@ -33,6 +34,7 @@ class BossFightShow:
     ) -> None:
         """``watch``: started with the sign-up. All times are seconds on it."""
         self._game = game
+        self._held = held_images(game.cards, game)
         self._settings = game.boss_fight
         self._boss = boss
         self._allies = allies
@@ -66,7 +68,7 @@ class BossFightShow:
         until = started + combat.rules.time_limit
         cards = self._game.card_by_id
         events = [
-            describe_event(event, self._time(started + event.t), cards)
+            describe_event(event, self._time(started + event.t), cards, self._held)
             for event in combat.take_events()
         ]
         await self._show.update(
@@ -116,10 +118,14 @@ class BossFightShow:
                 [[*viewers, *self._allies], [self._boss]],
                 health,
                 image_of={f.character.id: self._game.image_of(f.character) for f in everybody},
+                sprites={f.id: sprite_of(f, self._game) for f in everybody},
                 roles=self._roles,
             ),
             detailed_fighters=overlay.detailed_fighters,
             fade_ms=overlay.fade_ms,
+            look=self._game.sprites.look.model_dump(mode="json")
+            if overlay.view == SPRITES_VIEW
+            else None,
         )
 
     def _time(self, time: float) -> float:

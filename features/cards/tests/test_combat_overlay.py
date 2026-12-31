@@ -5,20 +5,32 @@ from typing import Any
 
 import pytest
 
+import tg_feature_cards
 from tg_contracts import OverlayUpdated
-from tg_feature_cards import CardsSettings, feature
+from tg_feature_cards import CardsGame, CardsSettings, feature
 from tg_feature_cards.combat_overlay.description import (
+    AttackHappened,
     CardView,
     FighterView,
     FightEvent,
     FightView,
     Progress,
+    SpriteView,
     describe_event,
     key_of,
 )
 from tg_feature_cards.combat_overlay.show import FightShow
+from tg_feature_cards.combat_overlay.sprites import (
+    SpriteSettings,
+    held_image,
+    held_images,
+    sprite_of,
+)
+from tg_feature_cards.domain import AbilityCard, Character, WeaponCard
+from tg_feature_cards.domain.cards import Sprite
 from tg_feature_cards.domain.combat import (
     Attack,
+    Combatant,
     DamageDealt,
     Died,
     Healed,
@@ -137,12 +149,48 @@ def attack(**more: Any) -> Attack:
     ],
 )
 def test_events_say_who_it_happened_to_and_when(event: TimelineEvent, shown: dict[str, Any]):
-    described: FightEvent | None = describe_event(event, 11, {})
+    described: FightEvent | None = describe_event(event, 11, {}, {})
     assert described is not None
     data = described.model_dump()
     assert data | shown == data
     assert (data["fighter"], data["t"]) == ("fighter:2", 11)
 
 
+def test_sprites_use_their_own_pictures_or_the_standard_ones(demo_game: CardsGame):
+    cards = demo_game.card_by_id
+    hero = next(card for card in demo_game.cards if card.kind == "character")
+    gun = next(card for card in demo_game.cards if isinstance(card, WeaponCard))
+    spell = next(card for card in demo_game.cards if isinstance(card, AbilityCard))
+    assert isinstance(hero, Character)
+    sprites = demo_game.sprites
+
+    plain = sprite_of(Combatant(name="Ann", character=hero, action_cards=(spell, gun)), demo_game)
+    assert plain == SpriteView(hand=sprites.hand, held=demo_game.image_of(spell))
+    assert sprite_of(Combatant(name="Ann", character=hero), demo_game).held is None
+    dressed = hero.model_copy(update={"sprite": Sprite(head="head.png", hand="h.png", hat="t.png")})
+    own = sprite_of(Combatant(name="Ann", character=dressed), demo_game)
+    assert own == SpriteView(head="head.png", hand="h.png", hat="t.png")
+
+    blade = gun.model_copy(update={"weapon_type": "melee"})
+    odd = gun.model_copy(update={"weapon_type": "laser"})
+    assert held_image(blade, demo_game) == sprites.weapon_types["melee"]
+    assert held_image(odd, demo_game) == sprites.weapon
+    assert held_image(blade.model_copy(update={"held_image": "x.png"}), demo_game) == "x.png"
+
+    held = held_images(demo_game.cards, demo_game)
+    assert gun.id in held
+    assert hero.id not in held
+    event = describe_event(attack(weapon=gun.id), 11, cards, held)
+    assert isinstance(event, AttackHappened)
+    assert (event.held, event.weapon_type) == (held[gun.id], gun.weapon_type)
+
+
+def test_the_standard_pictures_exist():
+    sprites = SpriteSettings()
+    assets = Path(tg_feature_cards.__file__).parent / "assets"
+    for path in (sprites.hand, sprites.weapon, *sprites.weapon_types.values()):
+        assert (assets / path).is_file()
+
+
 def test_what_a_view_has_no_use_for_is_left_out():
-    assert describe_event(Idled(t=1, fighter="2"), 11, {}) is None
+    assert describe_event(Idled(t=1, fighter="2"), 11, {}, {}) is None

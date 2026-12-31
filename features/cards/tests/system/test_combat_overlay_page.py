@@ -13,6 +13,7 @@ from playwright.sync_api import Locator, Page, expect
 
 from tg_contracts import ActionTriggered, OverlayClock, StageChanged, StageShow, Viewer
 from tg_feature_cards import feature
+from tg_feature_cards.combat_overlay.sprites import SpriteLook
 from tg_feature_cards.demo import FILES
 from tg_runtime import Admin, ConfigStore, FeatureContext, Overlay, Stages, stages_of
 from tg_runtime.testing import ShowOverlay
@@ -337,6 +338,144 @@ def test_a_cancelled_duel_makes_room_for_a_boss_fight(
         expect(page.locator(".duel")).to_have_count(0)
     finally:
         arena.close()
+
+
+SPRITES = CONFIG.replace("outro_ms = 1500", 'outro_ms = 1500, view = "sprites"')
+
+
+def look(**changes: Any) -> dict[str, Any]:
+    return {"view": "sprites", "look": SpriteLook.model_validate(changes).model_dump()}
+
+
+def feet(page: Page) -> list[tuple[int, int]]:
+    """Where everybody is."""
+    places: list[list[float]] = page.locator(".sprites .fighter").evaluate_all(
+        """all => all.map((one) => {
+          const { e, f } = new DOMMatrix(getComputedStyle(one).transform);
+          return [e, f];
+        })"""
+    )
+    return [(round(x), round(y)) for x, y in places]
+
+
+def settled(page: Page) -> tuple[int, int]:
+    """Where the last one is, once they stand still on the screen."""
+    before = feet(page)[-1]
+    for _ in range(50):
+        page.wait_for_timeout(300)
+        now = feet(page)[-1]
+        if now == before and now[0] > 0:
+            return now
+        before = now
+    raise AssertionError(f"still moving at {before}")
+
+
+def test_a_whole_fight_between_sprites(tmp_path: Path, show_overlay: ShowOverlay, page: Page):
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+    arena = Arena(tmp_path, show_overlay, SPRITES)
+    try:
+        page.goto(arena.url)
+        arena.trigger("open_boss_fight", "Streamer")
+        headline = page.locator(".sprites h1")
+        expect(headline).to_contain_text("Join the fight")
+        arena.trigger("join_boss_fight", "<b>Ann</b>")
+        viewers = page.locator(".sprites .fighter:not(.boss)")
+        expect(viewers.locator(".name")).to_have_text(["<b>Ann</b>"])  # escaped
+        expect(viewers.locator(".hand")).to_have_count(2)
+        expect(viewers.locator(".held")).to_have_attribute("src", re.compile(r"images/sprites/"))
+        expect(headline).to_have_text("Fight!")
+        arena.trigger("join_boss_fight", "Bob")  # late
+        expect(viewers.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
+        expect(page.locator(".sprites .number").first).to_be_visible()
+        expect(page.locator(".effects .used").first).to_have_text("Dynamite", timeout=15_000)
+        page.reload()
+        expect(viewers.locator(".name")).to_have_text(["<b>Ann</b>", "Bob"])
+        expect(headline).to_have_text("Bandit King is defeated!", timeout=20_000)
+        expect(page.locator(".fighter.boss.dead .head")).to_be_visible()
+        expect(page.locator(".sprites")).to_have_count(0)
+        assert errors == []
+    finally:
+        arena.close()
+
+
+@pytest.mark.parametrize(("fighters", "wander"), [(1, 2), (30, 1), (100, 1)])
+def test_all_sprites_stay_on_the_screen(arena: Arena, page: Page, fighters: int, wander: float):
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(arena.url)
+    arena.show(fighters, allies=3, **look(wander=wander))
+    expect(page.locator(".sprites .fighter")).to_have_count(fighters + 4)
+    for _ in range(3):
+        outside = page.locator(".sprites .fighter").evaluate_all(
+            """all => all.filter((one) => {
+              const label = one.querySelector(".label");
+              const { left, right, top, bottom } = label.getBoundingClientRect();
+              return left < 0 || top < 0 || right > 1920 || bottom > 1080;
+            }).length"""
+        )
+        assert outside == 0
+        page.wait_for_timeout(700)
+    smallest = page.locator(".sprites .name").evaluate_all(
+        "all => Math.min(...all.map((name) => parseFloat(getComputedStyle(name).fontSize)))"
+    )
+    assert smallest >= 14
+
+
+def test_sprites_stroll_and_stop_where_they_are(arena: Arena, page: Page):
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(arena.url)
+    overlay = arena.show(5, **look())
+    expect(page.locator(".sprites .fighter")).to_have_count(6)
+    before = feet(page)
+    page.wait_for_timeout(2500)
+    assert feet(page) != before
+    paused = OverlayClock(time=10, running=False)
+    arena.do(overlay.update({"time": 10, "paused": True, "headline": "Paused"}, clock=paused))
+    expect(page.locator(".sprites .timer.paused")).to_have_text("4:50")
+    page.wait_for_timeout(500)
+    there = feet(page)
+    page.wait_for_timeout(500)
+    assert feet(page) == there
+    page.reload()
+    expect(page.locator(".sprites .timer.paused")).to_have_text("4:50")
+    for (x, y), (old_x, old_y) in zip(feet(page), there, strict=True):
+        assert abs(x - old_x) <= 2
+        assert abs(y - old_y) <= 2
+
+
+def test_sprites_act_with_what_they_hold(arena: Arena, page: Page):
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    page.goto(arena.url)
+    sprite = {"hand": "images/sprites/hand.svg", "hat": "images/pack.svg"}
+    overlay = arena.show(1, **look(wander=0))
+    dressed = {"head": "images/boss.svg", "held": "images/sprites/rifle.svg"} | sprite
+    fresh: dict[str, Any] = {
+        "name": "New",
+        "image": "images/character.svg",
+        "side": 0,
+        "role": "fighter",
+    }
+    fresh |= health(100, 100) | {"sprite": dressed}
+    arena.do(overlay.update({"time": 0.1, "fighters": {"fighter:2": fresh}}))
+    new = page.locator('[data-fighter="fighter:2"]')
+    expect(new.locator(".head:not(.card)")).to_have_attribute("src", re.compile("boss.svg"))
+    expect(new.locator(".hat")).to_have_attribute("src", re.compile("pack.svg"))
+    expect(page.locator('[data-fighter="fighter:1"] .head.card')).to_have_count(1)
+    expect(page.locator('[data-fighter="fighter:1"] .held')).to_be_hidden()  # nothing to hold
+    home = settled(page)  # they walk in from outside
+    strike = {"t": 5, "type": "attack", "by": "fighter:2", "fighter": BOSS, "outcome": "hit"}
+    strike |= {"weapon_type": "melee", "held": "images/sprites/blade.svg"}
+    strike |= {"amount": 100, "health": 800}
+    # The clock stops at the hit: there is no moment to miss, however slow the computer is.
+    hit = OverlayClock(time=5, running=False)
+    arena.do(overlay.update({"time": 5}, events=[strike], clock=hit))
+    expect(new.locator(".held")).to_have_attribute("src", re.compile("blade.svg"))
+    expect(page.locator(".sprites .number.damage")).to_have_text("-100")
+    assert settled(page)[0] > home[0] + 200, "they are at the boss"
+    arena.do(overlay.update({"time": 5.1}, clock=OverlayClock(time=5)))
+    page.wait_for_timeout(1000)
+    assert settled(page) == home, "and back"
 
 
 def test_one_fight_leaves_and_the_next_one_comes(arena: Arena, page: Page):
